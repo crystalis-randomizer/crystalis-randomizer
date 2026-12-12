@@ -50,8 +50,11 @@ const OPTION_SECTIONS: Array<{id: SectionKey; label: string; isOptions?: boolean
   {id: 'debug', label: 'Debug'},
 ];
 
+const OPTIONS_KEYS = new Set<SectionKey>(['quality', 'fun', 'accessibility']);
+
 function getSectionDescriptor(key: SectionKey): MessageType<any, any> {
-  const field = Config.descriptor.fieldsByCanonicalizedName.get(key.toLowerCase());
+  const parent = OPTIONS_KEYS.has(key) ? Config.Options.descriptor : Config.descriptor;
+  const field = parent.fieldsByCanonicalizedName.get(key.toLowerCase());
   if (!field || !(field.type instanceof MessageType)) {
     throw new Error(`Missing section descriptor for ${key}`);
   }
@@ -211,6 +214,10 @@ function App() {
   };
 
   const getSectionObj = (g: ConfigGenerator, key: SectionKey): Record<string, unknown> => {
+    if (OPTIONS_KEYS.has(key)) {
+      const opts = g.options as unknown as Record<string, Record<string, unknown> | undefined> | undefined;
+      return opts?.[key] || {};
+    }
     const rec = g as unknown as Record<string, Record<string, unknown> | undefined>;
     return rec[key] || {};
   };
@@ -218,12 +225,18 @@ function App() {
   const setFieldValue = (key: SectionKey, fieldName: string, val: unknown) => {
     updateGen(draft => {
       const desc = getSectionDescriptor(key);
-      const rec = draft as unknown as Record<string, Record<string, unknown> | undefined>;
-      if (!rec[key]) rec[key] = new desc.generatorCtor();
-      if (val === undefined) {
-        delete rec[key]![fieldName];
+      let container: Record<string, Record<string, unknown> | undefined>;
+      if (OPTIONS_KEYS.has(key)) {
+        if (!draft.options) draft.options = new Config.OptionsGenerator();
+        container = draft.options as unknown as Record<string, Record<string, unknown> | undefined>;
       } else {
-        rec[key]![fieldName] = val;
+        container = draft as unknown as Record<string, Record<string, unknown> | undefined>;
+      }
+      if (!container[key]) container[key] = new desc.generatorCtor();
+      if (val === undefined) {
+        delete container[key]![fieldName];
+      } else {
+        container[key]![fieldName] = val;
       }
     });
   };

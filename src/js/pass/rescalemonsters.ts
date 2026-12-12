@@ -67,15 +67,18 @@ export function rescaleMonsters(s: Shuffle) {
     if (DRAYGON.has(id) || ROBOTS.has(id)) continue;
     const tetrarch = TETRARCHS.has(id);
     const elts = rom.objects[id].elements;
-    const weaknesses = tetrarch ? tetrarchWeaknesses : normalWeaknesses;
-    if (!weaknesses) continue;
+    if (tetrarch) {
+      tetrarchWeaknesses?.push(elts);
+      continue;
+    }
+    if (!normalWeaknesses) continue;
     let count = 0;
     for (let i = 8; i; i >>>= 1) {
       if (!(elts & i)) continue;
-      weaknesses.push(i);
+      normalWeaknesses.push(i);
       count++;
     }
-    if (!tetrarch) weaknessCounts?.push(count);
+    weaknessCounts?.push(count);
   }
   // NOTE: should be empty if not shuffling
   random.shuffle(weaknessCounts);
@@ -84,7 +87,7 @@ export function rescaleMonsters(s: Shuffle) {
   function pickWeaknesses(count: number|undefined): number {
     if (!normalWeaknesses) {
       // respect count if defined, otherwise just rand(14)
-      if (!count) return random.nextInt(14) + 1;
+      if (count == null) return random.nextInt(14) + 1;
       const bits = [1, 2, 4, 8];
       let mask = 0;
       for (let i = 0; i < count; i++) {
@@ -125,7 +128,7 @@ export function rescaleMonsters(s: Shuffle) {
       config.enemies.enemyWeaknesses === Config.Randomization.RANDOM;
     const changeWeaknesses =
       tetrarch ? config.enemies.tetrarchWeaknesses !== Config.Randomization.VANILLA :
-      SLIMES.has(id) && config.enemies.enemyWeaknesses !== Config.Randomization.VANILLA;
+      !SLIMES.has(id) && config.enemies.enemyWeaknesses !== Config.Randomization.VANILLA;
       
     o[2] |= 0x80; // recoil
     o[6] = hits; // HP
@@ -145,8 +148,8 @@ export function rescaleMonsters(s: Shuffle) {
     if (changeWeaknesses) {
       let weakness: number;
       if (tetrarch) {
-        // not changing number
-        weakness = tetrarchWeaknesses?.pop() ?? 1 << random.nextInt(4);
+        // not changing number (elements stores immunities: 3 immunities = 1 weakness)
+        weakness = tetrarchWeaknesses?.pop() ?? (0x0f ^ (1 << random.nextInt(4)));
       } else {
         const count = changeNumber ? weaknessCounts.pop() :
           countBits(rom.objects[id].elements);

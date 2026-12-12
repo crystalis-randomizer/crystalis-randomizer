@@ -509,7 +509,9 @@ CollisionJump_00_SwordHitsEnemy:        ; smudge from $350aa to $351fa
         <@350ef@>
           <@350f1 PlayerHitFlagWallOrChannel@>
         <@350f3 ObjectMetasprite@>
-        <@350f6@>
+        ;; smudge off
+        cmp #$9a                ; NEW_METASPRITE_ID (deterministicPreParse)
+        ;; smudge on
           <@350f8 PlayerHitInvisibleShadow@>
         ;; Done with special cases - now compute damage
 

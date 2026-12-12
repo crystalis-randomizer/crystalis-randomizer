@@ -36,7 +36,7 @@ WEB_DBG_ENTRY_OUTS = $(WEB_DBG_ENTRY_POINTS:.ts=.js)
 WEB_JS_DBG = $(addprefix $(DBGDIR)/js/,$(WEB_ENTRY_OUTS)) \
 	     $(addprefix $(DBGDIR)/js/,$(WEB_DBG_ENTRY_OUTS))
 WEB_JS_REL = $(addprefix $(RELDIR)/js/,$(WEB_ENTRY_OUTS))
-STATIC_PATTERNS = %.html %.png %.nss %.css %.ico src/ga.tag
+STATIC_PATTERNS = %.html %.png %.gif %.woff %.nss %.css %.ico src/ga.tag
 STATIC_FILES = $(filter $(STATIC_PATTERNS),$(shell find src -type f))
 CONFIG_PROTO_TS = $(BLDDIR)/config_proto.ts
 JS_FILES = $(shell find src/js -type f -name '*.[tj]s') $(CONFIG_PROTO_TS)

@@ -85,15 +85,16 @@ export class CrystalisHarness {
     const seed = opts.seed ?? 1;
 
     const patch = await import(PATCH_BUNDLE_PATH);
-    await patch.shuffle(rom, seed, flags, undefined, undefined, undefined);
+    const [shuffled]: [Uint8Array, number] =
+        await patch.shuffle(rom, seed, flags, undefined, undefined, undefined);
     const linkChunks = (globalThis as any).linkChunks ?? [];
 
     const {NES} = await import(JSNESX_PATH);
     const nes = new NES({emulateSound: false});
     nes.ppu.renderThisFrame = false;
-    nes.loadROM(rom);
+    nes.loadROM(shuffled);
 
-    return new CrystalisHarness(nes, rom, linkChunks);
+    return new CrystalisHarness(nes, shuffled, linkChunks);
   }
 
   private resolveSymbol(prgAddr: number | null): string {
@@ -245,8 +246,8 @@ export class CrystalisHarness {
   bootToGameplay(maxFrames = 1200): void {
     for (let i = 0; i < maxFrames; i++) {
       if (this.mainLoopMode === 1 && this.gameMode === 8) {
-        // Settle a few frames and dismiss any Mezame opening dialog if present.
-        this.step(10);
+        // Walk down off Mezame's InitialAction trigger square and settle.
+        this.step(20, [BTN.DOWN]);
         if (this.gameMode !== 8 || this.screenMode !== 0) {
           this.advanceDialog(600);
         }
@@ -325,8 +326,8 @@ export class CrystalisHarness {
     for (let slot = 0x0d; slot < 0x20; slot++) {
       const action = this.read(0x04a0 + slot);
       const ms = this.read(0x0300 + slot);
-      const id = this.read(0x0680 + slot);
-      if (action === 0 && ms === 0 && id === 0) continue;
+      const id = this.read(0x0560 + slot);
+      if (ms === 0xff || (action === 0 && ms === 0 && id === 0)) continue;
       out.push({
         slot,
         identity: id,

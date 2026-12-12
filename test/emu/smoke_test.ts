@@ -6,6 +6,7 @@ const describeEmu = HAS_EMU_DEPS ? describe : describe.skip;
 describeEmu('Headless jsnesx harness', () => {
   it('boots a randomized ROM to gameplay and warps without CPU faults', async () => {
     const emu = await CrystalisHarness.create({flags: '@Standard', seed: 1});
+    expect(emu.rom.length).toBe(655376);
     emu.bootToGameplay();
     expect(emu.mainLoopMode).toBe(1);
     expect(emu.gameMode).toBe(8);

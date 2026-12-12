@@ -9,7 +9,7 @@ import {FlagSet} from './flagset';
 import * as patch from './patch';
 import {Random} from './random';
 import {EXPECTED_CRC32S} from './rom';
-import {FieldControl, getFieldDefault} from './ui/controls';
+import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault} from './ui/controls';
 import {
   base64UrlToBytes,
   bytesToBase64Url,
@@ -41,13 +41,13 @@ const SEED_SECTIONS: Array<{id: SectionKey; label: string}> = [
   {id: 'enemies', label: 'Enemies'},
   {id: 'towns', label: 'Towns'},
   {id: 'glitches', label: 'Glitches'},
+  {id: 'debug', label: 'Debug'},
 ];
 
 const OPTION_SECTIONS: Array<{id: SectionKey; label: string; isOptions?: boolean}> = [
   {id: 'quality', label: 'Quality', isOptions: true},
   {id: 'fun', label: 'Fun & Sprites', isOptions: true},
   {id: 'accessibility', label: 'Accessibility', isOptions: true},
-  {id: 'debug', label: 'Debug'},
 ];
 
 const OPTIONS_KEYS = new Set<SectionKey>(['quality', 'fun', 'accessibility']);
@@ -61,22 +61,13 @@ function getSectionDescriptor(key: SectionKey): MessageType<any, any> {
   return field.type;
 }
 
-function getFieldComment(desc: MessageType<any, any>, field: FieldInfo<any, any>): string {
-  const fieldsObj = (desc as any).obj?.fields || {};
-  for (const [k, v] of Object.entries(fieldsObj)) {
-    if (k.replace(/_/g, '').toLowerCase() === field.name.toLowerCase()) {
-      return String((v as any)?.comment || '');
-    }
-  }
-  return '';
-}
-
-function listScalarFields(desc: MessageType<any, any>): FieldInfo<any, any>[] {
+function listScalarFields(desc: MessageType<any, any>, includeUnimplemented = false): FieldInfo<any, any>[] {
   const out: FieldInfo<any, any>[] = [];
   for (const f of desc.fieldsById.values()) {
     if (f.type instanceof MessageType) continue;
     if (f.name === 'scripts' || f.name === 'presets') continue;
     if ((f as any).rule === 'repeated') continue;
+    if (!includeUnimplemented && f.options.unimplemented) continue;
     out.push(f);
   }
   return out;
@@ -182,8 +173,10 @@ function App() {
   const [importName, setImportName] = useState<string>('');
   const [importStatus, setImportStatus] = useState<string>('');
 
-  // Script preview state
+  // Script preview & UI help state
   const [previewSeed, setPreviewSeed] = useState<string>('1');
+  const [showUnimplemented, setShowUnimplemented] = useState<boolean>(false);
+  const [hoveredDoc, setHoveredDoc] = useState<FieldDoc | null>(null);
 
   const isHidden = Boolean(gen.hideConfig);
   const verifyHash = useMemo(() => configVerificationHash(gen), [gen]);
@@ -414,25 +407,58 @@ function App() {
     }
     const desc = getSectionDescriptor(key);
     const obj = getSectionObj(gen, key);
-    const fields = listScalarFields(desc);
+    const implFields = listScalarFields(desc, false);
+    const allFields = listScalarFields(desc, true);
+    const unimplFields = allFields.filter(f => f.options.unimplemented);
 
     return (
       <div>
         <h2>
           <span>{title}</span>
-          {isOptions && <span class="muted">Cosmetic / QoL (does not affect seed)</span>}
+          <span style="display:flex; align-items:center; gap:10px;">
+            {isOptions && <span class="muted">Cosmetic / QoL (does not affect seed)</span>}
+            {unimplFields.length > 0 && (
+              <label class="muted" style="cursor:pointer; display:flex; align-items:center;">
+                <input
+                  type="checkbox"
+                  checked={showUnimplemented}
+                  onChange={(e: any) => setShowUnimplemented(Boolean(e.currentTarget.checked))}
+                />
+                <span>Show WIP ({unimplFields.length})</span>
+              </label>
+            )}
+          </span>
         </h2>
         <div class="field-list">
-          {fields.map(f => (
+          {implFields.map(f => (
             <FieldControl
               key={f.name}
               field={f}
               value={obj[f.name]}
-              comment={getFieldComment(desc, f)}
               onChange={v => setFieldValue(key, f.name, v)}
+              onHover={setHoveredDoc}
             />
           ))}
         </div>
+        {showUnimplemented && unimplFields.length > 0 && (
+          <>
+            <h3>Unimplemented / Work In Progress ({unimplFields.length})</h3>
+            <p class="muted" style="margin-top:0;">
+              These options exist in <code>config.proto</code> but are not yet wired into the shuffle passes.
+            </p>
+            <div class="field-list">
+              {unimplFields.map(f => (
+                <FieldControl
+                  key={f.name}
+                  field={f}
+                  value={obj[f.name]}
+                  onChange={v => setFieldValue(key, f.name, v)}
+                  onHover={setHoveredDoc}
+                />
+              ))}
+            </div>
+          </>
+        )}
         {key === 'fun' && (
           <div style="margin-top: 16px;">
             <h3>Player Sprite</h3>
@@ -709,13 +735,14 @@ function App() {
     const diffs: Array<{section: string; field: string; val: string; kind: string}> = [];
     for (const s of [...SEED_SECTIONS, ...OPTION_SECTIONS]) {
       const obj = getSectionObj(gen, s.id);
-      for (const f of listScalarFields(getSectionDescriptor(s.id))) {
+      for (const f of listScalarFields(getSectionDescriptor(s.id), true)) {
         const v = obj[f.name];
         if (v === undefined) continue;
+        const formatted = formatFieldValue(f, v);
         if (v instanceof Script) {
-          diffs.push({section: s.label, field: formatFieldName(f.name), val: '=' + v.script, kind: 'changed-rand'});
+          diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: 'changed-rand'});
         } else if (v !== getFieldDefault(f)) {
-          diffs.push({section: s.label, field: formatFieldName(f.name), val: String(v), kind: v === false ? 'changed-off' : 'changed-on'});
+          diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: v === false ? 'changed-off' : 'changed-on'});
         }
       }
     }
@@ -885,7 +912,32 @@ function App() {
           {renderTabItem('about', 'About')}
         </div>
         <div class="sep" />
-        <div class="mid content">{renderContent()}</div>
+        <div class="mid content-wrap">
+          <div class="content">{renderContent()}</div>
+          {[...SEED_SECTIONS, ...OPTION_SECTIONS].some(s => s.id === tab) && (
+            <div class="help-bar">
+              {hoveredDoc ? (
+                <>
+                  <div class="help-bar-title">
+                    <span>{hoveredDoc.title}</span>
+                    {hoveredDoc.unimplemented && <span class="wip-badge">WIP — not yet wired</span>}
+                  </div>
+                  <div class="help-bar-body">
+                    {hoveredDoc.text || 'No additional description.'}
+                    {hoveredDoc.enumDocs.length > 0 && (
+                      <span class="help-bar-enums">
+                        {' '}
+                        {hoveredDoc.enumDocs.map(e => `[${e.name}: ${e.comment}]`).join(' ')}
+                      </span>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div class="muted">Hover or focus any option for documentation, or click [i] to expand inline help.</div>
+              )}
+            </div>
+          )}
+        </div>
         <div class="right" />
 
         <div class="botleft" />

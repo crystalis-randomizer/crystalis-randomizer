@@ -130,6 +130,43 @@ export function getFieldDefault(field: FieldInfo<any, any>): unknown {
   return '';
 }
 
+export interface FieldDoc {
+  title: string;
+  text: string;
+  enumDocs: Array<{name: string; comment: string}>;
+  unimplemented?: boolean;
+}
+
+export function getFieldDoc(field: FieldInfo<any, any>): FieldDoc {
+  const text = (field.comment || '').replace(/\s+/g, ' ').trim();
+  const enumDocs: Array<{name: string; comment: string}> = [];
+  if (field.type instanceof EnumType) {
+    for (const v of field.type.values) {
+      const c = (v.comment || '').replace(/\s+/g, ' ').trim();
+      if (c) enumDocs.push({name: formatEnumName(v.name), comment: c});
+    }
+  }
+  return {
+    title: formatFieldName(field.name),
+    text,
+    enumDocs,
+    unimplemented: Boolean(field.options.unimplemented),
+  };
+}
+
+export function formatFieldValue(field: FieldInfo<any, any>, val: unknown): string {
+  if (val instanceof Script) return '=' + val.script;
+  if (field.type instanceof EnumType && typeof val === 'number') {
+    try {
+      return formatEnumName(String(field.type.toJson(val)));
+    } catch {
+      return String(val);
+    }
+  }
+  if (typeof val === 'boolean') return val ? 'ON' : 'OFF';
+  return String(val ?? '');
+}
+
 export function FieldControl(props: {
   field: FieldInfo<any, any>;
   value: unknown;
@@ -137,9 +174,18 @@ export function FieldControl(props: {
   comment?: string;
   disabled?: boolean;
   onChange: (next: unknown) => void;
+  onHover?: (doc: FieldDoc) => void;
 }) {
-  const {field, value, resolvedDefault, comment, disabled, onChange} = props;
+  const {field, value, resolvedDefault, disabled, onChange, onHover} = props;
   const [showHelp, setShowHelp] = useState(false);
+
+  const doc = getFieldDoc(field);
+  const helpText = props.comment?.trim() || doc.text;
+  const hasHelp = Boolean(helpText || doc.enumDocs.length > 0);
+  const tooltipText = [
+    helpText,
+    ...doc.enumDocs.map(e => `${e.name}: ${e.comment}`),
+  ].filter(Boolean).join('\n');
 
   const isScript = value instanceof Script;
   const isRandomPick = isScript && (value as Script).script.trim() === '?';
@@ -148,6 +194,7 @@ export function FieldControl(props: {
   const isModified = value !== undefined && !isScript && value !== defVal;
 
   let rowClass = 'field-row';
+  if (doc.unimplemented) rowClass += ' unimplemented';
   if (isScript) {
     rowClass += ' changed-rand';
   } else if (isModified) {
@@ -260,14 +307,19 @@ export function FieldControl(props: {
   };
 
   return (
-    <div class={rowClass}>
-      <div class="field-label">
+    <div
+      class={rowClass}
+      onMouseEnter={() => onHover?.({...doc, text: helpText})}
+      onFocusIn={() => onHover?.({...doc, text: helpText})}
+    >
+      <div class="field-label" title={tooltipText || undefined}>
         <span>{formatFieldName(field.name)}</span>
-        {comment && (
+        {doc.unimplemented && <span class="wip-badge" title="Not yet wired into the shuffle">WIP</span>}
+        {hasHelp && (
           <button
             type="button"
-            class="mini"
-            title="Show help"
+            class={showHelp ? 'mini active-help' : 'mini'}
+            title="Toggle inline help"
             onClick={() => setShowHelp(s => !s)}
           >
             i
@@ -310,7 +362,21 @@ export function FieldControl(props: {
           </button>
         )}
       </div>
-      {showHelp && comment && <div class="field-help">{comment.trim()}</div>}
+      {showHelp && hasHelp && (
+        <div class="field-help">
+          {helpText && <div>{helpText}</div>}
+          {doc.enumDocs.length > 0 && (
+            <ul class="enum-help-list">
+              {doc.enumDocs.map(e => (
+                <li key={e.name}><strong>{e.name}:</strong> {e.comment}</li>
+              ))}
+            </ul>
+          )}
+          {doc.unimplemented && (
+            <div class="warn" style="margin-top:4px;">Note: This option is not yet wired into the shuffle.</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

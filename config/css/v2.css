@@ -440,6 +440,117 @@ input[type="checkbox"]:checked {
   background: #140620;
 }
 
+/* Multi-state 8-bit toggle button for small enums */
+.multi-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  font-size: 9px;
+  border: 2px solid #555;
+  background: #080808;
+  color: #ccc;
+  min-width: 140px;
+  justify-content: space-between;
+}
+
+.multi-toggle .mt-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.multi-toggle .mt-label {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.multi-toggle .mt-pips {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.multi-toggle .pip {
+  width: 5px;
+  height: 5px;
+  border: 1px solid currentColor;
+  opacity: 0.35;
+}
+
+.multi-toggle .pip.active {
+  background: currentColor;
+  opacity: 1;
+}
+
+.multi-toggle.mt-off {
+  border-color: #555;
+  color: #999;
+}
+
+.multi-toggle.mt-on {
+  border-color: #00c850;
+  color: #66ff88;
+  background: #04160a;
+}
+
+.multi-toggle.mt-alt {
+  border-color: #d8a020;
+  color: #ffd866;
+  background: #181204;
+}
+
+.multi-toggle.mt-rand {
+  border-color: #c84cff;
+  color: #e4a8ff;
+  background: #140620;
+}
+
+.multi-toggle.mt-fixed {
+  border-color: #0070ec;
+  color: #88d8ff;
+  background: #040e1c;
+}
+
+.multi-toggle:hover:not(:disabled) {
+  filter: brightness(1.2);
+  background: #141c28;
+}
+
+/* Dependent child field indentation */
+.field-row.dependent {
+  margin-left: 22px;
+  border-left: 2px solid #0070ec;
+}
+
+.dep-branch {
+  color: #0070ec;
+  font-size: 10px;
+}
+
+.dep-hint {
+  color: #888;
+  font-size: 7px;
+}
+
+/* Repeated & map list controls */
+.repeated-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.repeated-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.repeated-footer {
+  margin-top: 2px;
+}
+
 .field-label {
   font-size: 9px;
   color: #ddd;

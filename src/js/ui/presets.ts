@@ -40,12 +40,11 @@ const SEED_SECTION_NAMES = [
 
 const OPTION_SECTION_NAMES = ['quality', 'fun', 'accessibility'] as const;
 
-function listScalarFieldInfos(desc: MessageType<any, any>): FieldInfo<any, any>[] {
+function listEditableFieldInfos(desc: MessageType<any, any>): FieldInfo<any, any>[] {
   const out: FieldInfo<any, any>[] = [];
   for (const f of desc.fieldsById.values()) {
     if (f.type instanceof MessageType) continue;
     if (f.name === 'scripts' || f.name === 'presets') continue;
-    if ((f as any).rule === 'repeated') continue;
     out.push(f);
   }
   return out;
@@ -56,7 +55,7 @@ function getAllSeedFieldKeys(): string[] {
   for (const sec of SEED_SECTION_NAMES) {
     const f = Config.descriptor.fieldsByCanonicalizedName.get(sec);
     if (!f || !(f.type instanceof MessageType)) continue;
-    for (const sf of listScalarFieldInfos(f.type)) {
+    for (const sf of listEditableFieldInfos(f.type)) {
       keys.push(`${sec}.${sf.name}`);
     }
   }
@@ -110,11 +109,22 @@ export function mergePresetLayers(
       if (!sObj) continue;
       const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
       if (!secField || !(secField.type instanceof MessageType)) continue;
-      for (const sf of listScalarFieldInfos(secField.type)) {
+      for (const sf of listEditableFieldInfos(secField.type)) {
         const val = sObj[sf.name];
         if (val === undefined) continue;
+        if (sf.isRepeated() && Array.isArray(val) && val.length === 0) continue;
+        if (sf.isMap() && val instanceof Map && val.size === 0) continue;
         if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
-        dstRec[sec]![sf.name] = val;
+        if (sf.isRepeated() && Array.isArray(val)) {
+          dstRec[sec]![sf.name] = [...val];
+        } else if (sf.isMap() && val instanceof Map) {
+          const prev = dstRec[sec]![sf.name];
+          const nextMap = prev instanceof Map ? new Map(prev) : new Map();
+          for (const [mk, mv] of val.entries()) nextMap.set(mk, mv);
+          dstRec[sec]![sf.name] = nextMap;
+        } else {
+          dstRec[sec]![sf.name] = val;
+        }
         const key = `${sec}.${sf.name}`;
         fieldSource.set(key, sourceName);
         if (!isHiddenLayer) {
@@ -131,7 +141,7 @@ export function mergePresetLayers(
         if (!sObj) continue;
         const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
         if (!secField || !(secField.type instanceof MessageType)) continue;
-        for (const sf of listScalarFieldInfos(secField.type)) {
+        for (const sf of listEditableFieldInfos(secField.type)) {
           const val = sObj[sf.name];
           if (val === undefined) continue;
           if (!merged.options) merged.options = new Config.OptionsGenerator();

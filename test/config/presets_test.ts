@@ -122,4 +122,25 @@ describe('v2 preset encoding & verification', () => {
     expect(res.merged.enemies?.expScalingFactor).toBe(2.5);
     expect(res.merged.debug?.trainer).toBe(true);
   });
+
+  it('merges repeated wildWarpLocations and map armorDefense across layers', () => {
+    const base = new ConfigGenerator();
+    base.maps = new Config.MapsGenerator();
+    base.maps.wildWarp = Config.Maps.WildWarp.FIXED;
+    base.maps.wildWarpLocations = [0x02, 0x18]; // LEAF, BRYNMAER
+    base.items = new Config.ItemsGenerator();
+    base.items.armorDefense = new Map([[0x0d, 5]]);
+
+    const mod = new ConfigGenerator();
+    mod.items = new Config.ItemsGenerator();
+    mod.items.armorDefense = new Map([[0x15, 12]]);
+
+    const res = mergePresetLayers([
+      {id: '1', name: 'Base', gen: base, hidden: false, hash: configVerificationHash(base)},
+      {id: '2', name: 'Mod', gen: mod, hidden: false, hash: configVerificationHash(mod)},
+    ]);
+    expect(res.merged.maps?.wildWarpLocations).toEqual([0x02, 0x18]);
+    expect(res.merged.items?.armorDefense?.get(0x0d)).toBe(5);
+    expect(res.merged.items?.armorDefense?.get(0x15)).toBe(12);
+  });
 });

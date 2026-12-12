@@ -64,16 +64,163 @@ function getSectionDescriptor(key: SectionKey): MessageType<any, any> {
   return field.type;
 }
 
-function listScalarFields(desc: MessageType<any, any>, includeUnimplemented = false): FieldInfo<any, any>[] {
+function listEditableFields(desc: MessageType<any, any>, includeUnimplemented = false): FieldInfo<any, any>[] {
   const out: FieldInfo<any, any>[] = [];
   for (const f of desc.fieldsById.values()) {
     if (f.type instanceof MessageType) continue;
     if (f.name === 'scripts' || f.name === 'presets') continue;
-    if ((f as any).rule === 'repeated') continue;
     if (!includeUnimplemented && f.options.unimplemented) continue;
     out.push(f);
   }
   return out;
+}
+
+interface FieldDep {
+  /** Parent field name(s) in the same section. */
+  parent: string;
+  /** Returns true if this field is active given the parent's concrete value and section object. */
+  when: (parentVal: unknown, getVal: (name: string) => unknown) => boolean;
+  /** Short hint displayed when the parent is scripted or hidden. */
+  hint: string;
+}
+
+const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
+  placement: {
+    mimicCount: {
+      parent: 'mimics',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Mimics ≠ Vanilla',
+    },
+    shuffleMimicsWithKeyItems: {
+      parent: 'mimics',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Mimics ≠ Vanilla',
+    },
+  },
+  items: {
+    warriorRingTurretDelay: {
+      parent: 'warriorRingTurret',
+      when: (v, getVal) => v === true || getVal('chargeShotOnlyMode') === true,
+      hint: 'if Warrior Ring Turret',
+    },
+    warriorRingTurretFreeShotFrequency: {
+      parent: 'warriorRingTurret',
+      when: (v, getVal) => v === true || getVal('chargeShotOnlyMode') === true,
+      hint: 'if Warrior Ring Turret',
+    },
+  },
+  maps: {
+    wildWarpCount: {
+      parent: 'wildWarp',
+      when: v => v === Config.Maps.WildWarp.RANDOM,
+      hint: 'if Wild Warp = Random',
+    },
+    wildWarpLocations: {
+      parent: 'wildWarp',
+      when: v => v === Config.Maps.WildWarp.FIXED,
+      hint: 'if Wild Warp = Fixed',
+    },
+    addEastCaveNortheastExit: {
+      parent: 'addEastCave',
+      when: v => v === true,
+      hint: 'if Add East Cave',
+    },
+    addEastCaveSouthwestExit: {
+      parent: 'addEastCave',
+      when: v => v === true,
+      hint: 'if Add East Cave',
+    },
+    reverseGoaFloorDirections: {
+      parent: 'shuffleGoaFloorConnections',
+      when: v => v === true,
+      hint: 'if Shuffle Goa Floors',
+    },
+  },
+  triggers: {
+    thunderSwordWarpLocation: {
+      parent: 'thunderSwordWarp',
+      when: v => v === Config.Triggers.ThunderSwordWarp.FIXED,
+      hint: 'if Thunder Warp = Fixed',
+    },
+    thunderSwordWarpItem: {
+      parent: 'thunderSwordWarp',
+      when: v => v !== Config.Triggers.ThunderSwordWarp.NONE,
+      hint: 'if Thunder Warp ≠ None',
+    },
+    thunderSwordWarpItemFixed: {
+      parent: 'thunderSwordWarpItem',
+      when: (v, getVal) =>
+        v === Config.Triggers.ThunderSwordWarpItem.FIXED &&
+        getVal('thunderSwordWarp') !== Config.Triggers.ThunderSwordWarp.NONE,
+      hint: 'if Warp Item = Fixed',
+    },
+  },
+  enemies: {
+    changeWeaknessCount: {
+      parent: 'enemyWeaknesses',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Enemy Weaknesses ≠ Vanilla',
+    },
+    allowDraygonImmunity: {
+      parent: 'enemyWeaknesses',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Enemy Weaknesses ≠ Vanilla',
+    },
+    allowRobotImmunity: {
+      parent: 'enemyWeaknesses',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Enemy Weaknesses ≠ Vanilla',
+    },
+  },
+  towns: {
+    priceVariation: {
+      parent: 'rescalePrices',
+      when: v => v === true,
+      hint: 'if Rescale Prices',
+    },
+    initialMoneySource: {
+      parent: 'initialMoney',
+      when: v => typeof v === 'number' && v > 0,
+      hint: 'if Initial Money > 0',
+    },
+  },
+  glitches: {
+    requireLongTriggerSkip: {
+      parent: 'triggerSkip',
+      when: v => v === Config.GlitchMode.REQUIRE,
+      hint: 'if Trigger Skip = Require',
+    },
+  },
+};
+
+function evaluateFieldDep(
+  section: SectionKey,
+  fieldName: string,
+  obj: Record<string, unknown>,
+  desc: MessageType<any, any>,
+  hiddenFields: Set<string>,
+): {visible: boolean; isDependent: boolean; hint?: string} {
+  const dep = FIELD_DEPS[section]?.[fieldName];
+  if (!dep) return {visible: true, isDependent: false};
+
+  const getVal = (name: string): unknown => {
+    const raw = obj[name];
+    if (raw !== undefined) return raw;
+    const f = desc.fieldsByCanonicalizedName.get(name.toLowerCase());
+    return f ? getFieldDefault(f) : undefined;
+  };
+
+  if (hiddenFields.has(`${section}.${dep.parent}`)) {
+    return {visible: true, isDependent: true, hint: dep.hint};
+  }
+  const parentVal = getVal(dep.parent);
+  if (parentVal instanceof Script) {
+    return {visible: true, isDependent: true, hint: dep.hint};
+  }
+  return {
+    visible: dep.when(parentVal, getVal),
+    isDependent: true,
+  };
 }
 
 function downloadBytes(data: Uint8Array, filename: string): void {
@@ -159,7 +306,10 @@ function App() {
     };
   }, [builtins]);
 
-  const [tab, setTab] = useState<TabId>('play');
+  const [tab, setTab] = useState<TabId>(() => {
+    const m = /[&#]tab=([a-z]+)/i.exec(window.location.hash);
+    return (m ? m[1] : 'play') as TabId;
+  });
   const [layers, setLayers] = useState<PresetLayer[]>(initial.layers);
   const [localOverrides, setLocalOverrides] = useState<ConfigGenerator>(() => new ConfigGenerator());
   const [seed, setSeed] = useState<string>(initial.seed);
@@ -266,11 +416,15 @@ function App() {
       const obj = getSectionObj(gen, s.id);
       let changed = 0;
       let random = 0;
-      for (const f of listScalarFields(getSectionDescriptor(s.id))) {
+      for (const f of listEditableFields(getSectionDescriptor(s.id))) {
         if (hiddenFields.has(`${s.id}.${f.name}`)) continue;
         const v = obj[f.name];
         if (v instanceof Script) {
           random++;
+        } else if (f.isRepeated()) {
+          if (Array.isArray(v) && v.length > 0) changed++;
+        } else if (f.isMap()) {
+          if (v instanceof Map && v.size > 0) changed++;
         } else if (v !== undefined && v !== getFieldDefault(f)) {
           changed++;
         }
@@ -493,11 +647,13 @@ function App() {
     const desc = getSectionDescriptor(key);
     const obj = getSectionObj(gen, key);
     const localObj = getSectionObj(localOverrides, key);
-    const implFields = listScalarFields(desc, false);
-    const allFields = listScalarFields(desc, true);
+    const implFields = listEditableFields(desc, false);
+    const allFields = listEditableFields(desc, true);
     const unimplFields = allFields.filter(f => f.options.unimplemented);
 
     const renderField = (f: FieldInfo<any, any>) => {
+      const depState = evaluateFieldDep(key, f.name, obj, desc, hiddenFields);
+      if (!depState.visible) return null;
       const fKey = `${key}.${f.name}`;
       const isFieldHidden = !isOptions && hiddenFields.has(fKey);
       return (
@@ -508,6 +664,8 @@ function App() {
           isHiddenValue={isFieldHidden}
           hasLocalOverride={localObj[f.name] !== undefined}
           sourceLabel={fieldSource.get(fKey)}
+          isDependent={depState.isDependent}
+          dependentHint={depState.hint}
           onChange={v => setFieldValue(key, f.name, v)}
           onHover={setHoveredDoc}
         />
@@ -906,16 +1064,18 @@ function App() {
     const diffs: Array<{section: string; field: string; val: string; kind: string; source?: string}> = [];
     for (const s of [...SEED_SECTIONS, ...OPTION_SECTIONS]) {
       const obj = getSectionObj(gen, s.id);
-      for (const f of listScalarFields(getSectionDescriptor(s.id), true)) {
+      for (const f of listEditableFields(getSectionDescriptor(s.id), true)) {
         const fKey = `${s.id}.${f.name}`;
         if (hiddenFields.has(fKey)) continue;
         const v = obj[f.name];
         if (v === undefined) continue;
+        if (f.isRepeated() && (!Array.isArray(v) || v.length === 0)) continue;
+        if (f.isMap() && (!(v instanceof Map) || v.size === 0)) continue;
         const formatted = formatFieldValue(f, v);
         const src = fieldSource.get(fKey);
         if (v instanceof Script) {
           diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: 'changed-rand', source: src});
-        } else if (v !== getFieldDefault(f) || isHidden) {
+        } else if (f.isRepeated() || f.isMap() || v !== getFieldDefault(f) || isHidden) {
           diffs.push({
             section: s.label,
             field: formatFieldName(f.name),

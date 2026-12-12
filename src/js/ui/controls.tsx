@@ -119,6 +119,8 @@ export function PixelSlider(props: {
 }
 
 export function getFieldDefault(field: FieldInfo<any, any>): unknown {
+  if (field.isRepeated()) return [];
+  if (field.isMap()) return new Map();
   const d = field.default;
   if (d instanceof Script) return d;
   if (d != null) return d;
@@ -156,6 +158,28 @@ export function getFieldDoc(field: FieldInfo<any, any>): FieldDoc {
 
 export function formatFieldValue(field: FieldInfo<any, any>, val: unknown): string {
   if (val instanceof Script) return '=' + val.script;
+  if (field.isRepeated() && Array.isArray(val)) {
+    if (val.length === 0) return '(empty)';
+    const items = val.map(v => {
+      if (field.type instanceof EnumType && typeof v === 'number') {
+        try { return formatEnumName(String(field.type.toJson(v))); } catch { return String(v); }
+      }
+      return String(v);
+    });
+    return items.length <= 4 ? items.join(', ') : `${items.slice(0, 3).join(', ')} (+${items.length - 3} more)`;
+  }
+  if (field.isMap() && val instanceof Map) {
+    if (val.size === 0) return '(empty)';
+    const keyType = (field.type as any).keyType;
+    const parts: string[] = [];
+    for (const [k, v] of val.entries()) {
+      const kStr = keyType instanceof EnumType && typeof k === 'number'
+        ? formatEnumName(String(keyType.toJson(k)))
+        : String(k);
+      parts.push(`${kStr}=${v}`);
+    }
+    return parts.length <= 4 ? parts.join(', ') : `${parts.slice(0, 3).join(', ')} (+${parts.length - 3} more)`;
+  }
   if (field.type instanceof EnumType && typeof val === 'number') {
     try {
       return formatEnumName(String(field.type.toJson(val)));
@@ -167,6 +191,244 @@ export function formatFieldValue(field: FieldInfo<any, any>, val: unknown): stri
   return String(val ?? '');
 }
 
+function getEnumVisual(enumName: string, valueName: string): {icon: string; cls: string} {
+  // Special case for WildWarp: MEZAME is off/default, VANILLA is standard/on, RANDOM is star, FIXED is diamond
+  if (enumName === 'WildWarp') {
+    if (valueName === 'MEZAME') return {icon: '☐', cls: 'mt-off'};
+    if (valueName === 'VANILLA') return {icon: '☑', cls: 'mt-on'};
+    if (valueName === 'RANDOM') return {icon: '✦', cls: 'mt-rand'};
+    if (valueName === 'FIXED') return {icon: '◆', cls: 'mt-fixed'};
+  }
+  switch (valueName) {
+    case 'FORBID':
+    case 'VANILLA':
+    case 'NONE':
+    case 'NOTHING':
+    case 'STUDENT':
+      return {icon: '☐', cls: 'mt-off'};
+    case 'REQUIRE':
+    case 'SHUFFLE':
+    case 'START':
+    case 'ASSUMED_FILL':
+      return {icon: '☑', cls: 'mt-on'};
+    case 'ALLOW':
+      return {icon: '◈', cls: 'mt-alt'};
+    case 'RANDOM':
+    case 'RANDOM_TOWN':
+      return {icon: '✦', cls: 'mt-rand'};
+    case 'FIXED':
+      return {icon: '◆', cls: 'mt-fixed'};
+    default:
+      return {icon: '◉', cls: 'mt-alt'};
+  }
+}
+
+function MultiStateToggle(props: {
+  enumType: EnumType;
+  value: number;
+  disabled?: boolean;
+  onChange: (next: number) => void;
+}) {
+  const {enumType, value, disabled, onChange} = props;
+  const vals = enumType.values;
+  const idx = Math.max(0, vals.findIndex(v => v.value === value));
+  const cur = vals[idx] || vals[0];
+  const vis = getEnumVisual(enumType.name, cur.name);
+
+  const cycle = (delta: 1 | -1) => {
+    if (disabled) return;
+    const nextIdx = (idx + delta + vals.length) % vals.length;
+    onChange(vals[nextIdx].value);
+  };
+
+  return (
+    <button
+      type="button"
+      class={`multi-toggle ${vis.cls}`}
+      disabled={disabled}
+      title={`${formatEnumName(cur.name)}${cur.comment ? ': ' + cur.comment.trim() : ''} (click to cycle, right-click for previous)`}
+      onClick={(e: any) => cycle(e.shiftKey ? -1 : 1)}
+      onContextMenu={(e: any) => { e.preventDefault(); cycle(-1); }}
+    >
+      <span class="mt-icon">{vis.icon}</span>
+      <span class="mt-label">{formatEnumName(cur.name)}</span>
+      <span class="mt-pips">
+        {vals.map((v, i) => (
+          <span key={v.value} class={i === idx ? 'pip active' : 'pip'} />
+        ))}
+      </span>
+    </button>
+  );
+}
+
+const REPEATED_MAX: Record<string, number> = {
+  wildWarpLocations: 16,
+};
+
+function RepeatedEnumControl(props: {
+  field: FieldInfo<any, any>;
+  enumType: EnumType;
+  value: number[];
+  disabled?: boolean;
+  onChange: (next: number[] | undefined) => void;
+}) {
+  const {field, enumType, value, disabled, onChange} = props;
+  const maxItems = REPEATED_MAX[field.name] ?? 32;
+  const list = Array.isArray(value) ? value : [];
+
+  const updateAt = (i: number, nextVal: number) => {
+    const copy = [...list];
+    copy[i] = nextVal;
+    onChange(copy);
+  };
+  const removeAt = (i: number) => {
+    const copy = list.filter((_, idx) => idx !== i);
+    onChange(copy.length ? copy : undefined);
+  };
+  const moveAt = (i: number, delta: -1 | 1) => {
+    const j = i + delta;
+    if (j < 0 || j >= list.length) return;
+    const copy = [...list];
+    const [item] = copy.splice(i, 1);
+    copy.splice(j, 0, item);
+    onChange(copy);
+  };
+  const addItem = () => {
+    if (list.length >= maxItems) return;
+    const def = enumType.values[0]?.value ?? 0;
+    onChange([...list, def]);
+  };
+
+  return (
+    <div class="repeated-list">
+      {list.length === 0 ? (
+        <span class="muted">No locations configured (0 / {maxItems})</span>
+      ) : (
+        list.map((v, i) => (
+          <div key={i} class="repeated-item">
+            <span class="muted" style="min-width:22px;">#{i + 1}</span>
+            <select
+              disabled={disabled}
+              value={v}
+              onChange={(e: any) => updateAt(i, Number(e.currentTarget.value))}
+            >
+              {enumType.values.map(ev => (
+                <option key={ev.value} value={ev.value}>
+                  {formatEnumName(ev.name)}
+                </option>
+              ))}
+            </select>
+            <button type="button" class="mini" disabled={disabled || i === 0} onClick={() => moveAt(i, -1)} title="Move up">▲</button>
+            <button type="button" class="mini" disabled={disabled || i === list.length - 1} onClick={() => moveAt(i, 1)} title="Move down">▼</button>
+            <button type="button" class="danger mini" disabled={disabled} onClick={() => removeAt(i)} title="Remove">✕</button>
+          </div>
+        ))
+      )}
+      <div class="repeated-footer">
+        <button
+          type="button"
+          class="mini primary"
+          disabled={disabled || list.length >= maxItems}
+          onClick={addItem}
+        >
+          + Add ({list.length}/{maxItems})
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function MapFieldControl(props: {
+  field: FieldInfo<any, any>;
+  value: Map<number, number>;
+  disabled?: boolean;
+  onChange: (next: Map<number, number> | undefined) => void;
+}) {
+  const {field, value, disabled, onChange} = props;
+  const keyType = (field.type as any).keyType as EnumType | undefined;
+  const entries = value instanceof Map ? [...value.entries()] : [];
+
+  // For armorDefense, filter ItemName to shields (0x0d..0x14) and armors (0x15..0x1c).
+  const keyOptions = keyType instanceof EnumType
+    ? (field.name === 'armorDefense'
+      ? keyType.values.filter(v => v.value >= 0x0d && v.value <= 0x1c)
+      : keyType.values)
+    : [];
+
+  const setMap = (pairs: Array<[number, number]>) => {
+    onChange(pairs.length ? new Map(pairs) : undefined);
+  };
+
+  const addEntry = () => {
+    const used = new Set(entries.map(([k]) => k));
+    const nextKey = keyOptions.find(v => !used.has(v.value))?.value ?? keyOptions[0]?.value ?? 0;
+    setMap([...entries, [nextKey, 10]]);
+  };
+
+  return (
+    <div class="repeated-list">
+      {entries.length === 0 ? (
+        <span class="muted">No overrides (using default defense values)</span>
+      ) : (
+        entries.map(([k, v], i) => (
+          <div key={i} class="repeated-item">
+            <select
+              disabled={disabled}
+              value={k}
+              onChange={(e: any) => {
+                const copy: Array<[number, number]> = [...entries];
+                copy[i] = [Number(e.currentTarget.value), v];
+                setMap(copy);
+              }}
+            >
+              {keyOptions.map(ev => (
+                <option key={ev.value} value={ev.value}>
+                  {formatEnumName(ev.name)}
+                </option>
+              ))}
+            </select>
+            <span class="muted">→</span>
+            <input
+              type="number"
+              min={0}
+              max={255}
+              step={1}
+              disabled={disabled}
+              value={v}
+              onChange={(e: any) => {
+                const n = Number(e.currentTarget.value);
+                if (Number.isNaN(n)) return;
+                const copy: Array<[number, number]> = [...entries];
+                copy[i] = [k, Math.max(0, Math.min(255, Math.round(n)))];
+                setMap(copy);
+              }}
+            />
+            <button
+              type="button"
+              class="danger mini"
+              disabled={disabled}
+              onClick={() => setMap(entries.filter((_, idx) => idx !== i))}
+              title="Remove override"
+            >
+              ✕
+            </button>
+          </div>
+        ))
+      )}
+      <div class="repeated-footer">
+        <button
+          type="button"
+          class="mini primary"
+          disabled={disabled || (keyOptions.length > 0 && entries.length >= keyOptions.length)}
+          onClick={addEntry}
+        >
+          + Add Override
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function FieldControl(props: {
   field: FieldInfo<any, any>;
   value: unknown;
@@ -176,12 +438,14 @@ export function FieldControl(props: {
   isHiddenValue?: boolean;
   hasLocalOverride?: boolean;
   sourceLabel?: string;
+  isDependent?: boolean;
+  dependentHint?: string;
   onChange: (next: unknown) => void;
   onHover?: (doc: FieldDoc) => void;
 }) {
   const {
     field, value, resolvedDefault, disabled, isHiddenValue,
-    hasLocalOverride, sourceLabel, onChange, onHover,
+    hasLocalOverride, sourceLabel, isDependent, dependentHint, onChange, onHover,
   } = props;
   const [showHelp, setShowHelp] = useState(false);
 
@@ -193,14 +457,23 @@ export function FieldControl(props: {
     ...doc.enumDocs.map(e => `${e.name}: ${e.comment}`),
   ].filter(Boolean).join('\n');
 
+  const isRepeated = field.isRepeated();
+  const isMap = field.isMap();
   const isScript = !isHiddenValue && value instanceof Script;
   const isRandomPick = isScript && (value as Script).script.trim() === '?';
   const defVal = resolvedDefault ?? getFieldDefault(field);
   const effective = value === undefined ? defVal : value;
-  const isModified = !isHiddenValue && value !== undefined && !isScript && value !== defVal;
+  const isModified = !isHiddenValue && value !== undefined && !isScript && (
+    isRepeated
+      ? Array.isArray(value) && value.length > 0
+      : isMap
+        ? value instanceof Map && value.size > 0
+        : value !== defVal
+  );
 
   let rowClass = 'field-row';
   if (doc.unimplemented) rowClass += ' unimplemented';
+  if (isDependent) rowClass += ' dependent';
   if (isHiddenValue) {
     rowClass += ' field-hidden';
   } else if (isScript) {
@@ -209,7 +482,7 @@ export function FieldControl(props: {
     rowClass += effective === false ? ' changed-off' : ' changed-on';
   }
 
-  const canScript = field.isScriptable();
+  const canScript = !isRepeated && !isMap && field.isScriptable();
   const canPick = canScript && typeof field.type.pick === 'function' && (
       field.type.name === 'bool' ||
       field.type instanceof EnumType ||
@@ -270,6 +543,29 @@ export function FieldControl(props: {
       );
     }
 
+    if (isRepeated && field.type instanceof EnumType) {
+      return (
+        <RepeatedEnumControl
+          field={field}
+          enumType={field.type}
+          value={Array.isArray(effective) ? effective : []}
+          disabled={disabled}
+          onChange={v => onChange(v)}
+        />
+      );
+    }
+
+    if (isMap) {
+      return (
+        <MapFieldControl
+          field={field}
+          value={effective instanceof Map ? effective : new Map()}
+          disabled={disabled}
+          onChange={v => onChange(v)}
+        />
+      );
+    }
+
     if (field.type.name === 'bool') {
       return (
         <label style="cursor:pointer; display:flex; align-items:center;">
@@ -285,7 +581,17 @@ export function FieldControl(props: {
     }
 
     if (field.type instanceof EnumType) {
-      const numVal = typeof effective === 'number' ? effective : 0;
+      const numVal = typeof effective === 'number' ? effective : (field.type.values[0]?.value ?? 0);
+      if (field.type.values.length >= 2 && field.type.values.length <= 4) {
+        return (
+          <MultiStateToggle
+            enumType={field.type}
+            value={numVal}
+            disabled={disabled}
+            onChange={v => onChange(v)}
+          />
+        );
+      }
       return (
         <select
           disabled={disabled}
@@ -338,7 +644,9 @@ export function FieldControl(props: {
       onFocusIn={() => onHover?.({...doc, text: helpText})}
     >
       <div class="field-label" title={tooltipText || undefined}>
+        {isDependent && <span class="dep-branch">└</span>}
         <span>{formatFieldName(field.name)}</span>
+        {dependentHint && <span class="dep-hint">({dependentHint})</span>}
         {doc.unimplemented && <span class="wip-badge" title="Not yet wired into the shuffle">WIP</span>}
         {hasHelp && (
           <button

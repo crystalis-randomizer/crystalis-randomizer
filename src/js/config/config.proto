@@ -1371,7 +1371,8 @@ message Config {
     optional bool randomize_music = 2
       [(default) = false];
     optional float community_jokes = 3
-      [(default) = 0.1,
+      [(min) = 0, (max) = 1,
+       (default) = 0.1,
        (preset.vanilla) = 0,
        (preset.casual) = 0,
        (preset.classic) = 0];

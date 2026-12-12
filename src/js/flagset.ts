@@ -1381,7 +1381,7 @@ export class FlagSet {
     if (index < 0) throw new Error(`Bad current mode ${mode}`);
     const next = modes[index + 1];
     this.flags.set(flag, next);
-    this._config = undefined;
+    this._config = this._gen = undefined;
     return next;
   }
 
@@ -1392,7 +1392,7 @@ export class FlagSet {
       console.error(`Bad flag: ${name}`);
       return;
     }
-    this._config = undefined;
+    this._config = this._gen = undefined;
     if (!mode) {
       this.flags.delete(flag);
     } else if (mode === true || mode === '?' || flag.opts.modes?.includes(mode)) {

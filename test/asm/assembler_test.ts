@@ -1166,6 +1166,7 @@ function strip(o: Module): Module {
   }
   for (const c of o.chunks || []) {
     if (c.name === 'Code') delete c.name;
+    delete c.labelIndex;
     for (const a of c.asserts || []) {
       stripExpr(a);
     }

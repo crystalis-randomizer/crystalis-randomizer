@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'bun:test';
 import { FlagSet } from '../src/js/flagset';
+import { Random } from '../src/js/random';
 
 describe('FlagSet', () => {
   it('should produce a Config', () => {
-    const flags = new FlagSet('Wm');
+    const flags = new FlagSet('Wm').filterRandom(new Random(0));
     expect(flags.config).toMatchObject({maps: {dungeonMaps: true}});
   });
   it('should invalidate the Config when options change', () => {
-    const flags = new FlagSet('Wm');
+    const flags = new FlagSet('Wm').filterRandom(new Random(0));
     expect(flags.config.maps.dungeonMaps).toBe(true);
     flags.set('Wm', false);
     expect(flags.config.maps.dungeonMaps).toBe(false);

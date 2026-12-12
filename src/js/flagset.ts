@@ -972,7 +972,15 @@ export class FlagSet {
   private flags: Map<Flag, Mode>;
   private _config?: Config = undefined;
   private _gen?: ConfigGenerator = undefined;
+  private _explicitGen = false;
   private _random?: Random = undefined;
+
+  static fromConfig(gen: ConfigGenerator, baseFlags = '@Standard'): FlagSet {
+    const f = new FlagSet(baseFlags);
+    f._gen = gen;
+    f._explicitGen = true;
+    return f;
+  }
 
   constructor(str: string|Map<Flag, Mode> = '@Casual') {
     if (typeof str !== 'string') {
@@ -1342,6 +1350,10 @@ export class FlagSet {
     const f = new FlagSet(
         new Map([...this.flags].map(([k, v]) => [k, pick(k, v)])));
     f._random = random;
+    if (this._explicitGen && this._gen) {
+      f._gen = this._gen;
+      f._explicitGen = true;
+    }
     return f;
   }
 

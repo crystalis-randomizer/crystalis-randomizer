@@ -13,13 +13,13 @@ DATADIR = $(BLDDIR)/data
 
 # Flags
 NODEFLAGS   = --bundle --platform=node # --format=esm
-WEBFLAGS    = --bundle --splitting --format=esm
+WEBFLAGS    = --bundle --splitting --format=esm --jsx=automatic --jsx-import-source=preact
 DBGFLAGS    = --sourcemap=inline
 RELFLAGS    = --minify
 LOADERFLAGS = --loader:.br=binary
 
 # Hand-written list of entry points (relative to src/js)
-WEB_ENTRY_POINTS = main.js check.js $(addprefix view/,$(VIEW_ENTRY_POINTS))
+WEB_ENTRY_POINTS = main.js check.js v2.tsx $(addprefix view/,$(VIEW_ENTRY_POINTS))
 WEB_DBG_ENTRY_POINTS = patch.ts debug.js
 VIEW_ENTRY_POINTS = maps.js messages.js screens.js sprites.js tileset.js npcs.js
 
@@ -31,7 +31,7 @@ CLI_REL = $(RELDIR)/bin/cryr
 # Process entry points
 WEB_ENTRY_POINTS_FULL = $(addprefix src/js/,$(WEB_ENTRY_POINTS))
 WEB_DBG_ENTRY_POINTS_FULL = $(addprefix src/js/,$(WEB_DBG_ENTRY_POINTS))
-WEB_ENTRY_OUTS = $(WEB_ENTRY_POINTS:.ts=.js)
+WEB_ENTRY_OUTS = $(patsubst %.tsx,%.js,$(WEB_ENTRY_POINTS:.ts=.js))
 WEB_DBG_ENTRY_OUTS = $(WEB_DBG_ENTRY_POINTS:.ts=.js)
 WEB_JS_DBG = $(addprefix $(DBGDIR)/js/,$(WEB_ENTRY_OUTS)) \
 	     $(addprefix $(DBGDIR)/js/,$(WEB_DBG_ENTRY_OUTS))
@@ -39,7 +39,7 @@ WEB_JS_REL = $(addprefix $(RELDIR)/js/,$(WEB_ENTRY_OUTS))
 STATIC_PATTERNS = %.html %.png %.gif %.woff %.nss %.css %.ico src/ga.tag
 STATIC_FILES = $(filter $(STATIC_PATTERNS),$(shell find src -type f))
 CONFIG_PROTO_TS = $(BLDDIR)/config_proto.ts
-JS_FILES = $(shell find src/js -type f -name '*.[tj]s') $(CONFIG_PROTO_TS)
+JS_FILES = $(shell find src/js -type f \( -name '*.[tj]s' -o -name '*.[tj]sx' \)) $(CONFIG_PROTO_TS)
 ASM_JS_FILES = $(shell find src/js/asm -type f -name '*.[tj]s')
 ASM_FILES = $(shell find src/asm -type f -name '*.s')
 DEFINES_ASM = $(DATADIR)/00_defines.s

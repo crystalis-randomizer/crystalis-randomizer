@@ -1,4 +1,5 @@
 import {Config, ConfigGenerator} from '../config';
+import {FieldInfo, MessageType} from '../config/runtime';
 import {crc32} from '../crc32';
 import {FlagSet, Preset as LegacyPreset} from '../flagset';
 
@@ -14,6 +15,144 @@ export interface SavedPreset {
   /** Optional legacy FlagSet string for unmigrated passes. */
   baseFlags?: string;
   addedAt: number;
+}
+
+export interface PresetLayer {
+  id: string;
+  name: string;
+  gen: ConfigGenerator;
+  hidden: boolean;
+  hash: string;
+  baseFlags?: string;
+}
+
+export interface MergedConfigResult {
+  merged: ConfigGenerator;
+  hasHiddenLayer: boolean;
+  hiddenFields: Set<string>;
+  fieldSource: Map<string, string>;
+  baseFlags: string;
+}
+
+const SEED_SECTION_NAMES = [
+  'placement', 'items', 'maps', 'triggers', 'enemies', 'towns', 'glitches', 'debug',
+] as const;
+
+const OPTION_SECTION_NAMES = ['quality', 'fun', 'accessibility'] as const;
+
+function listScalarFieldInfos(desc: MessageType<any, any>): FieldInfo<any, any>[] {
+  const out: FieldInfo<any, any>[] = [];
+  for (const f of desc.fieldsById.values()) {
+    if (f.type instanceof MessageType) continue;
+    if (f.name === 'scripts' || f.name === 'presets') continue;
+    if ((f as any).rule === 'repeated') continue;
+    out.push(f);
+  }
+  return out;
+}
+
+function getAllSeedFieldKeys(): string[] {
+  const keys: string[] = [];
+  for (const sec of SEED_SECTION_NAMES) {
+    const f = Config.descriptor.fieldsByCanonicalizedName.get(sec);
+    if (!f || !(f.type instanceof MessageType)) continue;
+    for (const sf of listScalarFieldInfos(f.type)) {
+      keys.push(`${sec}.${sf.name}`);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Merges an ordered stack of partial preset/module layers plus local overrides
+ * on top. Later layers override only the fields they explicitly set, leaving
+ * unset fields untouched.
+ *
+ * Hidden semantics: when a layer with `hidden: true` is applied, all
+ * seed-affecting fields become hidden/mystery. Any non-hidden layer stacked
+ * after it (or `localOverrides` on top) reveals ONLY the specific fields it
+ * explicitly sets.
+ */
+export function mergePresetLayers(
+  layers: readonly PresetLayer[],
+  localOverrides?: ConfigGenerator,
+): MergedConfigResult {
+  const merged = new ConfigGenerator();
+  const hiddenFields = new Set<string>();
+  const fieldSource = new Map<string, string>();
+  let hasHiddenLayer = false;
+  let baseFlags = '@Standard';
+
+  const applyOne = (src: ConfigGenerator, sourceName: string, isHiddenLayer: boolean) => {
+    if (isHiddenLayer) {
+      hasHiddenLayer = true;
+      for (const k of getAllSeedFieldKeys()) {
+        hiddenFields.add(k);
+        fieldSource.set(k, sourceName);
+      }
+    }
+
+    if (src.race !== undefined) merged.race = src.race;
+    if (src.seed !== undefined) merged.seed = src.seed;
+    if (src.hideConfig) merged.hideConfig = true;
+    if (src.presets?.length) {
+      merged.presets = [...(merged.presets || []), ...src.presets];
+    }
+    if (src.scripts?.length) {
+      merged.scripts = [...(merged.scripts || []), ...src.scripts];
+    }
+
+    // Merge seed-affecting submessages field-by-field
+    const srcRec = src as unknown as Record<string, Record<string, unknown> | undefined>;
+    const dstRec = merged as unknown as Record<string, Record<string, unknown> | undefined>;
+    for (const sec of SEED_SECTION_NAMES) {
+      const sObj = srcRec[sec];
+      if (!sObj) continue;
+      const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
+      if (!secField || !(secField.type instanceof MessageType)) continue;
+      for (const sf of listScalarFieldInfos(secField.type)) {
+        const val = sObj[sf.name];
+        if (val === undefined) continue;
+        if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
+        dstRec[sec]![sf.name] = val;
+        const key = `${sec}.${sf.name}`;
+        fieldSource.set(key, sourceName);
+        if (!isHiddenLayer) {
+          hiddenFields.delete(key);
+        }
+      }
+    }
+
+    // Merge non-seed-affecting options submessages (always visible)
+    if (src.options) {
+      const sOpt = src.options as unknown as Record<string, Record<string, unknown> | undefined>;
+      for (const sec of OPTION_SECTION_NAMES) {
+        const sObj = sOpt[sec];
+        if (!sObj) continue;
+        const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
+        if (!secField || !(secField.type instanceof MessageType)) continue;
+        for (const sf of listScalarFieldInfos(secField.type)) {
+          const val = sObj[sf.name];
+          if (val === undefined) continue;
+          if (!merged.options) merged.options = new Config.OptionsGenerator();
+          const dOpt = merged.options as unknown as Record<string, Record<string, unknown> | undefined>;
+          if (!dOpt[sec]) dOpt[sec] = new secField.type.generatorCtor();
+          dOpt[sec]![sf.name] = val;
+          fieldSource.set(`${sec}.${sf.name}`, sourceName);
+        }
+      }
+    }
+  };
+
+  for (const layer of layers) {
+    if (layer.baseFlags) baseFlags = layer.baseFlags;
+    applyOne(layer.gen, layer.name, layer.hidden || Boolean(layer.gen.hideConfig));
+  }
+  if (localOverrides) {
+    applyOne(localOverrides, 'Local', false);
+  }
+
+  return {merged, hasHiddenLayer, hiddenFields, fieldSource, baseFlags};
 }
 
 const STORAGE_KEY = 'crystalis-v2-presets';
@@ -147,6 +286,63 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
     });
   }
   return out;
+}
+
+export interface BuiltinModuleInfo {
+  id: string;
+  name: string;
+  description: string;
+  makeGenerator: () => ConfigGenerator;
+}
+
+export function getBuiltinModules(): BuiltinModuleInfo[] {
+  return [
+    {
+      id: 'mod-charge-shots',
+      name: 'Charge Shots Only',
+      description: 'Partial module: disables sword stabs, enables charge while walking & Warrior Ring turret mode.',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.items = new Config.ItemsGenerator();
+        g.items.chargeShotOnlyMode = true;
+        return g;
+      },
+    },
+    {
+      id: 'mod-permadeath',
+      name: 'Permadeath',
+      description: 'Partial module: enables permadeath (save/load/continue disabled) without touching other settings.',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.enemies = new Config.EnemiesGenerator();
+        g.enemies.permadeath = true;
+        return g;
+      },
+    },
+    {
+      id: 'mod-fast-exp',
+      name: 'Fast EXP (2.5x)',
+      description: 'Partial module: boosts enemy EXP scaling to 2.5x without changing other settings.',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.enemies = new Config.EnemiesGenerator();
+        g.enemies.expScalingFactor = 2.5;
+        return g;
+      },
+    },
+    {
+      id: 'mod-trainer',
+      name: 'Trainer + Never Die',
+      description: 'Partial module: enables in-game Trainer menu and Never Die for practice/testing.',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.debug = new Config.DebugGenerator();
+        g.debug.trainer = true;
+        g.debug.neverDie = true;
+        return g;
+      },
+    },
+  ];
 }
 
 export function formatEnumName(raw: string): string {

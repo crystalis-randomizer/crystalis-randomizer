@@ -8,6 +8,8 @@ import {
   bytesToBase64Url,
   configVerificationHash,
   decodeGeneratorFromHash,
+  mergePresetLayers,
+  PresetLayer,
 } from '../../src/js/ui/presets';
 
 describe('v2 preset encoding & verification', () => {
@@ -58,5 +60,66 @@ describe('v2 preset encoding & verification', () => {
     const fs = FlagSet.fromConfig(gen, '@Standard');
     const filtered = fs.filterRandom(new Random(42));
     expect(filtered.config.maps.wildWarpCount).toBe(11);
+  });
+
+  it('merges ordered partial preset layers without clobbering unset fields', () => {
+    const base = new ConfigGenerator();
+    base.enemies = new Config.EnemiesGenerator();
+    base.enemies.expScalingFactor = 2.5;
+    base.enemies.permadeath = false;
+    base.placement = new Config.PlacementGenerator();
+    base.placement.earlySword = true;
+
+    const mod = new ConfigGenerator();
+    mod.enemies = new Config.EnemiesGenerator();
+    mod.enemies.permadeath = true; // overrides only permadeath, leaves expScalingFactor & earlySword alone
+
+    const layers: PresetLayer[] = [
+      {id: '1', name: 'Base', gen: base, hidden: false, hash: configVerificationHash(base)},
+      {id: '2', name: 'Permadeath', gen: mod, hidden: false, hash: configVerificationHash(mod)},
+    ];
+    const res = mergePresetLayers(layers);
+    expect(res.hasHiddenLayer).toBe(false);
+    expect(res.hiddenFields.size).toBe(0);
+    expect(res.merged.enemies?.expScalingFactor).toBe(2.5);
+    expect(res.merged.enemies?.permadeath).toBe(true);
+    expect(res.merged.placement?.earlySword).toBe(true);
+    expect(res.fieldSource.get('enemies.expScalingFactor')).toBe('Base');
+    expect(res.fieldSource.get('enemies.permadeath')).toBe('Permadeath');
+  });
+
+  it('supports partial hidden settings when non-hidden modules or local edits sit on top', () => {
+    const mystery = new ConfigGenerator();
+    mystery.hideConfig = true;
+    mystery.enemies = new Config.EnemiesGenerator();
+    mystery.enemies.permadeath = true;
+    mystery.placement = new Config.PlacementGenerator();
+    mystery.placement.earlySword = true;
+
+    const visibleMod = new ConfigGenerator();
+    visibleMod.enemies = new Config.EnemiesGenerator();
+    visibleMod.enemies.expScalingFactor = 2.5;
+
+    const local = new ConfigGenerator();
+    local.debug = new Config.DebugGenerator();
+    local.debug.trainer = true;
+
+    const layers: PresetLayer[] = [
+      {id: 'm', name: 'Mystery', gen: mystery, hidden: true, hash: configVerificationHash(mystery)},
+      {id: 'v', name: 'Fast EXP', gen: visibleMod, hidden: false, hash: configVerificationHash(visibleMod)},
+    ];
+    const res = mergePresetLayers(layers, local);
+    expect(res.hasHiddenLayer).toBe(true);
+    // Fields from the hidden layer (and untouched defaults) remain hidden:
+    expect(res.hiddenFields.has('enemies.permadeath')).toBe(true);
+    expect(res.hiddenFields.has('placement.earlySword')).toBe(true);
+    expect(res.hiddenFields.has('maps.addEastCave')).toBe(true);
+    // Fields explicitly set by the visible layer stacked AFTER it or by localOverrides are visible:
+    expect(res.hiddenFields.has('enemies.expScalingFactor')).toBe(false);
+    expect(res.hiddenFields.has('debug.trainer')).toBe(false);
+    // Effective values are all merged properly:
+    expect(res.merged.enemies?.permadeath).toBe(true);
+    expect(res.merged.enemies?.expScalingFactor).toBe(2.5);
+    expect(res.merged.debug?.trainer).toBe(true);
   });
 });

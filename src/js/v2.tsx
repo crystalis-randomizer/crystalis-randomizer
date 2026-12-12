@@ -19,8 +19,11 @@ import {
   deleteCommunityPreset,
   encodeGeneratorUrl,
   formatFieldName,
+  getBuiltinModules,
   getBuiltinPresets,
   loadSavedPresets,
+  mergePresetLayers,
+  PresetLayer,
   saveCommunityPreset,
   SavedPreset,
 } from './ui/presets';
@@ -115,16 +118,24 @@ function randomHexSeed(): string {
 
 function App() {
   const builtins = useMemo(() => getBuiltinPresets(), []);
+  const builtinModules = useMemo(() => getBuiltinModules(), []);
 
   // Initialize from URL hash if present, else @Standard.
   const initial = useMemo(() => {
     try {
       const fromHash = decodeGeneratorFromHash(window.location.hash);
       if (fromHash.gen) {
-        return {
+        const name = fromHash.name || (fromHash.flags ? `Flags (${fromHash.flags})` : 'Imported');
+        const layer: PresetLayer = {
+          id: `init-${Date.now()}`,
+          name,
           gen: fromHash.gen,
-          presetName: fromHash.name || (fromHash.flags ? `Flags (${fromHash.flags})` : 'Imported'),
+          hidden: Boolean(fromHash.gen.hideConfig),
+          hash: configVerificationHash(fromHash.gen),
           baseFlags: fromHash.flags || '@Standard',
+        };
+        return {
+          layers: [layer],
           seed: fromHash.seed || randomHexSeed(),
           race: Boolean(fromHash.race || fromHash.gen.race),
         };
@@ -133,19 +144,24 @@ function App() {
       console.error('Failed to decode URL hash:', e);
     }
     const std = builtins.find(b => b.id === 'Standard') ?? builtins[0];
+    const stdGen = std.makeGenerator();
     return {
-      gen: std.makeGenerator(),
-      presetName: std.name,
-      baseFlags: std.flagString,
+      layers: [{
+        id: `builtin-${std.id}`,
+        name: std.name,
+        gen: stdGen,
+        hidden: false,
+        hash: configVerificationHash(stdGen),
+        baseFlags: std.flagString,
+      }],
       seed: randomHexSeed(),
       race: false,
     };
   }, [builtins]);
 
   const [tab, setTab] = useState<TabId>('play');
-  const [gen, setGen] = useState<ConfigGenerator>(initial.gen);
-  const [presetName, setPresetName] = useState<string>(initial.presetName);
-  const [baseFlags, setBaseFlags] = useState<string>(initial.baseFlags);
+  const [layers, setLayers] = useState<PresetLayer[]>(initial.layers);
+  const [localOverrides, setLocalOverrides] = useState<ConfigGenerator>(() => new ConfigGenerator());
   const [seed, setSeed] = useState<string>(initial.seed);
   const [race, setRace] = useState<boolean>(initial.race);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>(() => loadSavedPresets());
@@ -168,6 +184,7 @@ function App() {
   // Preset sharing UI state
   const [shareName, setShareName] = useState<string>('');
   const [shareHidden, setShareHidden] = useState<boolean>(false);
+  const [sharePartialOnly, setSharePartialOnly] = useState<boolean>(false);
   const [shareOut, setShareOut] = useState<string>('');
   const [importInput, setImportInput] = useState<string>('');
   const [importName, setImportName] = useState<string>('');
@@ -178,7 +195,15 @@ function App() {
   const [showUnimplemented, setShowUnimplemented] = useState<boolean>(false);
   const [hoveredDoc, setHoveredDoc] = useState<FieldDoc | null>(null);
 
-  const isHidden = Boolean(gen.hideConfig);
+  const mergedResult = useMemo(
+      () => mergePresetLayers(layers, localOverrides),
+      [layers, localOverrides]);
+  const gen = mergedResult.merged;
+  const isHidden = mergedResult.hasHiddenLayer;
+  const hiddenFields = mergedResult.hiddenFields;
+  const fieldSource = mergedResult.fieldSource;
+  const baseFlags = mergedResult.baseFlags;
+  const presetName = layers.length > 0 ? layers.map(l => l.name).join(' + ') : 'Custom';
   const verifyHash = useMemo(() => configVerificationHash(gen), [gen]);
 
   // Load available player sprites (parity with main.js)
@@ -200,10 +225,10 @@ function App() {
     return () => { alive = false; };
   }, []);
 
-  const updateGen = (mutator: (draft: ConfigGenerator) => void) => {
-    const next = cloneGenerator(gen);
+  const updateLocal = (mutator: (draft: ConfigGenerator) => void) => {
+    const next = cloneGenerator(localOverrides);
     mutator(next);
-    setGen(next);
+    setLocalOverrides(next);
   };
 
   const getSectionObj = (g: ConfigGenerator, key: SectionKey): Record<string, unknown> => {
@@ -216,7 +241,7 @@ function App() {
   };
 
   const setFieldValue = (key: SectionKey, fieldName: string, val: unknown) => {
-    updateGen(draft => {
+    updateLocal(draft => {
       const desc = getSectionDescriptor(key);
       let container: Record<string, Record<string, unknown> | undefined>;
       if (OPTIONS_KEYS.has(key)) {
@@ -234,15 +259,15 @@ function App() {
     });
   };
 
-  // Count non-default fields per section for sidebar badges
+  // Count non-default visible fields per section for sidebar badges
   const sectionCounts = useMemo(() => {
     const map = new Map<SectionKey, {changed: number; random: number}>();
-    if (isHidden) return map;
     for (const s of [...SEED_SECTIONS, ...OPTION_SECTIONS]) {
       const obj = getSectionObj(gen, s.id);
       let changed = 0;
       let random = 0;
       for (const f of listScalarFields(getSectionDescriptor(s.id))) {
+        if (hiddenFields.has(`${s.id}.${f.name}`)) continue;
         const v = obj[f.name];
         if (v instanceof Script) {
           random++;
@@ -253,7 +278,7 @@ function App() {
       map.set(s.id, {changed, random});
     }
     return map;
-  }, [gen, isHidden]);
+  }, [gen, hiddenFields]);
 
   const handleRomFile = async (file: File) => {
     const buf = new Uint8Array(await file.arrayBuffer());
@@ -329,33 +354,94 @@ function App() {
     }
   };
 
-  const applyBuiltin = (id: string) => {
+  const makeBuiltinLayer = (id: string): PresetLayer | null => {
     const b = builtins.find(x => x.id === id);
-    if (!b) return;
-    setGen(b.makeGenerator());
-    setPresetName(b.name);
-    setBaseFlags(b.flagString);
+    if (!b) return null;
+    const g = b.makeGenerator();
+    return {
+      id: `builtin-${b.id}-${Date.now()}`,
+      name: b.name,
+      gen: g,
+      hidden: false,
+      hash: configVerificationHash(g),
+      baseFlags: b.flagString,
+    };
+  };
+
+  const applyBuiltin = (id: string, stack = false) => {
+    const layer = makeBuiltinLayer(id);
+    if (!layer) return;
+    if (stack) {
+      setLayers(prev => [...prev, layer]);
+    } else {
+      setLayers([layer]);
+      setLocalOverrides(new ConfigGenerator());
+    }
     setSpoiler(null);
   };
 
-  const applySaved = (p: SavedPreset) => {
+  const stackBuiltinModule = (id: string) => {
+    const m = builtinModules.find(x => x.id === id);
+    if (!m) return;
+    const g = m.makeGenerator();
+    setLayers(prev => [...prev, {
+      id: `${m.id}-${Date.now()}`,
+      name: m.name,
+      gen: g,
+      hidden: false,
+      hash: configVerificationHash(g),
+    }]);
+    setSpoiler(null);
+  };
+
+  const applySaved = (p: SavedPreset, stack = false) => {
     try {
       const loaded = ConfigGenerator.fromBinary(base64UrlToBytes(p.binary));
-      setGen(loaded);
-      setPresetName(p.name);
-      setBaseFlags(p.baseFlags || '@Standard');
+      const layer: PresetLayer = {
+        id: `saved-${p.id}-${Date.now()}`,
+        name: p.name,
+        gen: loaded,
+        hidden: p.hidden || Boolean(loaded.hideConfig),
+        hash: p.hash,
+        baseFlags: p.baseFlags,
+      };
+      if (stack) {
+        setLayers(prev => [...prev, layer]);
+      } else {
+        setLayers([layer]);
+        setLocalOverrides(new ConfigGenerator());
+      }
       setSpoiler(null);
     } catch (e: any) {
       setErrorMsg(`Failed to load preset: ${e?.message || e}`);
     }
   };
 
-  const resetHiddenConfig = () => {
-    if (!window.confirm('Reset the entire hidden config to @Standard?')) return;
-    applyBuiltin('Standard');
+  const moveLayer = (idx: number, delta: -1 | 1) => {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= layers.length) return;
+    setLayers(prev => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
   };
 
-  const handleImportPreset = () => {
+  const removeLayer = (idx: number) => {
+    const target = layers[idx];
+    if (target?.hidden && !window.confirm(`Remove hidden layer "${target.name}" from the stack?`)) {
+      return;
+    }
+    setLayers(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const resetHiddenConfig = () => {
+    if (!window.confirm('Reset the entire config stack to @Standard?')) return;
+    applyBuiltin('Standard', false);
+  };
+
+  const handleImportPreset = (stack = false) => {
     setImportStatus('');
     const raw = importInput.trim();
     if (!raw) return;
@@ -382,34 +468,51 @@ function App() {
         addedAt: Date.now(),
       };
       setSavedPresets(saveCommunityPreset(saved));
-      setGen(importedGen);
-      setPresetName(name);
+      const layer: PresetLayer = {
+        id: `import-${hash}-${Date.now()}`,
+        name,
+        gen: importedGen,
+        hidden: Boolean(importedGen.hideConfig),
+        hash,
+      };
+      if (stack) {
+        setLayers(prev => [...prev, layer]);
+      } else {
+        setLayers([layer]);
+        setLocalOverrides(new ConfigGenerator());
+      }
       setImportInput('');
       setImportName('');
-      setImportStatus(`Imported "${name}" (hash ${hash})!`);
+      setImportStatus(`${stack ? 'Stacked' : 'Imported'} "${name}" (hash ${hash})!`);
     } catch (e: any) {
       setImportStatus(`Import error: ${e?.message || e}`);
     }
   };
 
   const renderSection = (key: SectionKey, title: string, isOptions = false) => {
-    if (isHidden && !isOptions) {
-      return (
-        <div class="panel hidden-banner">
-          <h3>Config Hidden ({presetName})</h3>
-          <p class="muted">
-            This preset has <code>hide_config</code> enabled. Individual logic flags are hidden.
-            Verification hash: <strong>{verifyHash}</strong>
-          </p>
-          <button class="danger" onClick={resetHiddenConfig}>Reset Entire Config</button>
-        </div>
-      );
-    }
     const desc = getSectionDescriptor(key);
     const obj = getSectionObj(gen, key);
+    const localObj = getSectionObj(localOverrides, key);
     const implFields = listScalarFields(desc, false);
     const allFields = listScalarFields(desc, true);
     const unimplFields = allFields.filter(f => f.options.unimplemented);
+
+    const renderField = (f: FieldInfo<any, any>) => {
+      const fKey = `${key}.${f.name}`;
+      const isFieldHidden = !isOptions && hiddenFields.has(fKey);
+      return (
+        <FieldControl
+          key={f.name}
+          field={f}
+          value={obj[f.name]}
+          isHiddenValue={isFieldHidden}
+          hasLocalOverride={localObj[f.name] !== undefined}
+          sourceLabel={fieldSource.get(fKey)}
+          onChange={v => setFieldValue(key, f.name, v)}
+          onHover={setHoveredDoc}
+        />
+      );
+    };
 
     return (
       <div>
@@ -417,6 +520,9 @@ function App() {
           <span>{title}</span>
           <span style="display:flex; align-items:center; gap:10px;">
             {isOptions && <span class="muted">Cosmetic / QoL (does not affect seed)</span>}
+            {!isOptions && isHidden && (
+              <span class="hidden-field-pill">🔒 Partial Hidden Mode (override any field below)</span>
+            )}
             {unimplFields.length > 0 && (
               <label class="muted" style="cursor:pointer; display:flex; align-items:center;">
                 <input
@@ -430,15 +536,7 @@ function App() {
           </span>
         </h2>
         <div class="field-list">
-          {implFields.map(f => (
-            <FieldControl
-              key={f.name}
-              field={f}
-              value={obj[f.name]}
-              onChange={v => setFieldValue(key, f.name, v)}
-              onHover={setHoveredDoc}
-            />
-          ))}
+          {implFields.map(renderField)}
         </div>
         {showUnimplemented && unimplFields.length > 0 && (
           <>
@@ -447,15 +545,7 @@ function App() {
               These options exist in <code>config.proto</code> but are not yet wired into the shuffle passes.
             </p>
             <div class="field-list">
-              {unimplFields.map(f => (
-                <FieldControl
-                  key={f.name}
-                  field={f}
-                  value={obj[f.name]}
-                  onChange={v => setFieldValue(key, f.name, v)}
-                  onHover={setHoveredDoc}
-                />
-              ))}
+              {unimplFields.map(renderField)}
             </div>
           </>
         )}
@@ -596,153 +686,243 @@ function App() {
     </div>
   );
 
-  const renderPresets = () => (
-    <div>
-      <h2>
-        <span>Presets & Community Modules</span>
-        <span class="muted">Hash: {verifyHash}</span>
-      </h2>
+  const renderPresets = () => {
+    const exportGen = sharePartialOnly ? localOverrides : gen;
+    return (
+      <div>
+        <h2>
+          <span>Presets & Partial Modules</span>
+          <span class="muted">Stack Hash: {verifyHash}</span>
+        </h2>
 
-      <h3>Built-in Presets</h3>
-      <div class="preset-grid">
-        {builtins.map(b => (
-          <div
-            key={b.id}
-            class={presetName === b.name ? 'preset-card active' : 'preset-card'}
-            onClick={() => applyBuiltin(b.id)}
-          >
-            <div class="preset-name">{b.name}</div>
-            <div class="preset-desc">{b.description || b.flagString}</div>
-          </div>
-        ))}
-      </div>
-
-      {savedPresets.length > 0 && (
-        <>
-          <h3>Saved Community Presets</h3>
-          <div class="preset-grid">
-            {savedPresets.map(p => (
-              <div
-                key={p.id}
-                class={presetName === p.name ? 'preset-card active' : 'preset-card'}
-                onClick={() => applySaved(p)}
-              >
-                <div class="preset-name">
-                  {p.name} {p.hidden ? '🔒' : ''}
+        <h3>Active Module Stack (applied bottom-to-top)</h3>
+        <div class="panel">
+          {layers.length === 0 ? (
+            <div class="muted">No preset layers applied (using defaults + local edits).</div>
+          ) : (
+            <div class="layer-stack">
+              {layers.map((l, idx) => (
+                <div key={l.id} class={l.hidden ? 'layer-row hidden' : 'layer-row'}>
+                  <div>
+                    <strong>{idx + 1}. {l.name}</strong>{' '}
+                    {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
+                    <span class="muted"> · #{l.hash}</span>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      class="mini"
+                      disabled={idx === 0}
+                      title="Move earlier in stack"
+                      onClick={() => moveLayer(idx, -1)}
+                    >
+                      ▲
+                    </button>
+                    <button
+                      type="button"
+                      class="mini"
+                      disabled={idx === layers.length - 1}
+                      title="Move later in stack (higher precedence)"
+                      onClick={() => moveLayer(idx, 1)}
+                    >
+                      ▼
+                    </button>
+                    <button
+                      type="button"
+                      class="danger mini"
+                      title="Remove layer"
+                      onClick={() => removeLayer(idx)}
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
-                <div class="preset-desc">Hash: {p.hash}</div>
-                <button
-                  type="button"
-                  class="danger mini"
-                  onClick={(e: any) => {
-                    e.stopPropagation();
-                    setSavedPresets(deleteCommunityPreset(p.id));
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+          <div class="row" style="margin-top:8px; justify-content:space-between;">
+            <span class="muted">
+              Later layers override earlier ones; unset fields are left untouched. Local edits always sit on top.
+            </span>
+            <button
+              type="button"
+              class="mini"
+              onClick={() => setLocalOverrides(new ConfigGenerator())}
+            >
+              Clear Local Edits
+            </button>
           </div>
-        </>
-      )}
-
-      <h3>Share Current Preset</h3>
-      <div class="panel">
-        <div class="row">
-          <input
-            type="text"
-            placeholder="Preset name..."
-            value={shareName}
-            onInput={(e: any) => setShareName(e.currentTarget.value)}
-          />
-          <label style="cursor:pointer; display:flex; align-items:center;">
-            <input
-              type="checkbox"
-              checked={shareHidden}
-              onChange={(e: any) => setShareHidden(Boolean(e.currentTarget.checked))}
-            />
-            <span>Hide flags (mystery / plando lock)</span>
-          </label>
-          <button
-            type="button"
-            class="primary"
-            onClick={() => {
-              const url = encodeGeneratorUrl(gen, {
-                name: shareName || presetName,
-                hide: shareHidden,
-              });
-              setShareOut(url);
-              navigator.clipboard?.writeText(url);
-            }}
-          >
-            Create Share URL
-          </button>
-          <button
-            type="button"
-            onClick={() => setShareOut(JSON.stringify(gen.toJson(), null, 2))}
-          >
-            Export JSON
-          </button>
         </div>
-        {shareOut && (
+
+        <h3>Built-in Partial Modules</h3>
+        <div class="preset-grid">
+          {builtinModules.map(m => (
+            <div key={m.id} class="preset-card">
+              <div class="preset-name">{m.name}</div>
+              <div class="preset-desc">{m.description}</div>
+              <button
+                type="button"
+                class="primary mini"
+                onClick={() => stackBuiltinModule(m.id)}
+              >
+                + Stack Module
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <h3>Built-in Presets</h3>
+        <div class="preset-grid">
+          {builtins.map(b => (
+            <div
+              key={b.id}
+              class={layers.length === 1 && layers[0].name === b.name ? 'preset-card active' : 'preset-card'}
+            >
+              <div class="preset-name">{b.name}</div>
+              <div class="preset-desc">{b.description || b.flagString}</div>
+              <div style="margin-top:4px;">
+                <button type="button" class="mini" onClick={() => applyBuiltin(b.id, false)}>Load</button>
+                <button type="button" class="mini" onClick={() => applyBuiltin(b.id, true)}>+ Stack</button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {savedPresets.length > 0 && (
+          <>
+            <h3>Saved Community Presets & Modules</h3>
+            <div class="preset-grid">
+              {savedPresets.map(p => (
+                <div key={p.id} class="preset-card">
+                  <div class="preset-name">
+                    {p.name} {p.hidden ? '🔒' : ''}
+                  </div>
+                  <div class="preset-desc">Hash: {p.hash}</div>
+                  <div style="margin-top:4px;">
+                    <button type="button" class="mini" onClick={() => applySaved(p, false)}>Load</button>
+                    <button type="button" class="mini" onClick={() => applySaved(p, true)}>+ Stack</button>
+                    <button
+                      type="button"
+                      class="danger mini"
+                      onClick={() => setSavedPresets(deleteCommunityPreset(p.id))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        <h3>Share Preset / Partial Module</h3>
+        <div class="panel">
+          <div class="row">
+            <input
+              type="text"
+              placeholder="Preset or module name..."
+              value={shareName}
+              onInput={(e: any) => setShareName(e.currentTarget.value)}
+            />
+            <label style="cursor:pointer; display:flex; align-items:center;">
+              <input
+                type="checkbox"
+                checked={sharePartialOnly}
+                onChange={(e: any) => setSharePartialOnly(Boolean(e.currentTarget.checked))}
+              />
+              <span>Local overrides only (partial module)</span>
+            </label>
+            <label style="cursor:pointer; display:flex; align-items:center;">
+              <input
+                type="checkbox"
+                checked={shareHidden}
+                onChange={(e: any) => setShareHidden(Boolean(e.currentTarget.checked))}
+              />
+              <span>Hide flags (mystery / plando lock)</span>
+            </label>
+          </div>
+          <div class="row">
+            <button
+              type="button"
+              class="primary"
+              onClick={() => {
+                const url = encodeGeneratorUrl(exportGen, {
+                  name: shareName || (sharePartialOnly ? 'Custom Module' : presetName),
+                  hide: shareHidden,
+                });
+                setShareOut(url);
+                navigator.clipboard?.writeText(url);
+              }}
+            >
+              Create Share URL
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareOut(JSON.stringify(exportGen.toJson(), null, 2))}
+            >
+              Export JSON
+            </button>
+          </div>
+          {shareOut && (
+            <textarea
+              rows={3}
+              style="width:100%;"
+              readOnly
+              value={shareOut}
+            />
+          )}
+        </div>
+
+        <h3>Import Preset / Module</h3>
+        <div class="panel">
+          <div class="row">
+            <input
+              type="text"
+              placeholder="Optional label..."
+              value={importName}
+              onInput={(e: any) => setImportName(e.currentTarget.value)}
+            />
+            <button type="button" class="primary" onClick={() => handleImportPreset(false)}>
+              Import & Load
+            </button>
+            <button type="button" onClick={() => handleImportPreset(true)}>
+              Import & + Stack
+            </button>
+          </div>
           <textarea
             rows={3}
             style="width:100%;"
-            readOnly
-            value={shareOut}
+            placeholder="Paste a share URL (#cfg=...), base64 string, or Config JSON..."
+            value={importInput}
+            onInput={(e: any) => setImportInput(e.currentTarget.value)}
           />
-        )}
-      </div>
-
-      <h3>Import Preset / Module</h3>
-      <div class="panel">
-        <div class="row">
-          <input
-            type="text"
-            placeholder="Optional label..."
-            value={importName}
-            onInput={(e: any) => setImportName(e.currentTarget.value)}
-          />
-          <button type="button" class="primary" onClick={handleImportPreset}>
-            Import & Save
-          </button>
+          {importStatus && <div class="ok" style="margin-top:6px;">{importStatus}</div>}
         </div>
-        <textarea
-          rows={3}
-          style="width:100%;"
-          placeholder="Paste a share URL (#cfg=...), base64 string, or Config JSON..."
-          value={importInput}
-          onInput={(e: any) => setImportInput(e.currentTarget.value)}
-        />
-        {importStatus && <div class="ok" style="margin-top:6px;">{importStatus}</div>}
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderSummary = () => {
-    if (isHidden) {
-      return (
-        <div class="panel hidden-banner">
-          <h3>Summary Redacted</h3>
-          <p class="muted">
-            Hidden preset <strong>{presetName}</strong> · Verification hash: <strong>{verifyHash}</strong>
-          </p>
-          <button class="danger" onClick={resetHiddenConfig}>Reset Config</button>
-        </div>
-      );
-    }
-    const diffs: Array<{section: string; field: string; val: string; kind: string}> = [];
+    const diffs: Array<{section: string; field: string; val: string; kind: string; source?: string}> = [];
     for (const s of [...SEED_SECTIONS, ...OPTION_SECTIONS]) {
       const obj = getSectionObj(gen, s.id);
       for (const f of listScalarFields(getSectionDescriptor(s.id), true)) {
+        const fKey = `${s.id}.${f.name}`;
+        if (hiddenFields.has(fKey)) continue;
         const v = obj[f.name];
         if (v === undefined) continue;
         const formatted = formatFieldValue(f, v);
+        const src = fieldSource.get(fKey);
         if (v instanceof Script) {
-          diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: 'changed-rand'});
-        } else if (v !== getFieldDefault(f)) {
-          diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: v === false ? 'changed-off' : 'changed-on'});
+          diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: 'changed-rand', source: src});
+        } else if (v !== getFieldDefault(f) || isHidden) {
+          diffs.push({
+            section: s.label,
+            field: formatFieldName(f.name),
+            val: formatted,
+            kind: v === false ? 'changed-off' : 'changed-on',
+            source: src,
+          });
         }
       }
     }
@@ -750,17 +930,31 @@ function App() {
       <div>
         <h2>
           <span>Summary of Active Settings</span>
-          <span class="muted">{diffs.length} overrides · Hash {verifyHash}</span>
+          <span class="muted">{diffs.length} visible overrides · Hash {verifyHash}</span>
         </h2>
+        {isHidden && (
+          <div class="panel hidden-banner">
+            <div class="row" style="justify-content: space-between; margin: 0;">
+              <span>
+                🔒 Hidden layer active ({hiddenFields.size} mystery fields redacted). Showing {diffs.length} visible override(s) stacked on top.
+              </span>
+              <button class="danger mini" onClick={resetHiddenConfig}>Reset Stack</button>
+            </div>
+          </div>
+        )}
         {diffs.length === 0 ? (
-          <p class="muted">All fields are at their defaults.</p>
+          <p class="muted">
+            {isHidden
+              ? 'No visible overrides on top of the hidden preset.'
+              : 'All fields are at their defaults.'}
+          </p>
         ) : (
           <div class="field-list">
             {diffs.map((d, i) => (
               <div class={`field-row ${d.kind}`} key={i}>
                 <div class="field-label">[{d.section}] {d.field}</div>
                 <div class="field-control">{d.val}</div>
-                <div />
+                <div class="muted">{d.source || ''}</div>
               </div>
             ))}
           </div>
@@ -773,12 +967,27 @@ function App() {
     if (isHidden) {
       return (
         <div class="panel hidden-banner">
-          <h3>Scripts Hidden</h3>
-          <p class="muted">Scripts are redacted while <code>hide_config</code> is active.</p>
+          <h3>Base Scripts Hidden</h3>
+          <p class="muted">
+            Base layer scripts are redacted while a hidden layer is active. You may still add local scripts below:
+          </p>
+          <textarea
+            rows={4}
+            style="width:100%;"
+            placeholder="localVar = rand() < 0.5"
+            value={(localOverrides.scripts || []).join('\n')}
+            onChange={(e: any) => {
+              const lines = String(e.currentTarget.value)
+                  .split('\n')
+                  .map(s => s.trim())
+                  .filter(Boolean);
+              updateLocal(d => { d.scripts = lines; });
+            }}
+          />
         </div>
       );
     }
-    const scriptsText = (gen.scripts || []).join('\n');
+    const scriptsText = (localOverrides.scripts || gen.scripts || []).join('\n');
     let previewJson = '';
     let previewErr = '';
     try {
@@ -807,7 +1016,7 @@ function App() {
                 .split('\n')
                 .map(s => s.trim())
                 .filter(Boolean);
-            updateGen(d => { d.scripts = lines; });
+            updateLocal(d => { d.scripts = lines; });
           }}
         />
         <h3>Live Roll Preview</h3>

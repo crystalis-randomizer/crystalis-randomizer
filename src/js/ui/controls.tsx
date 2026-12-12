@@ -173,10 +173,16 @@ export function FieldControl(props: {
   resolvedDefault?: unknown;
   comment?: string;
   disabled?: boolean;
+  isHiddenValue?: boolean;
+  hasLocalOverride?: boolean;
+  sourceLabel?: string;
   onChange: (next: unknown) => void;
   onHover?: (doc: FieldDoc) => void;
 }) {
-  const {field, value, resolvedDefault, disabled, onChange, onHover} = props;
+  const {
+    field, value, resolvedDefault, disabled, isHiddenValue,
+    hasLocalOverride, sourceLabel, onChange, onHover,
+  } = props;
   const [showHelp, setShowHelp] = useState(false);
 
   const doc = getFieldDoc(field);
@@ -187,15 +193,17 @@ export function FieldControl(props: {
     ...doc.enumDocs.map(e => `${e.name}: ${e.comment}`),
   ].filter(Boolean).join('\n');
 
-  const isScript = value instanceof Script;
+  const isScript = !isHiddenValue && value instanceof Script;
   const isRandomPick = isScript && (value as Script).script.trim() === '?';
   const defVal = resolvedDefault ?? getFieldDefault(field);
   const effective = value === undefined ? defVal : value;
-  const isModified = value !== undefined && !isScript && value !== defVal;
+  const isModified = !isHiddenValue && value !== undefined && !isScript && value !== defVal;
 
   let rowClass = 'field-row';
   if (doc.unimplemented) rowClass += ' unimplemented';
-  if (isScript) {
+  if (isHiddenValue) {
+    rowClass += ' field-hidden';
+  } else if (isScript) {
     rowClass += ' changed-rand';
   } else if (isModified) {
     rowClass += effective === false ? ' changed-off' : ' changed-on';
@@ -226,6 +234,23 @@ export function FieldControl(props: {
   };
 
   const renderInput = () => {
+    if (isHiddenValue) {
+      return (
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="hidden-field-pill">🔒 HIDDEN{sourceLabel ? ` (${sourceLabel})` : ''}</span>
+          <button
+            type="button"
+            class="mini"
+            disabled={disabled}
+            title="Set an explicit visible override on top of the hidden preset"
+            onClick={() => onChange(defVal)}
+          >
+            Override
+          </button>
+        </div>
+      );
+    }
+
     if (isScript) {
       return (
         <input
@@ -328,7 +353,7 @@ export function FieldControl(props: {
       </div>
       <div class="field-control">{renderInput()}</div>
       <div style="display:flex; align-items:center;">
-        {canPick && (
+        {!isHiddenValue && canPick && (
           <button
             type="button"
             class={isRandomPick ? 'mini active-rand' : 'mini'}
@@ -339,7 +364,7 @@ export function FieldControl(props: {
             ?
           </button>
         )}
-        {canScript && (
+        {!isHiddenValue && canScript && (
           <button
             type="button"
             class={isScript && !isRandomPick ? 'mini active-rand' : 'mini'}
@@ -350,12 +375,12 @@ export function FieldControl(props: {
             =
           </button>
         )}
-        {value !== undefined && (
+        {!isHiddenValue && (hasLocalOverride ?? value !== undefined) && (
           <button
             type="button"
             class="mini"
             disabled={disabled}
-            title="Reset to default"
+            title={hasLocalOverride ? 'Clear local override (revert to layer/default)' : 'Reset to default'}
             onClick={() => onChange(undefined)}
           >
             ↺

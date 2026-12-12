@@ -435,6 +435,8 @@ function transformFieldOptions(
       o.unscriptable = v;
     } else if (k === 'hidden') {
       o.hidden = v;
+    } else if (k === 'unimplemented') {
+      o.unimplemented = v;
     } else if (k === 'min') {
       min = Number(v);
     } else if (k === 'max') {

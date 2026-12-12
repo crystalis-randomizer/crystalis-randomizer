@@ -7,6 +7,7 @@ const RANGE = 6; // [number, number]
 const KEY = 7; // enum type name
 const HIDDEN = 8; // bool
 const GROUP = 9; // map<GroupIndex, string>
+const UNIMPLEMENTED = 10; // bool
 
 export interface FieldOptions {
   alias?: readonly string[];
@@ -18,6 +19,7 @@ export interface FieldOptions {
   key?: string;
   hidden?: boolean;
   group?: readonly [number, string];
+  unimplemented?: boolean;
 }
 
 export interface EnumValueOptions {
@@ -36,6 +38,7 @@ export function fieldOptionsToJson(o: FieldOptions): Record<number, unknown>|und
   if (o.key != null) fields.push([KEY, o.key]);
   if (o.hidden != null) fields.push([HIDDEN, o.hidden]);
   if (o.group != null) fields.push([GROUP, o.group]);
+  if (o.unimplemented != null) fields.push([UNIMPLEMENTED, o.unimplemented]);
   if (!fields.length) return undefined;
   // TODO - compare length between [,,1] and {2:1} forms - both should work.
   return Object.fromEntries(fields);
@@ -52,6 +55,7 @@ export function fieldOptionsFromJson(o: Record<number, unknown>): FieldOptions {
   if (o[KEY] != null) out.key = o[KEY] as any;
   if (o[HIDDEN] != null) out.hidden = o[HIDDEN] as any;
   if (o[GROUP] != null) out.group = o[GROUP] as any;
+  if (o[UNIMPLEMENTED] != null) out.unimplemented = o[UNIMPLEMENTED] as any;
   return out;
 }
 

@@ -630,6 +630,7 @@ class EnumValue {
 // NOTE: T is a single entry, U is the plural/nullable type.
 export abstract class FieldInfo<T, U> {
   readonly id: number;
+  readonly comment: string;
   readonly range?: [number, number];
   readonly options: FieldOptions;
 
@@ -651,6 +652,7 @@ export abstract class FieldInfo<T, U> {
   ) {
     const options = this.options = fieldOptionsFromJson((obj.options || {}) as any);
     this.id = obj.id;
+    this.comment = obj.comment || '';
     this.range = options.range;
     this.typeName = obj.type;
     this.keyTypeName = obj.keyType;

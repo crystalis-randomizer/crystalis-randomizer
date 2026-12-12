@@ -208,7 +208,7 @@ FixTriggerSkip_CheckLatch:
 GrantItemThenDisappear:  ; Used by Kensu in granting change (item action 0c)
   jsr GrantItemFromTable
   ldy #$0e
-  jmp $d31f
+  jmp _3d31f
 
 
 .reloc
@@ -217,10 +217,10 @@ UseIvoryStatue:  ; Move bytes from $7d6ec (NOTE: 01_init.s frees d6d5..d746)
   ldx #$0f
   lda #$1a
   jsr BankSwitch8k_8000 ; BankSwitch8k_8000
-  jsr $98a8 ; ReadObjectCoordinatesInto_34_37
+  jsr ReadObjectCoordinatesInto_34_37
   ldx #$1e
   stx $10
-  jsr $9897 ; WriteObjectCoordinatesFrom_34_37
+  jsr WriteObjectCoordinatesFrom_34_37
   lda #$df
   sta $11
   jsr $c25d ; LoadOneObjectDataInternal

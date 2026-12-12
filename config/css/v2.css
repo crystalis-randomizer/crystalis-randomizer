@@ -159,7 +159,7 @@ body {
   color: #0070ec;
 }
 
-.sidebar .line.selected::before {
+.sidebar .line.selected > span:first-child::before {
   content: "▶ ";
 }
 

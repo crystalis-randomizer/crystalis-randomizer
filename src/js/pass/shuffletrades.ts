@@ -1,3 +1,4 @@
+import {Config} from '../config';
 import {FlagSet} from '../flagset';
 import {Random} from '../random';
 import {Rom} from '../rom';
@@ -49,7 +50,8 @@ export function shuffleTrades(rom: Rom, flags: FlagSet, random: Random, predeter
     const [use, originalItem, npcName] = npcs.pop()!;
     item.itemUseData[trade] = use;
     if (rom.spoiler) rom.spoiler.addTrade(item.id, item.messageName, npcName);
-    if (use.want === 0x164 && !flags.config.triggers.vanillaDolphin) {
+    if (use.want === 0x164 &&
+        flags.config.triggers.spawnFisherman === Config.Triggers.SpawnFisherman.FOG_LAMP) {
       // fisherman now spawns based on trade-in item
       [...rom.npcs[0x64].spawnConditions.values()][0][0] = 0x200 | item.id;
     }

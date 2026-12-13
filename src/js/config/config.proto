@@ -512,18 +512,10 @@ message Config {
        (preset.mystery) = "=3*rand()",
        (unimplemented) = true];
 
-    // A collection of options that work well together: nerfs stabs to not work,
-    // charges while walking (faster with rabbit boots), and changes warrior
-    // ring to "turret mode" when standing still.
-    optional bool charge_shot_only_mode = 64
-      [(default) = false,
-       (preset.tournament_2023) = true];
-
     // Nerf sword so that stabbing doesn't hit enemies.  This should
     // be turned on with other modifications, like charge while walking.
     optional bool no_stabs = 4
-      [(default) = false,
-       (group.charge_shot_only_mode) = true];
+      [(default) = false];
     // 0: disabled, 1: 4 sec/tick, 2: 2 sec/tick, 3: 1 sec/tick, 4: 2 tick/sec,
     // 5: 4 tick/sec, 6: 8 tick/sec, 7: 15 tick/sec, 8: 30 tick/sec
     // The normal charge speed, on a logarithmic scale:
@@ -531,27 +523,23 @@ message Config {
       [(min) = 1, (max) = 8,
        (default) = 7];
     // Enable sword charging while walking without any items equipped.
-    // This is recommended when charge_shots_only is enabled.
+    // This is recommended when Charge Shots Only is enabled.
     optional uint32 charge_while_walking_speed = 6
       [(min) = 0, (max) = 8,
-       (default) = 0,
-       (group.charge_shot_only_mode) = 7];
+       (default) = 0];
     // Charge speed while equipped item (rabbit boots and/or charge ring) and
     // standing still.
     optional uint32 charge_with_item_speed = 7
       [(min) = 1, (max) = 8,
-       (default) = 7,
-       (group.charge_shot_only_mode) = 8];
+       (default) = 7];
     // Charge speed while walking w/ charge boost item.
     optional uint32 charge_while_walking_with_item_speed = 8
       [(min) = 0, (max) = 8,
-       (default) = 7,
-       (group.charge_shot_only_mode) = 8];
+       (default) = 7];
 
     // Turns warrior ring into "turret mode".  TODO - parameters???
     optional bool warrior_ring_turret = 9
-      [(default) = false,
-       (group.charge_shot_only_mode) = true];
+      [(default) = false];
     // Frame delay before entering turret mode.
     optional uint32 warrior_ring_turret_delay = 10
       [(min) = 0, (max) = 255,
@@ -598,13 +586,11 @@ message Config {
     // This marks Leather Boots as the preferred item to replace.
     optional bool hazmat_suit = 17
       [(default) = true,
-       (group.vanilla_bonus_items) = false,
        (preset.vanilla) = false];
     // Adds Speed Boots, replacing the most preferred item.  If there is
     // no preferred replacement item, then replaces a random item?
     optional bool add_speed_boots = 18
       [(default) = true,
-       (group.vanilla_bonus_items) = false,
        (preset.vanilla) = false];
     // Speed delta from speed boots...?  TODO - details
     // TODO - other adjustments???
@@ -615,7 +601,6 @@ message Config {
     // TODO - we can maybe make this a separate item instead?
     optional bool rabbit_boots_charge_while_walking = 20
       [(default) = true,
-       (group.vanilla_bonus_items) = false,
        (preset.vanilla) = false];
     // Adds a Charge Ring item that allows charging while walking.
     // Replaces the preferred replacement item, if available.  Otherwise
@@ -639,13 +624,11 @@ message Config {
     // Whether ceramic shield should be buffed to prevent paralysis.
     optional bool ceramic_shield_prevents_paralysis = 24
       [(default) = true,
-       (group.vanilla_bonus_items) = false,
        (preset.vanilla) = false,
        (unimplemented) = true];
     // Whether sacred shield should be buffed to prevent nuper.
     optional bool sacred_shield_prevents_curse = 25
       [(default) = true,
-       (group.vanilla_bonus_items) = false,
        (preset.vanilla) = false,
        (unimplemented) = true];
 
@@ -695,10 +678,6 @@ message Config {
       [(default) = true,
        (preset.full_vanilla) = false,
        (unimplemented) = true];
-
-    // This is mainly transitional for migration from FlagSet.
-    optional bool vanilla_bonus_items = 32
-      [(default) = false];
   }
 
 
@@ -794,8 +773,7 @@ message Config {
     }
     optional RideDolphin ride_dolphin = 3
       [(default) = NOTHING, // HEALED_DOLPHIN, // TODO - consider this?
-       (group.vanilla_dolphin) = BEACH_KENSU,
-       (unimplemented) = true];
+       (preset.vanilla) = BEACH_KENSU];
 
     // What is required for the fisherman to spawn?
     enum SpawnFisherman {
@@ -813,10 +791,7 @@ message Config {
     }
     optional SpawnFisherman spawn_fisherman = 4
       [(default) = FOG_LAMP,
-       // TODO - not sure how this interacts with the group?
-       (preset.vanilla) = SHELL_FLUTE,
-       (group.vanilla_dolphin) = HEALED_AND_SHELL_FLUTE,
-       (unimplemented) = true];
+       (preset.vanilla) = HEALED_AND_SHELL_FLUTE];
 
     // What is required for Kensu to spawn in the beach house?
     enum SpawnBeachKensu {
@@ -829,25 +804,13 @@ message Config {
     }
     optional SpawnBeachKensu spawn_beach_kensu = 5
       [(default) = BOAT,
-       (group.vanilla_dolphin) = NOTHING,
-       (unimplemented) = true];
+       (preset.vanilla) = NOTHING];
 
     // Whether Kensu gives an item (repurposed $67) and disappears when talking
     // with him.
     optional bool beach_kensu_gives_item = 6
       [(default) = true,
-       (group.vanilla_dolphin) = false,
-       (unimplemented) = true];
-
-    // Flags group for returning to the original vanilla dolphin interactions.
-    optional bool vanilla_dolphin = 7
-      [(default) = false,
-       (preset.vanilla) = true,
-       (preset.mystery) = "=?",
-       (preset.tournament_2022_early) = "=?",
-       (preset.tournament_2022_mid) = "=?",
-       (preset.tournament_2022_finals) = "=?",
-       (unimplemented) = true];
+       (preset.vanilla) = false];
 
     // Requires Telepathy to speak with Deo in Sahara Meadow (and the Sahara rabbits).
     optional bool deo_requires_telepathy = 8
@@ -880,8 +843,7 @@ message Config {
     // upon entering his screen.  The Bow of Truth becomes a no-use item.
     optional bool draygon2_spawns_without_bow_of_truth = 11
       [(default) = false,
-       (preset.mystery) = "=rand()<.2",
-       (group.no_bow_mode) = true];
+       (preset.mystery) = "=rand()<.2"];
 
     // If this is set, the Mezame cryotube becomes a doorway directly to
     // Draygon 2.  The door is two-way, meaning that it does not provide
@@ -889,12 +851,7 @@ message Config {
     // the Bows of Sun and Moon to access the normal way).
     optional bool draygon2_portal_at_start = 12
       [(default) = false,
-       (preset.mystery) = "=rand()<.2",
-       (group.no_bow_mode) = true];
-
-    optional bool no_bow_mode = 13
-      [(default) = false,
-       (preset.mystery) = "=?"];
+       (preset.mystery) = "=rand()<.2"];
 
     // What happens when the player picks up the Sword of Thunder.
     optional ThunderSwordWarp thunder_sword_warp = 14

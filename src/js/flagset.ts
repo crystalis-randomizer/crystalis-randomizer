@@ -1,6 +1,14 @@
 import { UsageError, DefaultMap } from './util';
 import { Random } from './random';
-import { Config, ConfigGenerator } from './config';
+import { Config, ConfigGenerator, ModuleGenerator } from './config';
+import {
+  expandConfigModules,
+  makeChargeShotsOnlyConfig,
+  makeModule,
+  makeNoBowModeConfig,
+  makeVanillaBonusItemsConfig,
+  makeVanillaDolphinConfig,
+} from './config/modules';
 import { Script } from './config/runtime';
 import { ScriptEvaluator } from './config/script';
 
@@ -1037,10 +1045,11 @@ export class FlagSet {
 
   get config(): Config {
     if (this._config) return this._config;
-    (globalThis as any).configGen = this.configGen;
+    const expanded = expandConfigModules(this.configGen);
+    (globalThis as any).configGen = expanded;
     if (!this._random) throw new Error('no random');
     const evaluator = new ScriptEvaluator(this._random);
-    return this._config = this.configGen.generate(evaluator);
+    return this._config = expanded.generate(evaluator);
   }
 
   get configGen(): ConfigGenerator {
@@ -1119,15 +1128,20 @@ export class FlagSet {
       true: Config.Maps.WildWarp.RANDOM,
     });
 
+    const addModule = (flag: Flag, title: string, section: string, makeCfg: () => ConfigGenerator) => {
+      const val = this.get(flag);
+      if (val === true || val === '?') {
+        const mod: ModuleGenerator = makeModule(title, section, makeCfg(), val === '?' ? '?' : undefined);
+        gen.modules = [...(gen.modules || []), mod];
+      }
+    };
+
     // ROUTING
     set(Routing.StoryMode, x => triggers().draygon2RequiresAllBosses = x, {
       '?': Config.Triggers.draygon2RequiresAllBosses.preset.mystery,
       false: false,
     });
-    set(Routing.NoBowMode, x => triggers().noBowMode = x, {
-      '?': Config.Triggers.noBowMode.preset.mystery,
-      true: true,
-    });
+    addModule(Routing.NoBowMode, 'No Bow Mode', 'triggers', makeNoBowModeConfig);
     set(Routing.OrbsNotRequired, x => items().swordLevelForWalls = x, {
       '?': new Script('rand(1,2)'),
       false: 2,
@@ -1137,10 +1151,7 @@ export class FlagSet {
       '!': Config.Triggers.ThunderSwordWarp.FIXED,
       true: Config.Triggers.ThunderSwordWarp.NONE,
     });
-    set(Routing.VanillaDolphin, x => triggers().vanillaDolphin = x, {
-      '?': Config.Triggers.vanillaDolphin.preset.mystery,
-      true: true,
-    });
+    addModule(Routing.VanillaDolphin, 'Vanilla Dolphin', 'triggers', makeVanillaDolphinConfig);
 
     // GLITCHES
     set(Glitches.GhettoFlight, x => glitches().ghettoFlight = x, {
@@ -1283,10 +1294,7 @@ export class FlagSet {
       '?': new Script('(rand(2)*3+1)/4'),
       true: 1.5,
     });
-    set(HardMode.ChargeShotsOnly, x => items().chargeShotOnlyMode = x, {
-      '?': any,
-      true: true,
-    });
+    addModule(HardMode.ChargeShotsOnly, 'Charge Shots Only', 'items', makeChargeShotsOnlyConfig);
     set(HardMode.Blackout, x => maps().blackout = x, {
       '?': any,
       true: true,
@@ -1301,11 +1309,7 @@ export class FlagSet {
       '?': Config.Enemies.buffDyna.preset.mystery,
       true: false,
     });
-    set(Vanilla.BonusItems, x => items().vanillaBonusItems = x, {
-      // TODO - add_speed_boots, hazmat_suit, adjust_tornado_speed, rabbit_boots_charge_while_walking
-      '?': any,
-      true: true,
-    });
+    addModule(Vanilla.BonusItems, 'Vanilla Bonus Items', 'items', makeVanillaBonusItemsConfig);
     set(Vanilla.Maps, x => [maps().addEastCave, maps().addWindLimePassage] = x, {
       '?': [Config.Maps.addEastCave.preset.mystery, Config.Maps.addEastCave.preset.mystery],
       '!': [false, true],

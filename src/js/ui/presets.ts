@@ -1,4 +1,10 @@
 import {Config, ConfigGenerator, ModuleGenerator} from '../config';
+import {
+  makeChargeShotsOnlyConfig,
+  makeNoBowModeConfig,
+  makeVanillaBonusItemsConfig,
+  makeVanillaDolphinConfig,
+} from '../config/modules';
 import {FieldInfo, MessageType, Script} from '../config/runtime';
 import {crc32} from '../crc32';
 import {FlagSet, Preset as LegacyPreset} from '../flagset';
@@ -402,6 +408,7 @@ export const DEFAULT_PINNED_PRESETS = [
 export const DEFAULT_PINNED_MODULES = [
   'builtin:mod-charge-shots',
   'builtin:mod-no-bow',
+  'builtin:mod-vanilla-dolphin',
 ];
 
 export function loadPinnedModules(): string[] {
@@ -783,29 +790,28 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
       name: 'Charge Shots Only',
       description: 'Disables sword stabs, enables charging while walking, boosts charge speed with items, and turns Warrior Ring into turret mode.',
       section: 'items',
-      makeGenerator: () => {
-        const g = new ConfigGenerator();
-        g.items = new Config.ItemsGenerator();
-        g.items.noStabs = true;
-        g.items.chargeWhileWalkingSpeed = 7;
-        g.items.chargeWithItemSpeed = 8;
-        g.items.chargeWhileWalkingWithItemSpeed = 8;
-        g.items.warriorRingTurret = true;
-        return g;
-      },
+      makeGenerator: makeChargeShotsOnlyConfig,
+    },
+    {
+      id: 'mod-vanilla-bonus-items',
+      name: 'Vanilla Bonus Items',
+      description: 'Disables randomizer bonus item buffs (Hazmat Suit, Speed Boots, Rabbit Boots walking charge, Ceramic/Sacred Shield status immunity).',
+      section: 'items',
+      makeGenerator: makeVanillaBonusItemsConfig,
     },
     {
       id: 'mod-no-bow',
       name: 'No Bow Mode',
       description: 'Opens a direct portal from Mezame Shrine to Draygon 2 and spawns Draygon 2 immediately without requiring the Bow of Truth.',
       section: 'triggers',
-      makeGenerator: () => {
-        const g = new ConfigGenerator();
-        g.triggers = new Config.TriggersGenerator();
-        g.triggers.draygon2PortalAtStart = true;
-        g.triggers.draygon2SpawnsWithoutBowOfTruth = true;
-        return g;
-      },
+      makeGenerator: makeNoBowModeConfig,
+    },
+    {
+      id: 'mod-vanilla-dolphin',
+      name: 'Vanilla Dolphin',
+      description: 'Restores vanilla dolphin/fisherman/Kensu interactions (must talk to Beach Kensu to ride dolphin, heal dolphin + Shell Flute for fisherman, Kensu gives no item).',
+      section: 'triggers',
+      makeGenerator: makeVanillaDolphinConfig,
     },
     {
       id: 'mod-turbo-start',

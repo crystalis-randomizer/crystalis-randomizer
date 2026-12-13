@@ -549,6 +549,13 @@ export function FieldControl(props: {
   const isScript = !isHiddenValue && value instanceof Script;
   const isRandomPick = isScript && (value as Script).script.trim() === '?';
   const defVal = resolvedDefault ?? getFieldDefault(field);
+  const concreteDefVal = defVal instanceof Script
+    ? (field.type.name === 'bool'
+      ? false
+      : field.type instanceof EnumType
+        ? (field.type.values[0]?.value ?? 0)
+        : (field.range?.[0] ?? 0))
+    : defVal;
   const effective = value === undefined ? defVal : value;
   const isModified = !isHiddenValue && value !== undefined && !isScript && (
     isRepeated
@@ -561,6 +568,7 @@ export function FieldControl(props: {
   let rowClass = 'field-row';
   if (doc.unimplemented) rowClass += ' unimplemented';
   if (isDependent) rowClass += ' dependent';
+  if (isRepeated || isMap || showHelp) rowClass += ' wide-row';
   if (isHiddenValue) {
     rowClass += ' field-hidden';
   } else if (isScript) {
@@ -578,7 +586,9 @@ export function FieldControl(props: {
 
   const toggleRandom = () => {
     if (isRandomPick) {
-      onChange(undefined);
+      // If the =? came from a base preset (e.g. Mystery), set a concrete local override
+      // instead of clearing localOverrides (which would fall right back to =?).
+      onChange(hasLocalOverride ? undefined : concreteDefVal);
     } else {
       onChange(new Script('?'));
     }
@@ -586,7 +596,7 @@ export function FieldControl(props: {
 
   const toggleExpr = () => {
     if (isScript && !isRandomPick) {
-      onChange(undefined);
+      onChange(hasLocalOverride ? undefined : concreteDefVal);
     } else {
       const seedExpr = isRandomPick ? '?' : String(effective ?? 0);
       onChange(new Script(seedExpr));

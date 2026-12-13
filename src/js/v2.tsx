@@ -722,6 +722,23 @@ function App() {
     const allFields = listEditableFields(desc, true);
     const unimplFields = allFields.filter(f => f.options.unimplemented);
 
+    const getResolvedDefault = (f: FieldInfo<any, any>): unknown => {
+      const grp = f.group;
+      if (grp != null) {
+        const [groupFieldId, groupVal] = grp;
+        const parentField = desc.fieldsById.get(groupFieldId);
+        if (parentField) {
+          const parentVal = obj[parentField.name] !== undefined
+            ? obj[parentField.name]
+            : getFieldDefault(parentField);
+          if (parentVal === true) {
+            return groupVal;
+          }
+        }
+      }
+      return undefined;
+    };
+
     const renderField = (f: FieldInfo<any, any>) => {
       const depState = evaluateFieldDep(key, f.name, obj, desc, hiddenFields);
       if (!depState.visible) return null;
@@ -732,6 +749,7 @@ function App() {
           key={f.name}
           field={f}
           value={obj[f.name]}
+          resolvedDefault={getResolvedDefault(f)}
           isHiddenValue={isFieldHidden}
           hasLocalOverride={localObj[f.name] !== undefined}
           sourceLabel={fieldSource.get(fKey)}
@@ -963,6 +981,19 @@ function App() {
     const currentBaseId = layers[0]?.isBase ? layers[0].moduleId : undefined;
     const selectedArchive = archivePresetId || (archivePresets[0] ? `builtin:${archivePresets[0].id}` : '');
 
+    const selectedArchiveDesc = (() => {
+      if (!selectedArchive) return '';
+      if (selectedArchive.startsWith('builtin:')) {
+        const b = archivePresets.find(x => x.id === selectedArchive.slice(8));
+        return b?.description || b?.flagString || '';
+      }
+      if (selectedArchive.startsWith('saved:')) {
+        const p = savedBasePresets.find(x => x.id === selectedArchive.slice(6));
+        return p?.description || (p?.hidden ? 'Hidden community preset.' : 'Imported community preset.');
+      }
+      return '';
+    })();
+
     const loadSelectedArchive = (keepModsAndLocal: boolean) => {
       if (!selectedArchive) return;
       if (selectedArchive.startsWith('builtin:')) {
@@ -1061,6 +1092,9 @@ function App() {
               </button>
             )}
           </div>
+          {selectedArchiveDesc && (
+            <div class="muted" style="margin-top:6px;">{selectedArchiveDesc}</div>
+          )}
         </div>
 
         <h3>Toggleable Modules</h3>
@@ -1450,12 +1484,14 @@ function App() {
         <div class="left"><img src="images/left-animated.gif" alt="" /></div>
         <div class="mid">
           <span class="title">Crystalis Randomizer</span>
-          <span
+          <button
+            type="button"
             class={isHidden ? 'hash-pill hidden-mode' : 'hash-pill'}
-            title={`Verification hash: ${verifyHash}`}
+            title={`Click to view Summary (hash: ${verifyHash})`}
+            onClick={() => setTab('summary')}
           >
             {isHidden ? '🔒 ' : ''}{headerLabel}
-          </span>
+          </button>
         </div>
         <div class="right"><img src="images/right-animated.gif" alt="" /></div>
       </div>

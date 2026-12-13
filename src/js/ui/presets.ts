@@ -388,38 +388,18 @@ export interface BuiltinModuleInfo {
 export function getBuiltinModules(): BuiltinModuleInfo[] {
   return [
     {
-      id: 'mod-charge-shots',
-      name: 'Charge Shots Only',
-      description: 'Disables sword stabs, enables charge while walking & Warrior Ring turret mode.',
-      section: 'items',
-      makeGenerator: () => {
-        const g = new ConfigGenerator();
-        g.items = new Config.ItemsGenerator();
-        g.items.chargeShotOnlyMode = true;
-        return g;
-      },
-    },
-    {
-      id: 'mod-permadeath',
-      name: 'Permadeath',
-      description: 'Enables permadeath (save/load/continue disabled) without touching other settings.',
-      section: 'enemies',
-      makeGenerator: () => {
-        const g = new ConfigGenerator();
-        g.enemies = new Config.EnemiesGenerator();
-        g.enemies.permadeath = true;
-        return g;
-      },
-    },
-    {
-      id: 'mod-fast-exp',
-      name: 'Fast EXP (2.5x)',
-      description: 'Boosts enemy EXP scaling to 2.5x without changing other settings.',
-      section: 'enemies',
+      id: 'mod-turbo-start',
+      name: 'Turbo Start',
+      description: 'Multi-field module: 2.5x EXP scaling, 500 starting gold immediately, and guaranteed early sword.',
       makeGenerator: () => {
         const g = new ConfigGenerator();
         g.enemies = new Config.EnemiesGenerator();
         g.enemies.expScalingFactor = 2.5;
+        g.towns = new Config.TownsGenerator();
+        g.towns.initialMoney = 500;
+        g.towns.initialMoneySource = Config.Towns.InitialMoneySource.START;
+        g.placement = new Config.PlacementGenerator();
+        g.placement.earlySword = true;
         return g;
       },
     },

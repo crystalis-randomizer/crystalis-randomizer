@@ -187,7 +187,7 @@ export class World {
         BreakStone, BreakIce, BreakIron,
         BrokenStatue, BuyHealing, BuyWarp,
         ClimbWaterfall, ClimbSlope8, ClimbSlope9, ClimbSlope10,
-        CrossPain, CurrentlyRidingDolphin,
+        CrossPain, Crystalis, CurrentlyRidingDolphin,
         Flight, FlameBracelet, FormBridge,
         GasMask, GlowingLamp,
         InjuredDolphin,
@@ -246,10 +246,16 @@ export class World {
     const {items: {swordLevelForWalls}} = this.config;
     const joiner = [,, or, and][swordLevelForWalls];
     if (joiner) {
-      const wind2 = or(BallOfWind, TornadoBracelet);
-      const fire2 = or(BallOfFire, FlameBracelet);
-      const water2 = or(BallOfWater, BlizzardBracelet);
-      const thunder2 = or(BallOfThunder, StormBracelet);
+      let wind2 = or(BallOfWind, TornadoBracelet);
+      let fire2 = or(BallOfFire, FlameBracelet);
+      let water2 = or(BallOfWater, BlizzardBracelet);
+      let thunder2 = or(BallOfThunder, StormBracelet);
+      if (this.config.maps.shuffleHouseEntrances > 0) {
+        wind2 = or(BallOfWind, TornadoBracelet, Crystalis);
+        fire2 = or(BallOfFire, FlameBracelet, Crystalis);
+        water2 = or(BallOfWater, BlizzardBracelet, Crystalis);
+        thunder2 = or(BallOfThunder, StormBracelet, Crystalis);
+      }
       breakStone = Requirement.meet(breakStone, wind2);
       breakIce = Requirement.meet(breakIce, fire2);
       formBridge = Requirement.meet(formBridge, water2);

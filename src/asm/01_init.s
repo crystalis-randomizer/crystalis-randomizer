@@ -589,14 +589,10 @@ FREE "1a" [$8f6e, $972d) ; Moved to 3c in collision.s and others
 
 ;;; Metasprite rendering code + data
 .segment "1c","1d"
-.org $845c ; MetaspriteTable
-  .res $100
-.org $855c
-  .res $100 ; MetaspriteTablePart2
-; .org $865c
-;   .res ($a000 - *) ; All of the actual metasprite data
-; .org $a000
-;   .res $1500
+.org $845c ; Old MetaspriteTable (relocated to $bd00..$beff)
+FREE_UNTIL $bd00
+.org $bd00
+  .res $200
 FREE_UNTIL $c000
 
 ;;; New extended map screens
@@ -645,9 +641,11 @@ FREE_UNTIL $c000
 .segment "3c"
         ;; Nothing to reserve
 
-;;; Enemy names index table (for HUD)
+;;; Enemy names index table (for HUD) and extended metasprite table
 .segment "3d"
 .org $a000
+  .res $200
+.org $bd00
   .res $200
 
 .segment "fe"

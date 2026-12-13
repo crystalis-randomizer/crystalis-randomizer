@@ -55,7 +55,7 @@ const compat = new Set<HouseType>([...shops, 'house', 'tavern']);
 
 export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random) {
   const {
-    locations: {Crypt_Hall1, Goa, GoaFortress_Exit, Shyron},
+    locations: {Crypt_Hall1, Goa, GoaFortress_Exit, Shyron, TowerMesia},
     metascreens: {squareTownNE_house,
                   fortressTownEntrance,
                   mountainPathE_gate},
@@ -73,6 +73,9 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random) {
     for (const loc of [Goa, GoaFortress_Exit, Shyron, Crypt_Hall1]) {
       loc.data.houseType = 'palace';
     }
+  }
+  if (flags.config.maps.shuffleHouseEntrances > 0) {
+    TowerMesia.data.houseType = 'outside';
   }
 
   // First order of business: collect all the connections.

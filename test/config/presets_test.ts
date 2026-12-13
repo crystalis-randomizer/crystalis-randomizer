@@ -9,6 +9,7 @@ import {
   bytesToBase64Url,
   configVerificationHash,
   decodeGeneratorFromHash,
+  disambiguatePresetNames,
   mergePresetLayers,
   PresetLayer,
 } from '../../src/js/ui/presets';
@@ -398,5 +399,16 @@ describe('v2 preset encoding & verification', () => {
     }
     // Outer explicit override must win over its bundled submodule.
     expect((res.merged.triggers?.draygon2SpawnsWithoutBowOfTruth as Script)?.script).toBe('mod_noBowMode ? (30%) : (70%)');
+  });
+
+  it('disambiguates saved presets/modules with colliding names using short hash suffixes', () => {
+    const out = disambiguatePresetNames([
+      {id: 'a', name: 'Super Secret', binary: '', hash: 'a1b2c3d4', hidden: true, addedAt: 1},
+      {id: 'b', name: 'Super Secret', binary: '', hash: 'ef567890', hidden: true, addedAt: 2},
+      {id: 'c', name: 'Unique Name', binary: '', hash: '11223344', hidden: false, addedAt: 3},
+    ]);
+    expect(out[0].name).toBe('Super Secret [a1b2]');
+    expect(out[1].name).toBe('Super Secret [ef56]');
+    expect(out[2].name).toBe('Unique Name');
   });
 });

@@ -598,22 +598,58 @@ export function decodeGeneratorFromHash(hashStr: string): {
   return out;
 }
 
+function stripHashSuffix(name: string): string {
+  return name.replace(/\s+\[[0-9a-f]{4,8}\]$/i, '').trim();
+}
+
+/**
+ * Ensures saved presets/modules with colliding names are disambiguated with a
+ * short 4-hex-digit hash suffix (e.g. "Super Secret [a1b2]").
+ */
+export function disambiguatePresetNames(list: SavedPreset[]): SavedPreset[] {
+  const groups = new Map<string, SavedPreset[]>();
+  for (const p of list) {
+    const base = stripHashSuffix(p.name);
+    const key = `${p.isModule ? 'm' : 'p'}:${base.toLowerCase()}`;
+    const arr = groups.get(key) || [];
+    arr.push(p);
+    groups.set(key, arr);
+  }
+  return list.map(p => {
+    const base = stripHashSuffix(p.name);
+    const key = `${p.isModule ? 'm' : 'p'}:${base.toLowerCase()}`;
+    const peers = groups.get(key) || [];
+    if (peers.length <= 1) return p;
+    const short4 = p.hash.slice(0, 4);
+    const sameShort = peers.filter(other => other.hash.slice(0, 4) === short4).length > 1;
+    const tag = sameShort ? p.hash.slice(0, 8) : short4;
+    const disambiguated = `${base} [${tag}]`;
+    return p.name === disambiguated ? p : {...p, name: disambiguated};
+  });
+}
+
 export function loadSavedPresets(): SavedPreset[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? disambiguatePresetNames(parsed) : [];
   } catch {
     return [];
   }
 }
 
 export function saveCommunityPreset(preset: SavedPreset): SavedPreset[] {
-  const list = loadSavedPresets().filter(p => p.id !== preset.id);
+  const baseName = stripHashSuffix(preset.name).toLowerCase();
+  const list = loadSavedPresets().filter(p =>
+      p.id !== preset.id &&
+      !(p.hash === preset.hash &&
+        Boolean(p.isModule) === Boolean(preset.isModule) &&
+        stripHashSuffix(p.name).toLowerCase() === baseName));
   list.unshift(preset);
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  return list;
+  const disambiguated = disambiguatePresetNames(list);
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(disambiguated));
+  return disambiguated;
 }
 
 export function deleteCommunityPreset(id: string): SavedPreset[] {

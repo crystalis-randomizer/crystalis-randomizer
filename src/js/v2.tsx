@@ -884,6 +884,7 @@ function App() {
         addedAt: Date.now(),
       };
       setSavedPresets(saveCommunityPreset(saved));
+      pinModule(`saved:${saved.id}`);
     }
     if (opts.stack) {
       setLayers(prev => [...prev, {
@@ -972,6 +973,7 @@ function App() {
         addedAt: Date.now(),
       };
       latest = saveCommunityPreset(saved);
+      pinModule(`saved:${saved.id}`);
     }
     setSavedPresets(latest);
     setPendingModules([]);
@@ -991,7 +993,7 @@ function App() {
     applyBuiltin('Standard', false);
   };
 
-  const handleImportPreset = (stack = false) => {
+  const handleImportPreset = (stack = false, saveToLibrary = true) => {
     setImportStatus('');
     const raw = importInput.trim();
     if (!raw) return;
@@ -1028,24 +1030,40 @@ function App() {
         }
       }
       const hash = configVerificationHash(importedGen);
-      const name = detectedName || `Imported ${hash.slice(0, 4)}`;
+      let name = detectedName || `Imported ${hash.slice(0, 4)}`;
       const section = detectedSection || detectSingleSection(importedGen);
-      const saved: SavedPreset = {
-        id: `${name}-${hash}`,
-        name,
-        description: detectedDesc,
-        section,
-        isModule: stack || Boolean(section) || Boolean(detectedCond),
-        binary: bytesToBase64Url(importedGen.toBinary()),
-        hash,
-        hidden: Boolean(importedGen.hideConfig),
-        createdByMe: false,
-        addedAt: Date.now(),
-      };
-      setSavedPresets(saveCommunityPreset(saved));
+      const isModule = stack || Boolean(section) || Boolean(detectedCond);
+      const savedId = `${name}-${hash}`;
+      let collisionWarn = '';
+      if (saveToLibrary) {
+        const saved: SavedPreset = {
+          id: savedId,
+          name,
+          description: detectedDesc,
+          section,
+          isModule,
+          binary: bytesToBase64Url(importedGen.toBinary()),
+          hash,
+          hidden: Boolean(importedGen.hideConfig),
+          createdByMe: false,
+          addedAt: Date.now(),
+        };
+        const updatedList = saveCommunityPreset(saved);
+        setSavedPresets(updatedList);
+        const stored = updatedList.find(p => p.id === saved.id);
+        if (stored && stored.name !== name) {
+          name = stored.name;
+          collisionWarn = ' (name disambiguated with hash)';
+        }
+        if (isModule) {
+          pinModule(`saved:${saved.id}`);
+        } else {
+          pinPreset(`saved:${saved.id}`);
+        }
+      }
       const layer: PresetLayer = {
         id: `import-${hash}-${Date.now()}`,
-        moduleId: `saved:${saved.id}`,
+        moduleId: saveToLibrary ? `saved:${savedId}` : undefined,
         name,
         description: detectedDesc,
         section,
@@ -1062,7 +1080,9 @@ function App() {
         setLocalOverrides(new ConfigGenerator());
       }
       setImportInput('');
-      setImportStatus(`${stack ? 'Stacked module' : 'Loaded'} "${name}"!`);
+      setImportStatus(
+        `${saveToLibrary ? (stack ? 'Saved & stacked' : 'Saved & loaded') : (stack ? 'Stacked once' : 'Loaded once')}: "${name}"${collisionWarn}`,
+      );
     } catch (e: any) {
       setImportStatus(`Import error: ${e?.message || e}`);
     }
@@ -1708,8 +1728,11 @@ function App() {
             onInput={(e: any) => setImportInput(e.currentTarget.value)}
           />
           <div class="row" style="margin-top:6px;">
-            <button type="button" class="primary" onClick={() => handleImportPreset(false)}>
-              Import & Load
+            <button type="button" class="primary" onClick={() => handleImportPreset(false, true)}>
+              Import & Save
+            </button>
+            <button type="button" onClick={() => handleImportPreset(false, false)}>
+              Load Once
             </button>
             {importStatus && <span class="ok">{importStatus}</span>}
           </div>
@@ -2111,8 +2134,11 @@ function App() {
             onInput={(e: any) => setImportInput(e.currentTarget.value)}
           />
           <div class="row" style="margin-top:6px;">
-            <button type="button" class="primary" onClick={() => handleImportPreset(true)}>
-              Import & Stack Module
+            <button type="button" class="primary" onClick={() => handleImportPreset(true, true)}>
+              Import & Stack
+            </button>
+            <button type="button" onClick={() => handleImportPreset(true, false)}>
+              Stack Once
             </button>
             {importStatus && <span class="ok">{importStatus}</span>}
           </div>

@@ -299,6 +299,7 @@ export const DEFAULT_PINNED_PRESETS = [
 ];
 export const DEFAULT_PINNED_MODULES = [
   'builtin:mod-charge-shots',
+  'builtin:mod-no-bow',
 ];
 
 export function loadPinnedModules(): string[] {
@@ -530,6 +531,8 @@ export interface BuiltinPresetInfo {
 export function getBuiltinPresets(): BuiltinPresetInfo[] {
   const out: BuiltinPresetInfo[] = [];
   for (const p of LegacyPreset.all()) {
+    // No Bow Mode is exposed as a stackable triggers module rather than a base preset.
+    if (p.name.toLowerCase() === 'no bow mode') continue;
     out.push({
       id: p.name.replace(/\s+/g, ''),
       name: p.name,
@@ -650,6 +653,19 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
         g.items.chargeWithItemSpeed = 8;
         g.items.chargeWhileWalkingWithItemSpeed = 8;
         g.items.warriorRingTurret = true;
+        return g;
+      },
+    },
+    {
+      id: 'mod-no-bow',
+      name: 'No Bow Mode',
+      description: 'Opens a direct portal from Mezame Shrine to Draygon 2 and spawns Draygon 2 immediately without requiring the Bow of Truth.',
+      section: 'triggers',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.triggers = new Config.TriggersGenerator();
+        g.triggers.draygon2PortalAtStart = true;
+        g.triggers.draygon2SpawnsWithoutBowOfTruth = true;
         return g;
       },
     },

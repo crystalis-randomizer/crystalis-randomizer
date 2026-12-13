@@ -881,8 +881,7 @@ message Config {
     optional bool draygon2_spawns_without_bow_of_truth = 11
       [(default) = false,
        (preset.mystery) = "=rand()<.2",
-       (group.no_bow_mode) = true,
-       (unimplemented) = true];
+       (group.no_bow_mode) = true];
 
     // If this is set, the Mezame cryotube becomes a doorway directly to
     // Draygon 2.  The door is two-way, meaning that it does not provide
@@ -891,13 +890,11 @@ message Config {
     optional bool draygon2_portal_at_start = 12
       [(default) = false,
        (preset.mystery) = "=rand()<.2",
-       (group.no_bow_mode) = true,
-       (unimplemented) = true];
+       (group.no_bow_mode) = true];
 
     optional bool no_bow_mode = 13
       [(default) = false,
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
     // What happens when the player picks up the Sword of Thunder.
     optional ThunderSwordWarp thunder_sword_warp = 14

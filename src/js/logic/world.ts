@@ -1416,7 +1416,8 @@ export class World {
       if (this.config.placement.ensureGasMaskBeforeInsect) {
         extra.push(this.rom.flags.InsectFlute.c, this.rom.flags.GasMask.c);
       }
-    } else if (boss === this.rom.bosses.Draygon2) {
+    } else if (boss === this.rom.bosses.Draygon2 &&
+               !this.config.triggers.draygon2SpawnsWithoutBowOfTruth) {
       extra.push(this.rom.flags.BowOfTruth.c);
     }
     if (this.config.placement.ensureRefreshBeforeBosses) {

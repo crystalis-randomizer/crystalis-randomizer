@@ -2360,25 +2360,47 @@ function App() {
     );
   };
 
-  const renderAbout = () => (
-    <div>
-      <h2>About Crystalis Randomizer (v2 UI Prototype)</h2>
-      <p>Version: {version.VERSION}</p>
-      <p class="muted">
-        Inspired by Crystalis's in-game name-entry computer, Final Fantasy Randomizer, and Super Metroid VARIA.
-        <br />
-        <a href="index.html" style="color:#68b4ff;">Classic UI (index.html)</a> ·{' '}
-        <a href="help.html" style="color:#68b4ff;">Help</a> ·{' '}
-        <a href="https://discord.gg/ktyz5E6" style="color:#68b4ff;">Discord</a>
-      </p>
-      {!isHidden && (
-        <>
-          <h3>Current ConfigGenerator JSON</h3>
-          <pre class="code-box">{JSON.stringify(gen.toJson(), null, 2)}</pre>
-        </>
-      )}
-    </div>
-  );
+  const renderAbout = () => {
+    const shortHash = version.HASH && version.HASH !== 'HEAD' ? version.HASH.slice(0, 7) : 'HEAD';
+    const isTagRelease = version.STATUS === 'stable' || version.STATUS === 'rc';
+    const commitUrl = version.HASH && version.HASH !== 'HEAD'
+      ? `https://github.com/crystalis-randomizer/crystalis-randomizer/commit/${version.HASH}`
+      : null;
+    return (
+      <div>
+        <h2>About Crystalis Randomizer (v2 UI Prototype)</h2>
+        <p>
+          {isTagRelease ? (
+            <>Version: <strong>{version.VERSION}</strong></>
+          ) : (
+            <>Branch: <strong>{version.VERSION}</strong></>
+          )}
+          {' · '}
+          Commit:{' '}
+          {commitUrl ? (
+            <a href={commitUrl} target="_blank" rel="noreferrer" title={version.HASH} style="color:#68b4ff;">
+              <code>{shortHash}</code>
+            </a>
+          ) : (
+            <code>{shortHash}</code>
+          )}
+        </p>
+        <p class="muted">
+          Inspired by Crystalis's in-game name-entry computer, Final Fantasy Randomizer, and Super Metroid VARIA.
+          <br />
+          <a href="index.html" style="color:#68b4ff;">Classic UI (index.html)</a> ·{' '}
+          <a href="help.html" style="color:#68b4ff;">Help</a> ·{' '}
+          <a href="https://discord.gg/ktyz5E6" style="color:#68b4ff;">Discord</a>
+        </p>
+        {!isHidden && (
+          <>
+            <h3>Current ConfigGenerator JSON</h3>
+            <pre class="code-box">{JSON.stringify(gen.toJson(), null, 2)}</pre>
+          </>
+        )}
+      </div>
+    );
+  };
 
   const renderContent = () => {
     if (tab === 'play') return renderPlay();

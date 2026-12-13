@@ -5,6 +5,9 @@ on:
       - gh-pages
     tags:
       - 'v*'
+concurrency:
+  group: publish-gh-pages
+  cancel-in-progress: false
 jobs:
   test-and-publish:
     runs-on: ubuntu-latest

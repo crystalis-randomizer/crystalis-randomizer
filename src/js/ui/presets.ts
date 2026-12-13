@@ -219,6 +219,34 @@ export function mergePresetLayers(
 }
 
 const STORAGE_KEY = 'crystalis-v2-presets';
+const PINNED_KEY = 'crystalis-v2-pinned-presets';
+export const DEFAULT_PINNED_PRESETS = [
+  'builtin:Casual',
+  'builtin:Standard',
+  'builtin:Advanced',
+  'builtin:Mystery',
+];
+
+export function loadPinnedPresets(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PINNED_KEY);
+    if (!raw) return [...DEFAULT_PINNED_PRESETS];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...DEFAULT_PINNED_PRESETS];
+  } catch {
+    return [...DEFAULT_PINNED_PRESETS];
+  }
+}
+
+export function savePinnedPresets(ids: string[]): string[] {
+  const unique = [...new Set(ids)];
+  try {
+    window.localStorage.setItem(PINNED_KEY, JSON.stringify(unique));
+  } catch {
+    // Ignore storage errors
+  }
+  return unique;
+}
 
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = '';
@@ -485,7 +513,8 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
     {
       id: 'mod-turbo-start',
       name: 'Turbo Start',
-      description: 'Multi-field module: 2.5x EXP scaling, 500 starting gold immediately, and guaranteed early sword.',
+      description: 'Multi-field debug/practice module: 2.5x EXP scaling, 500 starting gold immediately, and guaranteed early sword.',
+      section: 'debug',
       makeGenerator: () => {
         const g = new ConfigGenerator();
         g.enemies = new Config.EnemiesGenerator();

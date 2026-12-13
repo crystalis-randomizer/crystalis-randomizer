@@ -25,10 +25,12 @@ import {
   formatFieldName,
   getBuiltinModules,
   getBuiltinPresets,
+  loadPinnedPresets,
   loadSavedPresets,
   mergePresetLayers,
   PresetLayer,
   saveCommunityPreset,
+  savePinnedPresets,
   SavedPreset,
 } from './ui/presets';
 import {SpoilerData, SpoilerView} from './ui/spoiler';
@@ -38,7 +40,7 @@ type SectionKey =
   | 'placement' | 'items' | 'maps' | 'triggers' | 'enemies' | 'towns' | 'glitches'
   | 'quality' | 'fun' | 'accessibility' | 'debug';
 
-type TabId = 'play' | 'presets' | 'summary' | SectionKey | 'scripts' | 'about';
+type TabId = 'play' | 'presets' | 'modules' | 'summary' | SectionKey | 'scripts' | 'about';
 
 const SEED_SECTIONS: Array<{id: SectionKey; label: string}> = [
   {id: 'placement', label: 'Placement'},
@@ -375,6 +377,8 @@ function App() {
   const [dragLayerIdx, setDragLayerIdx] = useState<number | null>(null);
   const [overLayerIdx, setOverLayerIdx] = useState<number | null>(null);
   const [archivePresetId, setArchivePresetId] = useState<string>('');
+  const [pinnedPresets, setPinnedPresets] = useState<string[]>(() => loadPinnedPresets());
+  const [openCondLayerIds, setOpenCondLayerIds] = useState<Record<string, boolean>>({});
   const [highlightField, setHighlightField] = useState<string | null>(null);
 
   const baseMerged = useMemo(() => mergePresetLayers(layers), [layers]);
@@ -708,13 +712,45 @@ function App() {
   };
 
   const reorderLayer = (from: number, to: number) => {
-    if (from === to || from < 0 || to < 0 || from >= layers.length || to >= layers.length) return;
+    // Index 0 is the pinned base preset when isBase is true; never drag a module before it.
+    const minIdx = layers[0]?.isBase ? 1 : 0;
+    if (from < minIdx || to < minIdx) return;
+    if (from === to || from >= layers.length || to >= layers.length) return;
     setLayers(prev => {
       const copy = [...prev];
       const [item] = copy.splice(from, 1);
       copy.splice(to, 0, item);
       return copy;
     });
+  };
+
+  const pinPreset = (key: string) => {
+    if (!key) return;
+    setPinnedPresets(prev => savePinnedPresets([...prev, key]));
+  };
+
+  const unpinPreset = (key: string) => {
+    setPinnedPresets(prev => {
+      if (prev.length <= 1) return prev;
+      return savePinnedPresets(prev.filter(x => x !== key));
+    });
+  };
+
+  const startCleanModule = () => {
+    const emptyBase: PresetLayer = {
+      id: `empty-${Date.now()}`,
+      moduleId: 'preset:Empty',
+      name: 'Empty (Module Builder)',
+      gen: new ConfigGenerator(),
+      hidden: false,
+      hash: configVerificationHash(new ConfigGenerator()),
+      baseFlags: '@Standard',
+      isBase: true,
+    };
+    setLayers([emptyBase]);
+    setLocalOverrides(new ConfigGenerator());
+    setSpoiler(null);
+    setStatusMsg('Module-building mode active: edit any flags, then export on the Modules tab.');
   };
 
   const setLayerCondition = (idx: number, condition: string) => {
@@ -1117,21 +1153,61 @@ function App() {
   );
 
   const renderPresets = () => {
-    const exportGen = sharePartialOnly ? localOverrides : gen;
-    const corePresets = CORE_PRESET_IDS
-        .map(id => builtins.find(b => b.id === id))
-        .filter((b): b is NonNullable<typeof b> => Boolean(b));
-    const archivePresets = builtins.filter(b => !CORE_PRESET_IDS.includes(b.id));
     const savedBasePresets = savedPresets.filter(p => !p.isModule);
-    const savedModules = savedPresets.filter(p => p.isModule);
-    const hasExtras = layers.length > 1 || localCount > 0;
+    const pinnedSet = new Set(pinnedPresets);
     const currentBaseId = layers[0]?.isBase ? layers[0].moduleId : undefined;
-    const selectedArchive = archivePresetId || (archivePresets[0] ? `builtin:${archivePresets[0].id}` : '');
+
+    type PinnedCard = {
+      key: string;
+      name: string;
+      desc: string;
+      hidden?: boolean;
+      isActive: boolean;
+      load: (keepMods: boolean) => void;
+    };
+
+    const pinnedCards: PinnedCard[] = [];
+    for (const key of pinnedPresets) {
+      if (key.startsWith('builtin:')) {
+        const id = key.slice(8);
+        const b = builtins.find(x => x.id === id);
+        if (!b) continue;
+        pinnedCards.push({
+          key,
+          name: b.name,
+          desc: b.description || b.flagString,
+          isActive: currentBaseId === `preset:${b.id}`,
+          load: keep => applyBuiltin(b.id, keep),
+        });
+      } else if (key.startsWith('saved:')) {
+        const id = key.slice(6);
+        const p = savedBasePresets.find(x => x.id === id);
+        if (!p) continue;
+        pinnedCards.push({
+          key,
+          name: p.name,
+          desc: p.description || (p.hidden ? 'Hidden community preset.' : 'Imported community preset.'),
+          hidden: p.hidden,
+          isActive: currentBaseId === `saved:${p.id}`,
+          load: keep => applySaved(p, keep),
+        });
+      }
+    }
+
+    const unpinnedBuiltins = builtins.filter(b => !pinnedSet.has(`builtin:${b.id}`));
+    const unpinnedSaved = savedBasePresets.filter(p => !pinnedSet.has(`saved:${p.id}`));
+    const allDropdownKeys = [
+      ...unpinnedBuiltins.map(b => `builtin:${b.id}`),
+      ...unpinnedSaved.map(p => `saved:${p.id}`),
+    ];
+    const selectedArchive = allDropdownKeys.includes(archivePresetId)
+      ? archivePresetId
+      : (allDropdownKeys[0] || '');
 
     const selectedArchiveDesc = (() => {
       if (!selectedArchive) return '';
       if (selectedArchive.startsWith('builtin:')) {
-        const b = archivePresets.find(x => x.id === selectedArchive.slice(8));
+        const b = builtins.find(x => x.id === selectedArchive.slice(8));
         return b?.description || b?.flagString || '';
       }
       if (selectedArchive.startsWith('saved:')) {
@@ -1154,97 +1230,310 @@ function App() {
     return (
       <div>
         <h2>
-          <span>Presets & Modules</span>
+          <span>Presets</span>
           <span class="muted" title={`Verification hash: ${verifyHash}`}>{headerLabel}</span>
         </h2>
 
-        <h3>Core Presets</h3>
         <div class="preset-row-4">
-          {corePresets.map(b => {
-            const isActive = currentBaseId === `preset:${b.id}`;
-            return (
-              <div
-                key={b.id}
-                class={isActive ? 'preset-card active' : 'preset-card'}
-                onClick={() => applyBuiltin(b.id, false)}
-                title="Click to load preset (resets modules and local edits)"
-              >
-                <div class="preset-name">{b.name}</div>
-                <div class="preset-desc">{b.description || b.flagString}</div>
-                {hasExtras && !isActive && (
-                  <button
-                    type="button"
-                    class="mini"
-                    style="margin-top:6px;"
-                    title="Swap only the base preset while keeping active modules and local edits"
-                    onClick={(e: any) => {
-                      e.stopPropagation();
-                      applyBuiltin(b.id, true);
-                    }}
-                  >
-                    Swap Base
-                  </button>
-                )}
+          {pinnedCards.map(c => (
+            <div
+              key={c.key}
+              class={c.isActive ? 'preset-card active' : 'preset-card'}
+              onClick={() => c.load(false)}
+              title="Click to load preset (resets modules & local edits)"
+            >
+              <div class="preset-card-head">
+                <span class="preset-name">{c.name}{c.hidden ? ' 🔒' : ''}</span>
+                <span class="preset-card-tools">
+                  {!c.isActive && (
+                    <button
+                      type="button"
+                      class="mini icon-btn"
+                      title="Swap base preset only (keep active modules & local edits)"
+                      onClick={(e: any) => {
+                        e.stopPropagation();
+                        c.load(true);
+                      }}
+                    >
+                      ⇄
+                    </button>
+                  )}
+                  {pinnedCards.length > 1 && (
+                    <button
+                      type="button"
+                      class="mini icon-btn"
+                      title="Unpin card back into More / Imported dropdown"
+                      onClick={(e: any) => {
+                        e.stopPropagation();
+                        unpinPreset(c.key);
+                      }}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </span>
               </div>
-            );
-          })}
+              <div class="preset-desc">{c.desc}</div>
+            </div>
+          ))}
         </div>
 
-        <div class="panel" style="margin-top:10px;">
-          <div class="row" style="margin:0;">
-            <span class="muted">More / Imported:</span>
-            <select
-              value={selectedArchive}
-              onChange={(e: any) => setArchivePresetId(String(e.currentTarget.value))}
-            >
-              <optgroup label="Built-in Archive">
-                {archivePresets.map(b => (
-                  <option key={b.id} value={`builtin:${b.id}`}>{b.name}</option>
-                ))}
-              </optgroup>
-              {savedBasePresets.length > 0 && (
-                <optgroup label="Imported Presets">
-                  {savedBasePresets.map(p => (
-                    <option key={p.id} value={`saved:${p.id}`}>
-                      {p.name}{p.hidden ? ' 🔒' : ''}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-            <button type="button" class="mini primary" onClick={() => loadSelectedArchive(false)}>
-              Load
-            </button>
-            {hasExtras && (
+        {allDropdownKeys.length > 0 && (
+          <div class="panel" style="margin-top:10px;">
+            <div class="row" style="margin:0;">
+              <span class="muted">More / Imported:</span>
+              <select
+                value={selectedArchive}
+                onChange={(e: any) => setArchivePresetId(String(e.currentTarget.value))}
+              >
+                {unpinnedBuiltins.length > 0 && (
+                  <optgroup label="Built-in Archive">
+                    {unpinnedBuiltins.map(b => (
+                      <option key={b.id} value={`builtin:${b.id}`}>{b.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {unpinnedSaved.length > 0 && (
+                  <optgroup label="Imported Presets">
+                    {unpinnedSaved.map(p => (
+                      <option key={p.id} value={`saved:${p.id}`}>
+                        {p.name}{p.hidden ? ' 🔒' : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <button type="button" class="mini primary" onClick={() => loadSelectedArchive(false)}>
+                Load
+              </button>
               <button
                 type="button"
                 class="mini"
-                title="Replace only the base preset, keeping active modules and local edits"
+                title="Swap base preset only (keep active modules & local edits)"
                 onClick={() => loadSelectedArchive(true)}
               >
-                Swap Base
+                ⇄ Swap Base
               </button>
-            )}
-            {selectedArchive.startsWith('saved:') && (
               <button
                 type="button"
-                class="danger mini"
-                onClick={() => {
-                  const id = selectedArchive.slice(6);
-                  setSavedPresets(deleteCommunityPreset(id));
-                  setArchivePresetId('');
-                }}
+                class="mini"
+                title="Pin this preset onto your grid above"
+                onClick={() => pinPreset(selectedArchive)}
               >
-                Delete
+                + Pin
               </button>
+              {selectedArchive.startsWith('saved:') && (
+                <button
+                  type="button"
+                  class="danger mini"
+                  title="Permanently delete this imported preset"
+                  onClick={() => {
+                    const id = selectedArchive.slice(6);
+                    setSavedPresets(deleteCommunityPreset(id));
+                    setArchivePresetId('');
+                  }}
+                >
+                  Trash
+                </button>
+              )}
+            </div>
+            {selectedArchiveDesc && (
+              <div class="muted" style="margin-top:6px;">{selectedArchiveDesc}</div>
             )}
           </div>
-          {selectedArchiveDesc && (
-            <div class="muted" style="margin-top:6px;">{selectedArchiveDesc}</div>
+        )}
+
+        <h3>Share Current Preset</h3>
+        <div class="panel">
+          <div class="row">
+            <input
+              type="text"
+              placeholder="Preset name..."
+              value={shareName}
+              onInput={(e: any) => setShareName(e.currentTarget.value)}
+            />
+            <input
+              type="text"
+              size={28}
+              placeholder="Optional description..."
+              value={shareDesc}
+              onInput={(e: any) => setShareDesc(e.currentTarget.value)}
+            />
+            <label style="cursor:pointer; display:flex; align-items:center;">
+              <input
+                type="checkbox"
+                checked={shareHidden}
+                onChange={(e: any) => setShareHidden(Boolean(e.currentTarget.checked))}
+              />
+              <span>Hide flags</span>
+            </label>
+          </div>
+          <div class="row">
+            <button
+              type="button"
+              class="primary"
+              onClick={() => {
+                const url = encodeGeneratorUrl(attachBundledModules(gen, layers), {
+                  name: shareName || presetName,
+                  hide: shareHidden,
+                });
+                setShareOut(url);
+                navigator.clipboard?.writeText(url);
+              }}
+            >
+              Create Standalone Share URL
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareOut(JSON.stringify(gen.toJson(), null, 2))}
+            >
+              Export JSON
+            </button>
+          </div>
+          {shareOut && <textarea rows={3} style="width:100%;" readOnly value={shareOut} />}
+        </div>
+
+        <h3>Import Preset</h3>
+        <div class="panel">
+          <div class="row">
+            <input
+              type="text"
+              placeholder="Optional label..."
+              value={importName}
+              onInput={(e: any) => setImportName(e.currentTarget.value)}
+            />
+            <button type="button" class="primary" onClick={() => handleImportPreset(false)}>
+              Import & Load
+            </button>
+          </div>
+          <textarea
+            rows={2}
+            style="width:100%;"
+            placeholder="Paste a share URL (#cfg=... or #mod=...), base64 string, or Config JSON..."
+            value={importInput}
+            onInput={(e: any) => setImportInput(e.currentTarget.value)}
+          />
+          {importStatus && <div class="ok" style="margin-top:6px;">{importStatus}</div>}
+        </div>
+      </div>
+    );
+  };
+
+  const renderModules = () => {
+    const savedModules = savedPresets.filter(p => p.isModule);
+    const nonBaseLayers = layers.filter(l => !l.isBase);
+    const moduleOnlyGen = mergePresetLayers(nonBaseLayers, localOverrides).merged;
+
+    return (
+      <div>
+        <h2>
+          <span>Modules & Stacking</span>
+          <span class="muted">{nonBaseLayers.length} active module(s) · {localCount} local</span>
+        </h2>
+
+        <h3>Active Stack</h3>
+        <div class="panel">
+          <div class="layer-stack">
+            {layers.map((l, idx) => {
+              const isPinnedBase = Boolean(l.isBase && idx === 0);
+              const condOpen = Boolean(openCondLayerIds[l.id] || l.condition);
+              return (
+                <div
+                  key={l.id}
+                  class={`layer-row${l.hidden ? ' hidden' : ''}${isPinnedBase ? ' base-layer' : ''}${overLayerIdx === idx && dragLayerIdx !== idx ? ' drag-over' : ''}`}
+                  draggable={!isPinnedBase}
+                  onDragStart={(e: any) => {
+                    if (isPinnedBase) return;
+                    setDragLayerIdx(idx);
+                    e.dataTransfer?.setData('text/plain', String(idx));
+                  }}
+                  onDragOver={(e: any) => {
+                    if (isPinnedBase) return;
+                    e.preventDefault();
+                    if (overLayerIdx !== idx) setOverLayerIdx(idx);
+                  }}
+                  onDrop={(e: any) => {
+                    if (isPinnedBase) return;
+                    e.preventDefault();
+                    if (dragLayerIdx != null) reorderLayer(dragLayerIdx, idx);
+                    setDragLayerIdx(null);
+                    setOverLayerIdx(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragLayerIdx(null);
+                    setOverLayerIdx(null);
+                  }}
+                >
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    {isPinnedBase
+                      ? <span class="base-badge">BASE</span>
+                      : <span class="drag-handle" title="Drag to reorder modules">≡</span>}
+                    <strong>{l.name}</strong>
+                    {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
+                    {!isPinnedBase && condOpen && (
+                      <label style="display:inline-flex; align-items:center; gap:4px;" title="Condition expression (e.g. 33%, chaos, or rand()<0.5)">
+                        <span class="muted">if:</span>
+                        <input
+                          type="text"
+                          size={14}
+                          placeholder="e.g. 33% or chaos"
+                          value={l.condition || ''}
+                          onClick={(e: any) => e.stopPropagation()}
+                          onInput={(e: any) => setLayerCondition(idx, String(e.currentTarget.value))}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <div style="display:flex; align-items:center; gap:2px;">
+                    {!isPinnedBase && (
+                      <button
+                        type="button"
+                        class={l.condition ? 'mini active-rand' : 'mini'}
+                        title="Toggle conditional probability or script expression (e.g. 33% or chaos)"
+                        onClick={() => {
+                          if (condOpen && !l.condition) {
+                            setOpenCondLayerIds(prev => ({...prev, [l.id]: false}));
+                          } else if (l.condition) {
+                            setLayerCondition(idx, '');
+                            setOpenCondLayerIds(prev => ({...prev, [l.id]: false}));
+                          } else {
+                            setOpenCondLayerIds(prev => ({...prev, [l.id]: true}));
+                          }
+                        }}
+                      >
+                        ?
+                      </button>
+                    )}
+                    {!isPinnedBase && (
+                      <button
+                        type="button"
+                        class="danger mini"
+                        title="Remove module from stack"
+                        onClick={() => removeLayer(idx)}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {localCount > 0 && (
+            <div class="row" style="margin-top:8px; justify-content:space-between;">
+              <span class="muted">{localCount} local override(s) sitting on top of the stack.</span>
+              <button
+                type="button"
+                class="mini"
+                onClick={() => setLocalOverrides(new ConfigGenerator())}
+              >
+                Clear Local Edits
+              </button>
+            </div>
           )}
         </div>
 
-        <h3>Toggleable Modules</h3>
+        <h3>Available Modules (click to toggle)</h3>
         <div class="module-pill-grid">
           {builtinModules.map(m => {
             const active = isModuleActive(m.id);
@@ -1269,16 +1558,15 @@ function App() {
                 key={p.id}
                 class={active ? 'preset-card active' : 'preset-card'}
                 onClick={() => toggleSavedModule(p)}
-                title={`Internal ref: ${p.name}#${p.hash}`}
               >
-                <div class="preset-name" style="display:flex; justify-content:space-between; align-items:center;">
-                  <span>
+                <div class="preset-card-head">
+                  <span class="preset-name">
                     {active ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
                     {p.section && <span class="muted" style="margin-left:6px;">[{p.section}]</span>}
                   </span>
                   <button
                     type="button"
-                    class="danger mini"
+                    class="danger mini icon-btn"
                     title="Delete saved module"
                     onClick={(e: any) => {
                       e.stopPropagation();
@@ -1294,86 +1582,20 @@ function App() {
           })}
         </div>
 
-        {(layers.length > 1 || isHidden || localCount > 0) && (
-          <>
-            <h3>Active Stack (drag ≡ to reorder)</h3>
-            <div class="panel">
-              <div class="layer-stack">
-                {layers.map((l, idx) => (
-                  <div
-                    key={l.id}
-                    class={`layer-row${l.hidden ? ' hidden' : ''}${overLayerIdx === idx && dragLayerIdx !== idx ? ' drag-over' : ''}`}
-                    draggable
-                    onDragStart={(e: any) => {
-                      setDragLayerIdx(idx);
-                      e.dataTransfer?.setData('text/plain', String(idx));
-                    }}
-                    onDragOver={(e: any) => {
-                      e.preventDefault();
-                      if (overLayerIdx !== idx) setOverLayerIdx(idx);
-                    }}
-                    onDrop={(e: any) => {
-                      e.preventDefault();
-                      if (dragLayerIdx != null) reorderLayer(dragLayerIdx, idx);
-                      setDragLayerIdx(null);
-                      setOverLayerIdx(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragLayerIdx(null);
-                      setOverLayerIdx(null);
-                    }}
-                  >
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <span class="drag-handle" title="Drag to reorder">≡</span>
-                      <strong>{idx + 1}. {l.name}</strong>
-                      {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
-                      {!l.isBase && (
-                        <label style="display:inline-flex; align-items:center; gap:4px;" title="Optional script condition (e.g. chaos or rand() < 0.5) to apply this module conditionally">
-                          <span class="muted">if:</span>
-                          <input
-                            type="text"
-                            size={14}
-                            placeholder="always"
-                            value={l.condition || ''}
-                            onClick={(e: any) => e.stopPropagation()}
-                            onInput={(e: any) => setLayerCondition(idx, String(e.currentTarget.value))}
-                          />
-                        </label>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      class="danger mini"
-                      title="Remove layer"
-                      onClick={() => removeLayer(idx)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {localCount > 0 && (
-                <div class="row" style="margin-top:8px; justify-content:space-between;">
-                  <span class="muted">{localCount} local override(s) sitting on top of the stack.</span>
-                  <button
-                    type="button"
-                    class="mini"
-                    onClick={() => setLocalOverrides(new ConfigGenerator())}
-                  >
-                    Clear Local Edits
-                  </button>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        <h3>Share Preset / Partial Module</h3>
+        <h3>Build & Share a Module</h3>
         <div class="panel">
+          <div class="row" style="justify-content:space-between;">
+            <span class="muted">
+              Exports all stacked modules + local edits (excluding the base preset) as a standalone <code>#mod=</code> link.
+            </span>
+            <button type="button" class="mini" onClick={startCleanModule}>
+              Start Clean Module
+            </button>
+          </div>
           <div class="row">
             <input
               type="text"
-              placeholder="Preset or module name..."
+              placeholder="Module name..."
               value={shareName}
               onInput={(e: any) => setShareName(e.currentTarget.value)}
             />
@@ -1384,23 +1606,13 @@ function App() {
               value={shareDesc}
               onInput={(e: any) => setShareDesc(e.currentTarget.value)}
             />
-          </div>
-          <div class="row">
-            <label style="cursor:pointer; display:flex; align-items:center;">
-              <input
-                type="checkbox"
-                checked={sharePartialOnly}
-                onChange={(e: any) => setSharePartialOnly(Boolean(e.currentTarget.checked))}
-              />
-              <span>Local overrides only (partial module)</span>
-            </label>
             <label style="cursor:pointer; display:flex; align-items:center;">
               <input
                 type="checkbox"
                 checked={shareHidden}
                 onChange={(e: any) => setShareHidden(Boolean(e.currentTarget.checked))}
               />
-              <span>Hide flags (mystery / plando lock)</span>
+              <span>Hide flags</span>
             </label>
           </div>
           <div class="row">
@@ -1408,42 +1620,30 @@ function App() {
               type="button"
               class="primary"
               onClick={() => {
-                const url = sharePartialOnly
-                  ? encodeModuleUrl({
-                      name: shareName || 'Custom Module',
-                      description: shareDesc || undefined,
-                      section: detectSingleSection(localOverrides),
-                      gen: localOverrides,
-                      hide: shareHidden,
-                    })
-                  : encodeGeneratorUrl(attachBundledModules(exportGen, layers), {
-                      name: shareName || presetName,
-                      hide: shareHidden,
-                    });
+                const url = encodeModuleUrl({
+                  name: shareName || 'Custom Module',
+                  description: shareDesc || undefined,
+                  section: detectSingleSection(moduleOnlyGen),
+                  gen: moduleOnlyGen,
+                  hide: shareHidden,
+                });
                 setShareOut(url);
                 navigator.clipboard?.writeText(url);
               }}
             >
-              Create Standalone Share URL
+              Export Module URL
             </button>
             <button
               type="button"
-              onClick={() => setShareOut(JSON.stringify(exportGen.toJson(), null, 2))}
+              onClick={() => setShareOut(JSON.stringify(moduleOnlyGen.toJson(), null, 2))}
             >
-              Export JSON
+              Export Module JSON
             </button>
           </div>
-          {shareOut && (
-            <textarea
-              rows={3}
-              style="width:100%;"
-              readOnly
-              value={shareOut}
-            />
-          )}
+          {shareOut && <textarea rows={3} style="width:100%;" readOnly value={shareOut} />}
         </div>
 
-        <h3>Import Preset / Module</h3>
+        <h3>Import Module</h3>
         <div class="panel">
           <div class="row">
             <input
@@ -1452,17 +1652,14 @@ function App() {
               value={importName}
               onInput={(e: any) => setImportName(e.currentTarget.value)}
             />
-            <button type="button" class="primary" onClick={() => handleImportPreset(false)}>
-              Import & Load
-            </button>
-            <button type="button" onClick={() => handleImportPreset(true)}>
-              Import & + Stack
+            <button type="button" class="primary" onClick={() => handleImportPreset(true)}>
+              Import & Stack Module
             </button>
           </div>
           <textarea
-            rows={3}
+            rows={2}
             style="width:100%;"
-            placeholder="Paste a share URL (#cfg=...), base64 string, or Config JSON..."
+            placeholder="Paste a #mod=... URL, base64 string, or Config JSON..."
             value={importInput}
             onInput={(e: any) => setImportInput(e.currentTarget.value)}
           />
@@ -1653,6 +1850,7 @@ function App() {
   const renderContent = () => {
     if (tab === 'play') return renderPlay();
     if (tab === 'presets') return renderPresets();
+    if (tab === 'modules') return renderModules();
     if (tab === 'summary') return renderSummary();
     if (tab === 'scripts') return renderScripts();
     if (tab === 'about') return renderAbout();
@@ -1706,6 +1904,7 @@ function App() {
           <div class="nav-group">MAIN</div>
           {renderTabItem('play', 'Play')}
           {renderTabItem('presets', 'Presets')}
+          {renderTabItem('modules', 'Modules', layers.length > 1 ? {changed: layers.length - 1, random: 0} : undefined)}
           {renderTabItem('summary', 'Summary')}
 
           <div class="nav-group">SEED FLAGS</div>

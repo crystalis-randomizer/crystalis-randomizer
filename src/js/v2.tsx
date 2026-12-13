@@ -15,8 +15,10 @@ import {
   bytesToBase64Url,
   cloneGenerator,
   configVerificationHash,
+  countGeneratorFields,
   decodeGeneratorFromHash,
   deleteCommunityPreset,
+  detectSingleSection,
   encodeGeneratorUrl,
   formatFieldName,
   getBuiltinModules,
@@ -295,11 +297,13 @@ function App() {
     return {
       layers: [{
         id: `builtin-${std.id}`,
+        moduleId: `preset:${std.id}`,
         name: std.name,
         gen: stdGen,
         hidden: false,
         hash: configVerificationHash(stdGen),
         baseFlags: std.flagString,
+        isBase: true,
       }],
       seed: randomHexSeed(),
       race: false,
@@ -346,6 +350,7 @@ function App() {
   const [hoveredDoc, setHoveredDoc] = useState<FieldDoc | null>(null);
   const [dragLayerIdx, setDragLayerIdx] = useState<number | null>(null);
   const [overLayerIdx, setOverLayerIdx] = useState<number | null>(null);
+  const [archivePresetId, setArchivePresetId] = useState<string>('');
 
   const mergedResult = useMemo(
       () => mergePresetLayers(layers, localOverrides),
@@ -356,6 +361,8 @@ function App() {
   const fieldSource = mergedResult.fieldSource;
   const baseFlags = mergedResult.baseFlags;
   const presetName = layers.length > 0 ? layers.map(l => l.name).join(' + ') : 'Custom';
+  const localCount = useMemo(() => countGeneratorFields(localOverrides), [localOverrides]);
+  const headerLabel = localCount > 0 ? `${presetName} + ${localCount} local` : presetName;
   const verifyHash = useMemo(() => configVerificationHash(gen), [gen]);
 
   // Keep the URL hash continuously in sync with the current config, seed, and tab.
@@ -527,25 +534,30 @@ function App() {
     }
   };
 
+  const CORE_PRESET_IDS = ['Casual', 'Standard', 'Advanced', 'Mystery'];
+
   const makeBuiltinLayer = (id: string): PresetLayer | null => {
     const b = builtins.find(x => x.id === id);
     if (!b) return null;
     const g = b.makeGenerator();
     return {
       id: `builtin-${b.id}-${Date.now()}`,
+      moduleId: `preset:${b.id}`,
       name: b.name,
       gen: g,
       hidden: false,
       hash: configVerificationHash(g),
       baseFlags: b.flagString,
+      isBase: true,
     };
   };
 
-  const applyBuiltin = (id: string, stack = false) => {
-    const layer = makeBuiltinLayer(id);
-    if (!layer) return;
-    if (stack) {
-      setLayers(prev => [...prev, layer]);
+  const applyBaseLayer = (layer: PresetLayer, keepModsAndLocal = false) => {
+    if (keepModsAndLocal) {
+      setLayers(prev => {
+        const rest = prev.filter((_, idx) => idx > 0 || !prev[0]?.isBase);
+        return [layer, ...rest];
+      });
     } else {
       setLayers([layer]);
       setLocalOverrides(new ConfigGenerator());
@@ -553,38 +565,74 @@ function App() {
     setSpoiler(null);
   };
 
-  const stackBuiltinModule = (id: string) => {
-    const m = builtinModules.find(x => x.id === id);
-    if (!m) return;
-    const g = m.makeGenerator();
-    setLayers(prev => [...prev, {
-      id: `${m.id}-${Date.now()}`,
-      name: m.name,
-      gen: g,
-      hidden: false,
-      hash: configVerificationHash(g),
-    }]);
+  const applyBuiltin = (id: string, keepModsAndLocal = false) => {
+    const layer = makeBuiltinLayer(id);
+    if (!layer) return;
+    applyBaseLayer(layer, keepModsAndLocal);
+  };
+
+  const isModuleActive = (moduleId: string): boolean =>
+    layers.some(l => l.moduleId === moduleId);
+
+  const toggleBuiltinModule = (id: string) => {
+    if (isModuleActive(id)) {
+      setLayers(prev => prev.filter(l => l.moduleId !== id));
+    } else {
+      const m = builtinModules.find(x => x.id === id);
+      if (!m) return;
+      const g = m.makeGenerator();
+      setLayers(prev => [...prev, {
+        id: `${m.id}-${Date.now()}`,
+        moduleId: m.id,
+        name: m.name,
+        gen: g,
+        hidden: false,
+        hash: configVerificationHash(g),
+      }]);
+    }
     setSpoiler(null);
   };
 
-  const applySaved = (p: SavedPreset, stack = false) => {
+  const toggleSavedModule = (p: SavedPreset) => {
+    const modKey = `saved:${p.id}`;
+    if (isModuleActive(modKey)) {
+      const target = layers.find(l => l.moduleId === modKey);
+      if (target?.hidden && !window.confirm(`Remove hidden module "${target.name}"?`)) return;
+      setLayers(prev => prev.filter(l => l.moduleId !== modKey));
+      setSpoiler(null);
+      return;
+    }
     try {
       const loaded = ConfigGenerator.fromBinary(base64UrlToBytes(p.binary));
-      const layer: PresetLayer = {
+      setLayers(prev => [...prev, {
         id: `saved-${p.id}-${Date.now()}`,
+        moduleId: modKey,
         name: p.name,
         gen: loaded,
         hidden: p.hidden || Boolean(loaded.hideConfig),
         hash: p.hash,
         baseFlags: p.baseFlags,
-      };
-      if (stack) {
-        setLayers(prev => [...prev, layer]);
-      } else {
-        setLayers([layer]);
-        setLocalOverrides(new ConfigGenerator());
-      }
+      }]);
       setSpoiler(null);
+    } catch (e: any) {
+      setErrorMsg(`Failed to load module: ${e?.message || e}`);
+    }
+  };
+
+  const applySaved = (p: SavedPreset, keepModsAndLocal = false) => {
+    try {
+      const loaded = ConfigGenerator.fromBinary(base64UrlToBytes(p.binary));
+      const layer: PresetLayer = {
+        id: `saved-${p.id}-${Date.now()}`,
+        moduleId: `saved:${p.id}`,
+        name: p.name,
+        gen: loaded,
+        hidden: p.hidden || Boolean(loaded.hideConfig),
+        hash: p.hash,
+        baseFlags: p.baseFlags,
+        isBase: true,
+      };
+      applyBaseLayer(layer, keepModsAndLocal);
     } catch (e: any) {
       setErrorMsg(`Failed to load preset: ${e?.message || e}`);
     }
@@ -631,9 +679,12 @@ function App() {
       }
       const hash = configVerificationHash(importedGen);
       const name = detectedName || `Community ${hash.slice(0, 4)}`;
+      const section = detectSingleSection(importedGen);
       const saved: SavedPreset = {
         id: `${name}-${hash}`,
         name,
+        section,
+        isModule: stack || Boolean(section),
         binary: bytesToBase64Url(importedGen.toBinary()),
         hash,
         hidden: Boolean(importedGen.hideConfig),
@@ -642,10 +693,12 @@ function App() {
       setSavedPresets(saveCommunityPreset(saved));
       const layer: PresetLayer = {
         id: `import-${hash}-${Date.now()}`,
+        moduleId: `saved:${saved.id}`,
         name,
         gen: importedGen,
         hidden: Boolean(importedGen.hideConfig),
         hash,
+        isBase: !stack,
       };
       if (stack) {
         setLayers(prev => [...prev, layer]);
@@ -655,7 +708,7 @@ function App() {
       }
       setImportInput('');
       setImportName('');
-      setImportStatus(`${stack ? 'Stacked' : 'Imported'} "${name}" (hash ${hash})!`);
+      setImportStatus(`${stack ? 'Stacked module' : 'Loaded'} "${name}"!`);
     } catch (e: any) {
       setImportStatus(`Import error: ${e?.message || e}`);
     }
@@ -690,6 +743,9 @@ function App() {
       );
     };
 
+    const sectionBuiltinMods = builtinModules.filter(m => m.section === key);
+    const sectionSavedMods = savedPresets.filter(p => p.section === key);
+
     return (
       <div>
         <h2>
@@ -711,6 +767,39 @@ function App() {
             )}
           </span>
         </h2>
+        {(sectionBuiltinMods.length > 0 || sectionSavedMods.length > 0) && (
+          <div class="section-modules-bar">
+            <span class="muted">Modules:</span>
+            {sectionBuiltinMods.map(m => {
+              const active = isModuleActive(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  class={active ? 'mod-pill active' : 'mod-pill'}
+                  title={m.description}
+                  onClick={() => toggleBuiltinModule(m.id)}
+                >
+                  {active ? '☑ ' : '☐ '}{m.name}
+                </button>
+              );
+            })}
+            {sectionSavedMods.map(p => {
+              const active = isModuleActive(`saved:${p.id}`);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  class={active ? 'mod-pill active' : 'mod-pill'}
+                  title={p.description || `Community module (${p.name})`}
+                  onClick={() => toggleSavedModule(p)}
+                >
+                  {active ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div class="field-list">
           {implFields.map(renderField)}
         </div>
@@ -766,13 +855,13 @@ function App() {
     <div>
       <h2>
         <span>Play / Generate ROM</span>
-        <span class="muted">Preset: {presetName}</span>
+        <span class="muted">{headerLabel}</span>
       </h2>
 
       {isHidden && (
         <div class="panel hidden-banner">
           <div class="row" style="justify-content: space-between; margin: 0;">
-            <span>Hidden Preset Active: <strong>{presetName}</strong> · Hash <code>{verifyHash}</code></span>
+            <span>🔒 Hidden Preset Active: <strong>{headerLabel}</strong></span>
             <button class="danger mini" onClick={resetHiddenConfig}>Reset Config</button>
           </div>
         </div>
@@ -864,50 +953,200 @@ function App() {
 
   const renderPresets = () => {
     const exportGen = sharePartialOnly ? localOverrides : gen;
+    const corePresets = CORE_PRESET_IDS
+        .map(id => builtins.find(b => b.id === id))
+        .filter((b): b is NonNullable<typeof b> => Boolean(b));
+    const archivePresets = builtins.filter(b => !CORE_PRESET_IDS.includes(b.id));
+    const savedBasePresets = savedPresets.filter(p => !p.isModule);
+    const savedModules = savedPresets.filter(p => p.isModule);
+    const hasExtras = layers.length > 1 || localCount > 0;
+    const currentBaseId = layers[0]?.isBase ? layers[0].moduleId : undefined;
+    const selectedArchive = archivePresetId || (archivePresets[0] ? `builtin:${archivePresets[0].id}` : '');
+
+    const loadSelectedArchive = (keepModsAndLocal: boolean) => {
+      if (!selectedArchive) return;
+      if (selectedArchive.startsWith('builtin:')) {
+        applyBuiltin(selectedArchive.slice(8), keepModsAndLocal);
+      } else if (selectedArchive.startsWith('saved:')) {
+        const sp = savedBasePresets.find(p => p.id === selectedArchive.slice(6));
+        if (sp) applySaved(sp, keepModsAndLocal);
+      }
+    };
+
     return (
       <div>
         <h2>
-          <span>Presets & Partial Modules</span>
-          <span class="muted">Stack Hash: {verifyHash}</span>
+          <span>Presets & Modules</span>
+          <span class="muted" title={`Verification hash: ${verifyHash}`}>{headerLabel}</span>
         </h2>
 
-        <h3>Active Module Stack (applied bottom-to-top)</h3>
-        <div class="panel">
-          {layers.length === 0 ? (
-            <div class="muted">No preset layers applied (using defaults + local edits).</div>
-          ) : (
-            <div class="layer-stack">
-              {layers.map((l, idx) => (
-                <div
-                  key={l.id}
-                  class={`layer-row${l.hidden ? ' hidden' : ''}${overLayerIdx === idx && dragLayerIdx !== idx ? ' drag-over' : ''}`}
-                  draggable
-                  onDragStart={(e: any) => {
-                    setDragLayerIdx(idx);
-                    e.dataTransfer?.setData('text/plain', String(idx));
-                  }}
-                  onDragOver={(e: any) => {
-                    e.preventDefault();
-                    if (overLayerIdx !== idx) setOverLayerIdx(idx);
-                  }}
-                  onDrop={(e: any) => {
-                    e.preventDefault();
-                    if (dragLayerIdx != null) reorderLayer(dragLayerIdx, idx);
-                    setDragLayerIdx(null);
-                    setOverLayerIdx(null);
-                  }}
-                  onDragEnd={() => {
-                    setDragLayerIdx(null);
-                    setOverLayerIdx(null);
-                  }}
-                >
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <span class="drag-handle" title="Drag to reorder">≡</span>
-                    <strong>{idx + 1}. {l.name}</strong>
-                    {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
-                    <span class="muted">· #{l.hash}</span>
-                  </div>
-                  <div>
+        <h3>Core Presets</h3>
+        <div class="preset-row-4">
+          {corePresets.map(b => {
+            const isActive = currentBaseId === `preset:${b.id}`;
+            return (
+              <div
+                key={b.id}
+                class={isActive ? 'preset-card active' : 'preset-card'}
+                onClick={() => applyBuiltin(b.id, false)}
+                title="Click to load preset (resets modules and local edits)"
+              >
+                <div class="preset-name">{b.name}</div>
+                <div class="preset-desc">{b.description || b.flagString}</div>
+                {hasExtras && !isActive && (
+                  <button
+                    type="button"
+                    class="mini"
+                    style="margin-top:6px;"
+                    title="Swap only the base preset while keeping active modules and local edits"
+                    onClick={(e: any) => {
+                      e.stopPropagation();
+                      applyBuiltin(b.id, true);
+                    }}
+                  >
+                    Swap Base
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div class="panel" style="margin-top:10px;">
+          <div class="row" style="margin:0;">
+            <span class="muted">More / Imported:</span>
+            <select
+              value={selectedArchive}
+              onChange={(e: any) => setArchivePresetId(String(e.currentTarget.value))}
+            >
+              <optgroup label="Built-in Archive">
+                {archivePresets.map(b => (
+                  <option key={b.id} value={`builtin:${b.id}`}>{b.name}</option>
+                ))}
+              </optgroup>
+              {savedBasePresets.length > 0 && (
+                <optgroup label="Imported Presets">
+                  {savedBasePresets.map(p => (
+                    <option key={p.id} value={`saved:${p.id}`}>
+                      {p.name}{p.hidden ? ' 🔒' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <button type="button" class="mini primary" onClick={() => loadSelectedArchive(false)}>
+              Load
+            </button>
+            {hasExtras && (
+              <button
+                type="button"
+                class="mini"
+                title="Replace only the base preset, keeping active modules and local edits"
+                onClick={() => loadSelectedArchive(true)}
+              >
+                Swap Base
+              </button>
+            )}
+            {selectedArchive.startsWith('saved:') && (
+              <button
+                type="button"
+                class="danger mini"
+                onClick={() => {
+                  const id = selectedArchive.slice(6);
+                  setSavedPresets(deleteCommunityPreset(id));
+                  setArchivePresetId('');
+                }}
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        </div>
+
+        <h3>Toggleable Modules</h3>
+        <div class="module-pill-grid">
+          {builtinModules.map(m => {
+            const active = isModuleActive(m.id);
+            return (
+              <div
+                key={m.id}
+                class={active ? 'preset-card active' : 'preset-card'}
+                onClick={() => toggleBuiltinModule(m.id)}
+              >
+                <div class="preset-name">
+                  {active ? '☑ ' : '☐ '}{m.name}
+                  {m.section && <span class="muted" style="margin-left:6px;">[{m.section}]</span>}
+                </div>
+                <div class="preset-desc">{m.description}</div>
+              </div>
+            );
+          })}
+          {savedModules.map(p => {
+            const active = isModuleActive(`saved:${p.id}`);
+            return (
+              <div
+                key={p.id}
+                class={active ? 'preset-card active' : 'preset-card'}
+                onClick={() => toggleSavedModule(p)}
+                title={`Internal ref: ${p.name}#${p.hash}`}
+              >
+                <div class="preset-name" style="display:flex; justify-content:space-between; align-items:center;">
+                  <span>
+                    {active ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
+                    {p.section && <span class="muted" style="margin-left:6px;">[{p.section}]</span>}
+                  </span>
+                  <button
+                    type="button"
+                    class="danger mini"
+                    title="Delete saved module"
+                    onClick={(e: any) => {
+                      e.stopPropagation();
+                      setSavedPresets(deleteCommunityPreset(p.id));
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                {p.description && <div class="preset-desc">{p.description}</div>}
+              </div>
+            );
+          })}
+        </div>
+
+        {(layers.length > 1 || isHidden || localCount > 0) && (
+          <>
+            <h3>Active Stack (drag ≡ to reorder)</h3>
+            <div class="panel">
+              <div class="layer-stack">
+                {layers.map((l, idx) => (
+                  <div
+                    key={l.id}
+                    class={`layer-row${l.hidden ? ' hidden' : ''}${overLayerIdx === idx && dragLayerIdx !== idx ? ' drag-over' : ''}`}
+                    draggable
+                    onDragStart={(e: any) => {
+                      setDragLayerIdx(idx);
+                      e.dataTransfer?.setData('text/plain', String(idx));
+                    }}
+                    onDragOver={(e: any) => {
+                      e.preventDefault();
+                      if (overLayerIdx !== idx) setOverLayerIdx(idx);
+                    }}
+                    onDrop={(e: any) => {
+                      e.preventDefault();
+                      if (dragLayerIdx != null) reorderLayer(dragLayerIdx, idx);
+                      setDragLayerIdx(null);
+                      setOverLayerIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragLayerIdx(null);
+                      setOverLayerIdx(null);
+                    }}
+                  >
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <span class="drag-handle" title="Drag to reorder">≡</span>
+                      <strong>{idx + 1}. {l.name}</strong>
+                      {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
+                    </div>
                     <button
                       type="button"
                       class="danger mini"
@@ -917,81 +1156,20 @@ function App() {
                       ✕
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <div class="row" style="margin-top:8px; justify-content:space-between;">
-            <span class="muted">
-              Later layers override earlier ones; unset fields are left untouched. Local edits always sit on top.
-            </span>
-            <button
-              type="button"
-              class="mini"
-              onClick={() => setLocalOverrides(new ConfigGenerator())}
-            >
-              Clear Local Edits
-            </button>
-          </div>
-        </div>
-
-        <h3>Built-in Partial Modules</h3>
-        <div class="preset-grid">
-          {builtinModules.map(m => (
-            <div key={m.id} class="preset-card">
-              <div class="preset-name">{m.name}</div>
-              <div class="preset-desc">{m.description}</div>
-              <button
-                type="button"
-                class="primary mini"
-                onClick={() => stackBuiltinModule(m.id)}
-              >
-                + Stack Module
-              </button>
-            </div>
-          ))}
-        </div>
-
-        <h3>Built-in Presets</h3>
-        <div class="preset-grid">
-          {builtins.map(b => (
-            <div
-              key={b.id}
-              class={layers.length === 1 && layers[0].name === b.name ? 'preset-card active' : 'preset-card'}
-            >
-              <div class="preset-name">{b.name}</div>
-              <div class="preset-desc">{b.description || b.flagString}</div>
-              <div style="margin-top:4px;">
-                <button type="button" class="mini" onClick={() => applyBuiltin(b.id, false)}>Load</button>
-                <button type="button" class="mini" onClick={() => applyBuiltin(b.id, true)}>+ Stack</button>
+                ))}
               </div>
-            </div>
-          ))}
-        </div>
-
-        {savedPresets.length > 0 && (
-          <>
-            <h3>Saved Community Presets & Modules</h3>
-            <div class="preset-grid">
-              {savedPresets.map(p => (
-                <div key={p.id} class="preset-card">
-                  <div class="preset-name">
-                    {p.name} {p.hidden ? '🔒' : ''}
-                  </div>
-                  <div class="preset-desc">Hash: {p.hash}</div>
-                  <div style="margin-top:4px;">
-                    <button type="button" class="mini" onClick={() => applySaved(p, false)}>Load</button>
-                    <button type="button" class="mini" onClick={() => applySaved(p, true)}>+ Stack</button>
-                    <button
-                      type="button"
-                      class="danger mini"
-                      onClick={() => setSavedPresets(deleteCommunityPreset(p.id))}
-                    >
-                      Remove
-                    </button>
-                  </div>
+              {localCount > 0 && (
+                <div class="row" style="margin-top:8px; justify-content:space-between;">
+                  <span class="muted">{localCount} local override(s) sitting on top of the stack.</span>
+                  <button
+                    type="button"
+                    class="mini"
+                    onClick={() => setLocalOverrides(new ConfigGenerator())}
+                  >
+                    Clear Local Edits
+                  </button>
                 </div>
-              ))}
+              )}
             </div>
           </>
         )}
@@ -1113,7 +1291,7 @@ function App() {
       <div>
         <h2>
           <span>Summary of Active Settings</span>
-          <span class="muted">{diffs.length} visible overrides · Hash {verifyHash}</span>
+          <span class="muted" title={`Verification hash: ${verifyHash}`}>{diffs.length} visible overrides</span>
         </h2>
         {isHidden && (
           <div class="panel hidden-banner">
@@ -1272,8 +1450,11 @@ function App() {
         <div class="left"><img src="images/left-animated.gif" alt="" /></div>
         <div class="mid">
           <span class="title">Crystalis Randomizer</span>
-          <span class={isHidden ? 'hash-pill hidden-mode' : 'hash-pill'}>
-            {isHidden ? '🔒 ' : ''}{presetName} · #{verifyHash}
+          <span
+            class={isHidden ? 'hash-pill hidden-mode' : 'hash-pill'}
+            title={`Verification hash: ${verifyHash}`}
+          >
+            {isHidden ? '🔒 ' : ''}{headerLabel}
           </span>
         </div>
         <div class="right"><img src="images/right-animated.gif" alt="" /></div>

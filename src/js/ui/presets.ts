@@ -7,6 +7,10 @@ export interface SavedPreset {
   id: string;
   name: string;
   description?: string;
+  /** Optional category tab where this module should also appear (e.g. 'items', 'enemies'). */
+  section?: string;
+  /** True if this is a toggleable partial module rather than a base preset. */
+  isModule?: boolean;
   /** Base64url-encoded ConfigGenerator binary. */
   binary: string;
   /** Deterministic CRC32 of seed-affecting config bytes (options excluded). */
@@ -19,11 +23,14 @@ export interface SavedPreset {
 
 export interface PresetLayer {
   id: string;
+  /** Stable key used to toggle modules on/off in the stack. */
+  moduleId?: string;
   name: string;
   gen: ConfigGenerator;
   hidden: boolean;
   hash: string;
   baseFlags?: string;
+  isBase?: boolean;
 }
 
 export interface MergedConfigResult {
@@ -298,10 +305,83 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
   return out;
 }
 
+export function countGeneratorFields(gen: ConfigGenerator): number {
+  let count = 0;
+  const rec = gen as unknown as Record<string, Record<string, unknown> | undefined>;
+  for (const sec of SEED_SECTION_NAMES) {
+    const sObj = rec[sec];
+    if (!sObj) continue;
+    const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
+    if (!secField || !(secField.type instanceof MessageType)) continue;
+    for (const sf of listEditableFieldInfos(secField.type)) {
+      const v = sObj[sf.name];
+      if (v === undefined) continue;
+      if (sf.isRepeated() && (!Array.isArray(v) || v.length === 0)) continue;
+      if (sf.isMap() && (!(v instanceof Map) || v.size === 0)) continue;
+      count++;
+    }
+  }
+  if (gen.options) {
+    const optRec = gen.options as unknown as Record<string, Record<string, unknown> | undefined>;
+    for (const sec of OPTION_SECTION_NAMES) {
+      const sObj = optRec[sec];
+      if (!sObj) continue;
+      const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
+      if (!secField || !(secField.type instanceof MessageType)) continue;
+      for (const sf of listEditableFieldInfos(secField.type)) {
+        if (sObj[sf.name] !== undefined) count++;
+      }
+    }
+  }
+  if (gen.scripts?.length) count += gen.scripts.length;
+  return count;
+}
+
+/**
+ * If all explicitly set fields in `gen` belong to a single category section,
+ * returns that section key (e.g. 'items', 'enemies'); otherwise undefined.
+ */
+export function detectSingleSection(gen: ConfigGenerator): string | undefined {
+  if (gen.hideConfig) return undefined;
+  const touched = new Set<string>();
+  const rec = gen as unknown as Record<string, Record<string, unknown> | undefined>;
+  for (const sec of SEED_SECTION_NAMES) {
+    const sObj = rec[sec];
+    if (!sObj) continue;
+    const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
+    if (!secField || !(secField.type instanceof MessageType)) continue;
+    for (const sf of listEditableFieldInfos(secField.type)) {
+      const v = sObj[sf.name];
+      if (v === undefined) continue;
+      if (sf.isRepeated() && (!Array.isArray(v) || v.length === 0)) continue;
+      if (sf.isMap() && (!(v instanceof Map) || v.size === 0)) continue;
+      touched.add(sec);
+      break;
+    }
+  }
+  if (gen.options) {
+    const optRec = gen.options as unknown as Record<string, Record<string, unknown> | undefined>;
+    for (const sec of OPTION_SECTION_NAMES) {
+      const sObj = optRec[sec];
+      if (!sObj) continue;
+      const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
+      if (!secField || !(secField.type instanceof MessageType)) continue;
+      for (const sf of listEditableFieldInfos(secField.type)) {
+        if (sObj[sf.name] !== undefined) {
+          touched.add(sec);
+          break;
+        }
+      }
+    }
+  }
+  return touched.size === 1 ? [...touched][0] : undefined;
+}
+
 export interface BuiltinModuleInfo {
   id: string;
   name: string;
   description: string;
+  section?: string;
   makeGenerator: () => ConfigGenerator;
 }
 
@@ -310,7 +390,8 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
     {
       id: 'mod-charge-shots',
       name: 'Charge Shots Only',
-      description: 'Partial module: disables sword stabs, enables charge while walking & Warrior Ring turret mode.',
+      description: 'Disables sword stabs, enables charge while walking & Warrior Ring turret mode.',
+      section: 'items',
       makeGenerator: () => {
         const g = new ConfigGenerator();
         g.items = new Config.ItemsGenerator();
@@ -321,7 +402,8 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
     {
       id: 'mod-permadeath',
       name: 'Permadeath',
-      description: 'Partial module: enables permadeath (save/load/continue disabled) without touching other settings.',
+      description: 'Enables permadeath (save/load/continue disabled) without touching other settings.',
+      section: 'enemies',
       makeGenerator: () => {
         const g = new ConfigGenerator();
         g.enemies = new Config.EnemiesGenerator();
@@ -332,7 +414,8 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
     {
       id: 'mod-fast-exp',
       name: 'Fast EXP (2.5x)',
-      description: 'Partial module: boosts enemy EXP scaling to 2.5x without changing other settings.',
+      description: 'Boosts enemy EXP scaling to 2.5x without changing other settings.',
+      section: 'enemies',
       makeGenerator: () => {
         const g = new ConfigGenerator();
         g.enemies = new Config.EnemiesGenerator();
@@ -343,7 +426,8 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
     {
       id: 'mod-trainer',
       name: 'Trainer + Never Die',
-      description: 'Partial module: enables in-game Trainer menu and Never Die for practice/testing.',
+      description: 'Enables in-game Trainer menu and Never Die for practice/testing.',
+      section: 'debug',
       makeGenerator: () => {
         const g = new ConfigGenerator();
         g.debug = new Config.DebugGenerator();

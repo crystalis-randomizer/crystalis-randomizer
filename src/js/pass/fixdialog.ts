@@ -39,6 +39,8 @@ export function fixDialog(rom: Rom) {
   replaceMessage('03:06', ',', '');
   // Fix translation of "the emperor is the worst" (alt. "splendid").
   replaceMessage('17:0c', 'the worst', 'the best');
+  // Fix translation of "the emperor is the worst" (alt. "splendid").
+  replaceMessage('17:0c', 'the worst', 'the best');
 
   const tradeIns = buildTradeInMap(rom);
   function tradeIn(npc: Npc): Item {

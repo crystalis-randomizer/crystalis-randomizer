@@ -3,6 +3,7 @@ import { ConnectionType } from '../rom/metascreendata';
 import { Location, Spawn } from '../rom/location';
 import { Pos, ExitSpec } from '../rom/metalocation';
 import { Flag } from '../rom/flags';
+import { Area, Areas } from '../rom/area';
 
 /**
  * Moves entrance-based triggers that should be attached to
@@ -76,12 +77,20 @@ const triggerDirectionAdjustments = [0x10, 0, 0, 0];
  */
 function fixClosedCaveExits(rom: Rom) {
   const {locations: {MtSabreNorth_Main, ValleyOfWind}} = rom;
-  for (const locPos of findClosedCaveExits(ValleyOfWind, 0x11)) {
+  const sealedPos = 0x11;
+  let caveArea: Area | undefined;
+  for (const exit of ValleyOfWind.meta.exits()) {
+    if (exit[0] === sealedPos && (exit[1] === 'cave' || exit[1] === 'gate')) {
+      const exitLoc = rom.locations[exit[2][0] >>> 8];
+      caveArea = exitLoc.data.area;
+    }
+  }
+  for (const locPos of findClosedCaveExits(ValleyOfWind, sealedPos, caveArea)) {
     const loc = rom.locations[locPos >>> 8];
     const pos = locPos & 0xff;
     setCustomFlag(loc, pos, rom.flags.OpenedSealedCave);
   }
-  for (const locPos of findClosedCaveExits(MtSabreNorth_Main, 0x04)) {
+  for (const locPos of findClosedCaveExits(MtSabreNorth_Main, 0x04, Areas.MtSabreNorth)) {
     const loc = rom.locations[locPos >>> 8];
     if (loc.data.fixed) continue; // don't add if there's a fixed slot
     if (loc.spawns.length > 15) continue; // not enough room to add spawns
@@ -97,7 +106,7 @@ function fixClosedCaveExits(rom: Rom) {
   }
 }
 
-function findClosedCaveExits(loc: Location, pos: Pos): number[] {
+function findClosedCaveExits(loc: Location, pos: Pos, searchArea?: Area): number[] {
   const seen = new Set<Location|number>([loc, loc.id << 8 | pos]);
   const queue = new Set<ExitSpec>();
   for (const exit of loc.meta.exits()) {
@@ -134,6 +143,7 @@ function findClosedCaveExits(loc: Location, pos: Pos): number[] {
     }
     if (seen.has(exitLoc)) continue;
     seen.add(exitLoc);
+    if (searchArea && exitLoc.data.area.id !== searchArea.id) continue;
     for (const entrance of exitLoc.meta.exits()) {
       // Don't recurse into a different cave
       if (entrance[1] === 'cave' || entrance[1] === 'gate') continue;

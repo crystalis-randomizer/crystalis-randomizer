@@ -838,7 +838,7 @@ export class World {
     const trigger = this.rom.trigger(spawn.id);
     if (!trigger) throw new Error(`Missing trigger ${spawn.id.toString(16)}`);
 
-    const requirements = this.filterRequirements(trigger.conditions);
+    let requirements = this.filterRequirements(trigger.conditions);
     let antiRequirements = this.filterAntiRequirements(trigger.conditions);
 
     const tile = TileId.from(location, spawn);
@@ -847,6 +847,9 @@ export class World {
     const checks = [];
     for (const flag of trigger.flags) {
       const f = this.flag(flag);
+      if (f === this.rom.flags.EnteredUndergroundChannel) {
+        requirements = Requirement.meet(requirements, this.rom.flags.TalkedToFortuneTeller.r);
+      }
       if (f?.logic.track) {
         checks.push(f.id);
       }

@@ -195,7 +195,8 @@ export class Locations extends Array<Location> {
   readonly MtSabreNorth_Cave7       = $(0x39, CAVE);
   // INVALID: 0x3a
   // INVALID: 0x3b
-  readonly Nadare_Inn               = $(0x3c, {area: Areas.Nadare, ...HOUSE});
+  readonly Nadare_Inn               = $(0x3c, {area: Areas.Nadare, ...HOUSE,
+                                               houseType: 'inn'});
   readonly Nadare_ToolShop          = $(0x3d, {...HOUSE, houseType: 'tool'});
   readonly Nadare_BackRoom          = $(0x3e, {...HOUSE, houseType: 'house'});
   // INVALID: 0x3f
@@ -221,7 +222,7 @@ export class Locations extends Array<Location> {
   readonly Portoa_FishermanIsland   = $(0x51, {area: Areas.FishermanHouse,
                                                music: 0});
   readonly MesiaShrine              = $(0x52, {area: Areas.LimeTreeLake,
-                                               ...MESIA});
+                                               ...MESIA, houseType: 'outside'});
   // INVALID: 0x53
   readonly WaterfallCave1           = $(0x54, {area: Areas.WaterfallCave});
   readonly WaterfallCave2           = $(0x55);

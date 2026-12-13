@@ -641,6 +641,45 @@ input[type="checkbox"]:checked {
   background: #ffd866;
 }
 
+/* 4-column core presets row & toggleable module pills */
+.preset-row-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.module-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.section-modules-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  border: 1px solid #1e2a3a;
+  background: #050912;
+}
+
+.mod-pill {
+  font-size: 8px;
+  padding: 4px 8px;
+  margin: 0;
+  border: 1px solid #445;
+  background: #0a0a0a;
+  color: #bbb;
+}
+
+.mod-pill.active {
+  border-color: #00c850;
+  background: #062010;
+  color: #66ff88;
+}
+
 .field-label {
   font-size: 9px;
   color: #ddd;

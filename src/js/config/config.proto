@@ -453,12 +453,12 @@ message Config {
        (default) = 2,
        (preset.casual) = 3,
        // NOTE: This gives a 50% chance for 1, 33% chance for 2, and 17% chance for 3
-       (preset.mystery) = "3*rand()",
+       (preset.mystery) = "=3*rand()",
        (preset.advanced) = 1,
        (preset.hardcore) = 1,
        (preset.full_stupid) = 1,
        (preset.tournament_2023) = 1,
-       (preset.tournament_2022_mid) = "3*rand()",
+       (preset.tournament_2022_mid) = "=3*rand()",
        (preset.tournament_2022_finals) = 1];
 
     // Ensures the logic provides any sort of offensive upgrade before
@@ -509,7 +509,7 @@ message Config {
        (preset.casual) = 2,
        (preset.classic) = 2,
        // NOTE: This gives a 50% chance for 1, 33% chance for 2, and 17% chance for 3
-       (preset.mystery) = "3*rand()",
+       (preset.mystery) = "=3*rand()",
        (unimplemented) = true];
 
     // A collection of options that work well together: nerfs stabs to not work,

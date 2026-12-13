@@ -243,4 +243,19 @@ describe('v2 preset encoding & verification', () => {
     expect(onCount).toBeGreaterThan(0);
     expect(offCount).toBeGreaterThan(0);
   });
+
+  it('expands proto-level presets like VANILLA in mergePresetLayers', () => {
+    const vanilla = new ConfigGenerator();
+    vanilla.presets = ['VANILLA'];
+    const res = mergePresetLayers([
+      {id: 'v', name: 'Vanilla', gen: vanilla, hidden: false, hash: '0', isBase: true},
+    ]);
+    expect(res.merged.placement?.algorithm).toBe(0); // VANILLA
+    expect(res.merged.placement?.mimics).toBe(0); // VANILLA
+    expect(res.merged.placement?.consumables).toBe(0); // VANILLA
+    expect(res.merged.enemies?.randomizeEnemies).toBe(0); // VANILLA
+    expect(res.merged.towns?.shopContents).toBe(0); // VANILLA
+    expect(res.merged.maps?.wildWarp).toBe(1); // VANILLA
+    expect(res.fieldSource.get('placement.algorithm')).toBe('Vanilla');
+  });
 });

@@ -169,6 +169,39 @@ export function mergePresetLayers(
     if (src.hideConfig) merged.hideConfig = true;
     if (src.presets?.length) {
       merged.presets = [...(merged.presets || []), ...src.presets];
+      // Expand proto-level (preset.<name>) defaults so UI, Summary, and badges
+      // reflect presets like VANILLA before applying explicit field overrides.
+      const dstRec = merged as unknown as Record<string, Record<string, unknown> | undefined>;
+      for (const rawPreset of src.presets) {
+        if (typeof rawPreset !== 'string') continue;
+        const keyName = rawPreset.toLowerCase().replace(/_([a-z])/g, (_: string, c: string) => c.toUpperCase());
+        for (const sec of SEED_SECTION_NAMES) {
+          const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
+          if (!secField || !(secField.type instanceof MessageType)) continue;
+          for (const sf of listEditableFieldInfos(secField.type)) {
+            const pval = (sf.preset as Record<string, unknown>)[keyName];
+            if (pval === undefined) continue;
+            if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
+            dstRec[sec]![sf.name] = pval;
+            const k = `${sec}.${sf.name}`;
+            fieldSource.set(k, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
+            if (!isHiddenLayer) hiddenFields.delete(k);
+          }
+        }
+        for (const sec of OPTION_SECTION_NAMES) {
+          const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
+          if (!secField || !(secField.type instanceof MessageType)) continue;
+          for (const sf of listEditableFieldInfos(secField.type)) {
+            const pval = (sf.preset as Record<string, unknown>)[keyName];
+            if (pval === undefined) continue;
+            if (!merged.options) merged.options = new Config.OptionsGenerator();
+            const dOpt = merged.options as unknown as Record<string, Record<string, unknown> | undefined>;
+            if (!dOpt[sec]) dOpt[sec] = new secField.type.generatorCtor();
+            dOpt[sec]![sf.name] = pval;
+            fieldSource.set(`${sec}.${sf.name}`, sourceName);
+          }
+        }
+      }
     }
     if (src.scripts?.length) {
       merged.scripts = [...(merged.scripts || []), ...src.scripts];

@@ -6,6 +6,7 @@ import {FieldInfo, MessageType, Script} from './config/runtime';
 import {ScriptEvaluator} from './config/script';
 import {crc32} from './crc32';
 import {FlagSet} from './flagset';
+import {parseAPCrysArchive, ShuffleData} from './appatch';
 import * as patch from './patch';
 import {Random} from './random';
 import {EXPECTED_CRC32S} from './rom';
@@ -370,6 +371,13 @@ function App() {
   // ROM & Sprite state
   const [rom, setRom] = useState<{name: string; bytes: Uint8Array} | null>(() => loadCachedRom());
   const [romWarn, setRomWarn] = useState<string>('');
+  const [apPatch, setApPatch] = useState<{
+    name: string;
+    seed: string;
+    flags: FlagSet;
+    data: ShuffleData;
+  } | null>(null);
+  const [apError, setApError] = useState<string>('');
   const [sprites, setSprites] = useState<Array<{id: string; name: string; thumb?: string}>>([]);
   const [selectedSprite, setSelectedSprite] = useState<string>(
       () => window.localStorage.getItem('simea-replacement') || 'Simea');
@@ -571,6 +579,18 @@ function App() {
     cacheRom(file.name, buf);
   };
 
+  const handleApPatchFile = async (file: File) => {
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const [apSeed, apFlags, apData] = await parseAPCrysArchive(buf);
+      setApPatch({name: file.name, seed: apSeed, flags: apFlags, data: apData});
+      setApError('');
+    } catch (e: any) {
+      setApPatch(null);
+      setApError(`Failed to read .apcrys: ${e?.message || e}`);
+    }
+  };
+
   const handleSpriteUpload = async (file: File) => {
     try {
       const text = await file.text();
@@ -597,7 +617,8 @@ function App() {
       const runGen = cloneGenerator(gen);
       if (race) runGen.race = true;
       const flags = FlagSet.fromConfig(runGen, baseFlags);
-      const parsedSeed = patch.parseSeed(seed);
+      const effectiveFlags = apPatch ? apPatch.flags : flags;
+      const parsedSeed = patch.parseSeed(apPatch ? apPatch.seed : seed);
       const log: {spoiler?: SpoilerData} = {};
       let spriteList: Sprite[] | undefined;
       try {
@@ -613,16 +634,17 @@ function App() {
         addCompleted(n: number) { completed += n; setProgress({done: completed, total: tasks}); },
       };
       const [shuffled, outCrc] = await patch.shuffle(
-          rom.bytes.slice(), parsedSeed, flags, spriteList, log, tracker);
+          rom.bytes.slice(), parsedSeed, effectiveFlags, spriteList, log, tracker, apPatch?.data);
       const crcHex = outCrc.toString(16).padStart(8, '0');
       setLastCrc(crcHex);
-      if (!race && log.spoiler) setSpoiler(log.spoiler);
+      if (!race && !apPatch && log.spoiler) setSpoiler(log.spoiler);
       else setSpoiler(null);
 
       if (downloadRom) {
-        const base = rom.name.replace(/\.nes$/i, '');
-        const cleanPreset = presetName.replace(/[^A-Za-z0-9_-]/g, '');
-        downloadBytes(shuffled, `${base}_${cleanPreset}_${parsedSeed.toString(16)}.nes`);
+        const outName = apPatch
+            ? `${apPatch.name.replace(/\.apcrys$/i, '')}.nes`
+            : `${rom.name.replace(/\.nes$/i, '')}_${presetName.replace(/[^A-Za-z0-9_-]/g, '')}_${parsedSeed.toString(16)}.nes`;
+        downloadBytes(shuffled, outName);
         setStatusMsg(`Generated! Output CRC: ${crcHex}`);
       } else {
         setStatusMsg(`Spoiler ready! Output CRC: ${crcHex}`);
@@ -1324,23 +1346,48 @@ function App() {
         {romWarn && <div class="warn">{romWarn}</div>}
 
         <div class="row">
-          <span>Seed:</span>
+          <span>Archipelago (.apcrys, optional):</span>
           <input
-            type="text"
-            size={16}
-            value={seed}
-            onInput={(e: any) => setSeed(e.currentTarget.value)}
+            type="file"
+            accept=".apcrys"
+            onChange={(e: any) => {
+              const f = e.currentTarget.files?.[0];
+              if (f) handleApPatchFile(f);
+            }}
           />
-          <button type="button" onClick={() => setSeed(randomHexSeed())}>New Seed</button>
-          <label style="cursor:pointer; display:flex; align-items:center;">
-            <input
-              type="checkbox"
-              checked={race}
-              onChange={(e: any) => setRace(Boolean(e.currentTarget.checked))}
-            />
-            <span>Race Mode (no spoiler)</span>
-          </label>
+          {apPatch && (
+            <>
+              <span class="ok">
+                AP: {apPatch.name} (Seed: {apPatch.seed}, Flags: {String(apPatch.flags)})
+              </span>
+              <button type="button" class="mini danger" onClick={() => { setApPatch(null); setApError(''); }}>
+                ✕ Clear
+              </button>
+            </>
+          )}
         </div>
+        {apError && <div class="warn">{apError}</div>}
+
+        {!apPatch && (
+          <div class="row">
+            <span>Seed:</span>
+            <input
+              type="text"
+              size={16}
+              value={seed}
+              onInput={(e: any) => setSeed(e.currentTarget.value)}
+            />
+            <button type="button" onClick={() => setSeed(randomHexSeed())}>New Seed</button>
+            <label style="cursor:pointer; display:flex; align-items:center;">
+              <input
+                type="checkbox"
+                checked={race}
+                onChange={(e: any) => setRace(Boolean(e.currentTarget.checked))}
+              />
+              <span>Race Mode (no spoiler)</span>
+            </label>
+          </div>
+        )}
 
         <div class="row" style="margin-top: 10px;">
           <button

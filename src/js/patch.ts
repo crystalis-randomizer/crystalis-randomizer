@@ -407,7 +407,7 @@ async function shuffleInternal(rom: Uint8Array,
   // Do this *after* shuffling palettes
   if (config.maps.blackout) blackoutMode(parsed);
 
-  misc(parsed, flags, random);
+  misc(parsed, flags, random, predetermined);
   fixDialog(parsed, predetermined);
   fixMovementScripts(parsed);
   checkTriggers(parsed);
@@ -573,7 +573,7 @@ async function shuffleInternal(rom: Uint8Array,
   return [rom, crc];
 }
 
-function misc(rom: Rom, flags: FlagSet, random: Random) {
+function misc(rom: Rom, flags: FlagSet, random: Random, predetermined?: ShuffleData) {
 // TODO - remove hack to visualize maps from the console...
 // (Object.getPrototypeOf(rom.locations[0]) as any).show = function(ts: typeof rom.metatilesets.river) {
 //   console.log(Maze.from(this, random, ts).show());
@@ -600,9 +600,11 @@ Here, have this lame
   // it could instead say "the statue of onyx is ...".
   rom.messages.parts[0][0xe].text = `It's dangerous to go alone! Take this.`;
   rom.messages.parts[0][0xe].fixText();
-  // Generic Archipelago item pickup message (01:02, referenced by APItemMessagePart/Id).
-  rom.messages.parts[1][2].text = `You've found an APItem!`;
-  rom.messages.parts[1][2].fixText();
+  if (predetermined?.fromArchipelago) {
+    // Generic Archipelago item pickup message (01:02, referenced by APItemMessagePart/Id).
+    rom.messages.parts[1][2].text = `You've found an APItem!`;
+    rom.messages.parts[1][2].fixText();
+  }
 };
 
 function shuffleShops(rom: Rom, _flags: FlagSet, random: Random, predetermined?: ShuffleData): void {

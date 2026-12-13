@@ -716,23 +716,16 @@ function App() {
     if (idx < 0) {
       const layer = makeLayer();
       if (!layer) return;
-      layer.condition = '50%';
+      layer.condition = '?';
       setLayers(prev => [...prev, layer]);
-      setOpenCondLayerIds(prev => ({...prev, [layer.id]: true}));
       setSpoiler(null);
       return;
     }
     const existing = layers[idx];
     if (existing.condition) {
-      if (openCondLayerIds[existing.id]) {
-        setLayerCondition(idx, '');
-        setOpenCondLayerIds(prev => ({...prev, [existing.id]: false}));
-      } else {
-        setOpenCondLayerIds(prev => ({...prev, [existing.id]: true}));
-      }
+      setLayerCondition(idx, '');
     } else {
-      setLayerCondition(idx, '50%');
-      setOpenCondLayerIds(prev => ({...prev, [existing.id]: true}));
+      setLayerCondition(idx, '?');
     }
   };
 
@@ -1167,75 +1160,83 @@ function App() {
         {(sectionBuiltinMods.length > 0 || sectionSavedMods.length > 0) && (
           <div class="section-modules-bar">
             <span class="muted">Modules:</span>
-            {sectionBuiltinMods.map(m => {
-              const activeIdx = layers.findIndex(l => l.moduleId === m.id);
+            {[
+              ...sectionBuiltinMods.map(m => ({
+                key: m.id,
+                modKey: m.id,
+                name: m.name,
+                desc: m.description,
+                hidden: false,
+                toggle: () => toggleBuiltinModule(m.id),
+                make: () => makeBuiltinModuleLayer(m.id),
+              })),
+              ...sectionSavedMods.map(p => ({
+                key: p.id,
+                modKey: `saved:${p.id}`,
+                name: p.name,
+                desc: p.description || `Community module (${p.name})`,
+                hidden: p.hidden,
+                toggle: () => toggleSavedModule(p),
+                make: () => makeSavedModuleLayer(p),
+              })),
+            ].map(item => {
+              const activeIdx = layers.findIndex(l => l.moduleId === item.modKey);
               const activeLayer = activeIdx >= 0 ? layers[activeIdx] : undefined;
-              const condOpen = activeLayer ? Boolean(openCondLayerIds[activeLayer.id]) : false;
+              const hasCond = Boolean(activeLayer?.condition);
               return (
-                <span key={m.id} class="mod-chip-group">
+                <div
+                  key={item.key}
+                  class={`mod-chip${activeLayer ? (hasCond ? ' active-rand' : ' active') : ''}`}
+                  title={item.desc}
+                >
                   <button
                     type="button"
-                    class={activeLayer ? 'mod-pill active' : 'mod-pill'}
-                    title={m.description}
-                    onClick={() => toggleBuiltinModule(m.id)}
+                    class="mod-chip-main"
+                    onClick={item.toggle}
                   >
-                    {activeLayer ? '☑ ' : '☐ '}{m.name}
+                    {activeLayer ? '☑ ' : '☐ '}{item.name}{item.hidden ? ' 🔒' : ''}
                   </button>
-                  <button
-                    type="button"
-                    class={activeLayer?.condition ? 'mini active-rand' : 'mini'}
-                    title={activeLayer?.condition ? `Condition: ${activeLayer.condition} (click to edit/clear)` : 'Enable conditionally (defaults to 50%)'}
-                    onClick={() => toggleModuleCondition(m.id, () => makeBuiltinModuleLayer(m.id))}
-                  >
-                    {activeLayer?.condition ? activeLayer.condition : '?'}
-                  </button>
-                  {activeLayer && condOpen && (
-                    <input
-                      type="text"
-                      size={8}
-                      class="cond-inline-input"
-                      placeholder="50%"
-                      value={activeLayer.condition || ''}
-                      onInput={(e: any) => setLayerCondition(activeIdx, String(e.currentTarget.value))}
-                    />
+                  {hasCond && activeLayer ? (
+                    <span class="mod-cond-box">
+                      <input
+                        type="text"
+                        size={7}
+                        class="cond-inline-input"
+                        title="Module condition (=? means 50%, or e.g. =33%, =chaos)"
+                        value={'=' + activeLayer.condition}
+                        onClick={(e: any) => e.stopPropagation()}
+                        onInput={(e: any) => {
+                          const raw = String(e.currentTarget.value).trim();
+                          const stripped = raw.startsWith('=') ? raw.slice(1) : raw;
+                          setLayerCondition(activeIdx, stripped);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        class="mod-cond-clear"
+                        title="Remove condition (keep module always ON)"
+                        onClick={(e: any) => {
+                          e.stopPropagation();
+                          setLayerCondition(activeIdx, '');
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      class="mod-chip-q"
+                      title="Enable conditionally (=?, 50% chance, or enter any expression)"
+                      onClick={(e: any) => {
+                        e.stopPropagation();
+                        toggleModuleCondition(item.modKey, item.make);
+                      }}
+                    >
+                      ?
+                    </button>
                   )}
-                </span>
-              );
-            })}
-            {sectionSavedMods.map(p => {
-              const modKey = `saved:${p.id}`;
-              const activeIdx = layers.findIndex(l => l.moduleId === modKey);
-              const activeLayer = activeIdx >= 0 ? layers[activeIdx] : undefined;
-              const condOpen = activeLayer ? Boolean(openCondLayerIds[activeLayer.id]) : false;
-              return (
-                <span key={p.id} class="mod-chip-group">
-                  <button
-                    type="button"
-                    class={activeLayer ? 'mod-pill active' : 'mod-pill'}
-                    title={p.description || `Community module (${p.name})`}
-                    onClick={() => toggleSavedModule(p)}
-                  >
-                    {activeLayer ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
-                  </button>
-                  <button
-                    type="button"
-                    class={activeLayer?.condition ? 'mini active-rand' : 'mini'}
-                    title={activeLayer?.condition ? `Condition: ${activeLayer.condition} (click to edit/clear)` : 'Enable conditionally (defaults to 50%)'}
-                    onClick={() => toggleModuleCondition(modKey, () => makeSavedModuleLayer(p))}
-                  >
-                    {activeLayer?.condition ? activeLayer.condition : '?'}
-                  </button>
-                  {activeLayer && condOpen && (
-                    <input
-                      type="text"
-                      size={8}
-                      class="cond-inline-input"
-                      placeholder="50%"
-                      value={activeLayer.condition || ''}
-                      onInput={(e: any) => setLayerCondition(activeIdx, String(e.currentTarget.value))}
-                    />
-                  )}
-                </span>
+                </div>
               );
             })}
           </div>

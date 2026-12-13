@@ -100,14 +100,32 @@ function valueToScriptExpr(field: FieldInfo<any, any>, val: unknown): string | n
   return null;
 }
 
+function makeModuleVarName(name: string, used: Set<string>): string {
+  const words = name.replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const camel = words.length
+    ? words[0].toLowerCase() + words.slice(1).map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join('')
+    : 'module';
+  const base = `mod_${camel}`;
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  let n = 2;
+  while (used.has(`${base}${n}`)) n++;
+  const unique = `${base}${n}`;
+  used.add(unique);
+  return unique;
+}
+
 /**
  * Merges an ordered stack of partial preset/module layers plus local overrides
  * on top. Later layers override only the fields they explicitly set, leaving
  * unset fields untouched.
  *
- * If a layer has a `condition` expression (e.g. `"chaos"` or `"rand() < 0.5"`),
- * each scriptable scalar field it sets is compiled into a conditional `Script`:
- * `((cond) ? (modVal) : (prevVal))`, allowing coupled variable-gated modules.
+ * If a layer has a `condition` expression (e.g. `"?"`, `"33%"`, `"chaos"`),
+ * a single coupled script variable `mod_<name> = (<expr>)` is emitted into
+ * `merged.scripts`, and every field set by that module references that shared
+ * variable so all fields in the module roll together.
  *
  * Hidden semantics: when a layer with `hidden: true` is applied, all
  * seed-affecting fields become hidden/mystery. Any non-hidden layer stacked
@@ -121,6 +139,7 @@ export function mergePresetLayers(
   const merged = new ConfigGenerator();
   const hiddenFields = new Set<string>();
   const fieldSource = new Map<string, string>();
+  const usedVarNames = new Set<string>();
   let hasHiddenLayer = false;
   let baseFlags = '@Standard';
 
@@ -130,7 +149,13 @@ export function mergePresetLayers(
     isHiddenLayer: boolean,
     condition?: string,
   ) => {
-    const cond = condition?.trim() || '';
+    const rawCond = (condition ?? '').trim().replace(/^=/, '').trim();
+    let condVar = '';
+    if (rawCond) {
+      const condExpr = rawCond === '?' ? '50%' : rawCond;
+      condVar = makeModuleVarName(sourceName, usedVarNames);
+      merged.scripts = [...(merged.scripts || []), `${condVar} = (${condExpr})`];
+    }
     if (isHiddenLayer) {
       hasHiddenLayer = true;
       for (const k of getAllSeedFieldKeys()) {
@@ -163,12 +188,18 @@ export function mergePresetLayers(
         if (sf.isRepeated() && Array.isArray(val) && val.length === 0) continue;
         if (sf.isMap() && val instanceof Map && val.size === 0) continue;
         if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
-        if (cond && sf.isScriptable() && !sf.isRepeated() && !sf.isMap()) {
+        if (condVar && sf.isScriptable() && !sf.isRepeated() && !sf.isMap()) {
           const prevVal = dstRec[sec]![sf.name];
           const modExpr = valueToScriptExpr(sf, val);
           const prevExpr = valueToScriptExpr(sf, prevVal);
           if (modExpr && prevExpr) {
-            dstRec[sec]![sf.name] = new Script(`(${cond}) ? (${modExpr}) : (${prevExpr})`);
+            if (modExpr === 'true' && prevExpr === 'false') {
+              dstRec[sec]![sf.name] = new Script(condVar);
+            } else if (modExpr === 'false' && prevExpr === 'true') {
+              dstRec[sec]![sf.name] = new Script(`!${condVar}`);
+            } else {
+              dstRec[sec]![sf.name] = new Script(`${condVar} ? ${modExpr} : ${prevExpr}`);
+            }
           } else {
             dstRec[sec]![sf.name] = val;
           }
@@ -183,7 +214,7 @@ export function mergePresetLayers(
           dstRec[sec]![sf.name] = val;
         }
         const key = `${sec}.${sf.name}`;
-        fieldSource.set(key, cond ? `${sourceName} (if ${cond})` : sourceName);
+        fieldSource.set(key, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
         if (!isHiddenLayer) {
           hiddenFields.delete(key);
         }

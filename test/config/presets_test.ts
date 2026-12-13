@@ -210,4 +210,37 @@ describe('v2 preset encoding & verification', () => {
     genMod.placement.mimicCount = new Script('10 % 4');
     expect(genMod.generate(new ScriptEvaluator(new Random(1))).placement.mimicCount).toBe(2);
   });
+
+  it('couples all fields of a conditional module to one shared script variable', () => {
+    const base = new ConfigGenerator();
+    const mod = new ConfigGenerator();
+    mod.items = new Config.ItemsGenerator();
+    mod.items.noStabs = true;
+    mod.items.chargeWhileWalkingSpeed = 7;
+    mod.items.warriorRingTurret = true;
+
+    const res = mergePresetLayers([
+      {id: 'b', name: 'Base', gen: base, hidden: false, hash: '0', isBase: true},
+      {id: 'm', name: 'Charge Shots Only', gen: mod, hidden: false, hash: '1', condition: '?'},
+    ]);
+    expect(res.merged.scripts?.some(s => s.startsWith('mod_chargeShotsOnly ='))).toBe(true);
+
+    let onCount = 0;
+    let offCount = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const cfg = res.merged.generate(new ScriptEvaluator(new Random(seed)));
+      // All 3 fields must ALWAYS agree on every seed!
+      if (cfg.items.noStabs) {
+        onCount++;
+        expect(cfg.items.chargeWhileWalkingSpeed).toBe(7);
+        expect(cfg.items.warriorRingTurret).toBe(true);
+      } else {
+        offCount++;
+        expect(cfg.items.chargeWhileWalkingSpeed).toBe(0);
+        expect(cfg.items.warriorRingTurret).toBe(false);
+      }
+    }
+    expect(onCount).toBeGreaterThan(0);
+    expect(offCount).toBeGreaterThan(0);
+  });
 });

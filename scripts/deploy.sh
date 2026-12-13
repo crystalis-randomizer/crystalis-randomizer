@@ -57,8 +57,10 @@ cat target/build/build_info.js >&2
 cp target/release/js/*.js "deploy/$dir/js/"
 cp target/build/build_info.js "deploy/$dir/js/" # Clobber empty file from target/release
 cp target/release/css/*.css "deploy/$dir/css/"
+cp target/release/css/*.woff "deploy/$dir/css/"
 cp target/release/css/view/*.css "deploy/$dir/css/view/"
 cp target/release/images/*.png "deploy/$dir/images/"
+cp target/release/images/*.gif "deploy/$dir/images/"
 cp target/release/images/spritesheets/*.nss "deploy/$dir/images/spritesheets/"
 
 # Prepend the analytics tag to each .html file.
@@ -70,15 +72,21 @@ done
 sha=sha/$commit
 mkdir -p "deploy/$sha/js"
 mkdir -p "deploy/$sha/css"
+mkdir -p "deploy/$sha/images"
 echo '<script>var CR_PERMALINK = true;</script>' > deploy/$sha/index.html
 echo '<script type="module">document.body.classList.add("permalink")</script>' \
      > deploy/$sha/help.html
 cat deploy/$dir/index.html >> deploy/$sha/index.html
 cat deploy/$dir/help.html >> deploy/$sha/help.html
 cp deploy/$dir/js/main.js deploy/$sha/js/
+cp deploy/$dir/js/v2.js deploy/$sha/js/
 cp deploy/$dir/js/build_info.js deploy/$sha/js/
 cp deploy/$dir/js/*-????????.js deploy/$sha/js/
 cp deploy/$dir/css/main.css deploy/$sha/css/main.css
+cp deploy/$dir/css/v2.css deploy/$sha/css/v2.css
+cp deploy/$dir/css/*.woff deploy/$sha/css/
+cp deploy/$dir/images/*.png deploy/$sha/images/
+cp deploy/$dir/images/*.gif deploy/$sha/images/
 scripts/dedupe.sh deploy/$sha deploy/sha/files
 
 # Link stable and current if necessary.

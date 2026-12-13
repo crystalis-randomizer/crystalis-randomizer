@@ -1,9 +1,9 @@
 var __VERSION__ = {
   'STATUS': 'unstable',
   'VERSION': 'config',
-  'LABEL': 'config e2bcd8b',
-  'HASH': 'e2bcd8b1a65dc6b0ddcdab4a11a5db6c3bbeb13f',
-  'DATE': new Date(1797132724000),
-  'PREV': '8265d6e',
+  'LABEL': 'config 8a91139',
+  'HASH': '8a911392581ac97d44917c5edbc905fa9889ca1a',
+  'DATE': new Date(1797136720000),
+  'PREV': 'e2bcd8b',
 };
 if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;

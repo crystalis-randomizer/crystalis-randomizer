@@ -375,7 +375,9 @@ function App() {
   const [dragLayerIdx, setDragLayerIdx] = useState<number | null>(null);
   const [overLayerIdx, setOverLayerIdx] = useState<number | null>(null);
   const [archivePresetId, setArchivePresetId] = useState<string>('');
+  const [highlightField, setHighlightField] = useState<string | null>(null);
 
+  const baseMerged = useMemo(() => mergePresetLayers(layers), [layers]);
   const mergedResult = useMemo(
       () => mergePresetLayers(layers, localOverrides),
       [layers, localOverrides]);
@@ -441,8 +443,37 @@ function App() {
   };
 
   const setFieldValue = (key: SectionKey, fieldName: string, val: unknown) => {
+    const desc = getSectionDescriptor(key);
+    const fieldInfo = desc.fieldsByCanonicalizedName.get(fieldName.toLowerCase());
+    // Auto-clear local override when manually set back to the well-defined base/module effective value.
+    let effectiveVal = val;
+    if (effectiveVal !== undefined && fieldInfo && !fieldInfo.isRepeated() && !fieldInfo.isMap() && !(effectiveVal instanceof Script)) {
+      const fKey = `${key}.${fieldName}`;
+      const isBaseHidden = !OPTIONS_KEYS.has(key) && baseMerged.hiddenFields.has(fKey);
+      if (!isBaseHidden) {
+        const baseObj = getSectionObj(baseMerged.merged, key);
+        let underlying = baseObj[fieldName];
+        if (underlying === undefined) {
+          // Also check proto group default
+          const grp = fieldInfo.group;
+          if (grp != null) {
+            const parentField = desc.fieldsById.get(grp[0]);
+            if (parentField) {
+              const pv = baseObj[parentField.name] !== undefined
+                ? baseObj[parentField.name]
+                : getFieldDefault(parentField);
+              if (pv === true) underlying = grp[1];
+            }
+          }
+          if (underlying === undefined) underlying = getFieldDefault(fieldInfo);
+        }
+        if (!(underlying instanceof Script) && underlying === effectiveVal) {
+          effectiveVal = undefined;
+        }
+      }
+    }
+
     updateLocal(draft => {
-      const desc = getSectionDescriptor(key);
       let container: Record<string, Record<string, unknown> | undefined>;
       if (OPTIONS_KEYS.has(key)) {
         if (!draft.options) draft.options = new Config.OptionsGenerator();
@@ -451,12 +482,26 @@ function App() {
         container = draft as unknown as Record<string, Record<string, unknown> | undefined>;
       }
       if (!container[key]) container[key] = new desc.generatorCtor();
-      if (val === undefined) {
+      if (effectiveVal === undefined) {
         delete container[key]![fieldName];
       } else {
-        container[key]![fieldName] = val;
+        container[key]![fieldName] = effectiveVal;
       }
     });
+  };
+
+  const jumpToField = (sectionId: SectionKey, fieldName: string, isUnimpl: boolean) => {
+    if (isUnimpl) setShowUnimplemented(true);
+    const targetKey = `${sectionId}.${fieldName}`;
+    setTab(sectionId);
+    setHighlightField(targetKey);
+    window.setTimeout(() => {
+      const el = document.getElementById(`field-${targetKey}`);
+      el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+    }, 50);
+    window.setTimeout(() => {
+      setHighlightField(prev => (prev === targetKey ? null : prev));
+    }, 2600);
   };
 
   // Count non-default visible fields per section for sidebar badges
@@ -803,14 +848,13 @@ function App() {
       return undefined;
     };
 
-    const renderField = (f: FieldInfo<any, any>) => {
-      const depState = evaluateFieldDep(key, f.name, obj, desc, hiddenFields);
-      if (!depState.visible) return null;
+    const renderSingleField = (f: FieldInfo<any, any>, depState: ReturnType<typeof evaluateFieldDep>) => {
       const fKey = `${key}.${f.name}`;
       const isFieldHidden = !isOptions && hiddenFields.has(fKey);
       return (
         <FieldControl
           key={f.name}
+          domId={`field-${fKey}`}
           field={f}
           value={obj[f.name]}
           resolvedDefault={getResolvedDefault(f)}
@@ -819,10 +863,49 @@ function App() {
           sourceLabel={fieldSource.get(fKey)}
           isDependent={depState.isDependent}
           dependentHint={depState.hint}
+          highlighted={highlightField === fKey}
           onChange={v => setFieldValue(key, f.name, v)}
           onHover={setHoveredDoc}
         />
       );
+    };
+
+    // Group each parent field with any visible dependent child fields so sub-options
+    // always render directly beneath their parent in the same column cell.
+    const renderGroupedFields = (list: FieldInfo<any, any>[]) => {
+      const deps = FIELD_DEPS[key] || {};
+      const byName = new Map(list.map(f => [f.name, f]));
+      const childrenOf = new Map<string, FieldInfo<any, any>[]>();
+      const topLevel: FieldInfo<any, any>[] = [];
+
+      for (const f of list) {
+        const dep = deps[f.name];
+        if (dep && byName.has(dep.parent)) {
+          const arr = childrenOf.get(dep.parent) || [];
+          arr.push(f);
+          childrenOf.set(dep.parent, arr);
+        } else {
+          topLevel.push(f);
+        }
+      }
+
+      return topLevel.map(parent => {
+        const pDep = evaluateFieldDep(key, parent.name, obj, desc, hiddenFields);
+        if (!pDep.visible) return null;
+        const kids = (childrenOf.get(parent.name) || [])
+          .map(c => ({f: c, dep: evaluateFieldDep(key, c.name, obj, desc, hiddenFields)}))
+          .filter(x => x.dep.visible);
+        if (kids.length === 0) {
+          return renderSingleField(parent, pDep);
+        }
+        const hasWideChild = kids.some(x => x.f.isRepeated() || x.f.isMap());
+        return (
+          <div key={parent.name} class={hasWideChild ? 'field-group wide-row' : 'field-group'}>
+            {renderSingleField(parent, pDep)}
+            {kids.map(x => renderSingleField(x.f, x.dep))}
+          </div>
+        );
+      });
     };
 
     const sectionBuiltinMods = builtinModules.filter(m => m.section === key);
@@ -883,7 +966,7 @@ function App() {
           </div>
         )}
         <div class="field-list">
-          {implFields.map(renderField)}
+          {renderGroupedFields(implFields)}
         </div>
         {showUnimplemented && unimplFields.length > 0 && (
           <>
@@ -892,7 +975,7 @@ function App() {
               These options exist in <code>config.proto</code> but are not yet wired into the shuffle passes.
             </p>
             <div class="field-list">
-              {unimplFields.map(renderField)}
+              {renderGroupedFields(unimplFields)}
             </div>
           </>
         )}
@@ -1390,7 +1473,16 @@ function App() {
   };
 
   const renderSummary = () => {
-    const diffs: Array<{section: string; field: string; val: string; kind: string; source?: string}> = [];
+    const diffs: Array<{
+      sectionId: SectionKey;
+      section: string;
+      fieldName: string;
+      field: string;
+      val: string;
+      kind: string;
+      source?: string;
+      isUnimpl: boolean;
+    }> = [];
     for (const s of [...SEED_SECTIONS, ...OPTION_SECTIONS]) {
       const obj = getSectionObj(gen, s.id);
       for (const f of listEditableFields(getSectionDescriptor(s.id), true)) {
@@ -1402,15 +1494,22 @@ function App() {
         if (f.isMap() && (!(v instanceof Map) || v.size === 0)) continue;
         const formatted = formatFieldValue(f, v);
         const src = fieldSource.get(fKey);
+        const isUnimpl = Boolean(f.options.unimplemented);
         if (v instanceof Script) {
-          diffs.push({section: s.label, field: formatFieldName(f.name), val: formatted, kind: 'changed-rand', source: src});
+          diffs.push({
+            sectionId: s.id, section: s.label, fieldName: f.name,
+            field: formatFieldName(f.name), val: formatted, kind: 'changed-rand', source: src, isUnimpl,
+          });
         } else if (f.isRepeated() || f.isMap() || v !== getFieldDefault(f) || isHidden) {
           diffs.push({
+            sectionId: s.id,
             section: s.label,
+            fieldName: f.name,
             field: formatFieldName(f.name),
             val: formatted,
             kind: v === false ? 'changed-off' : 'changed-on',
             source: src,
+            isUnimpl,
           });
         }
       }
@@ -1440,10 +1539,15 @@ function App() {
         ) : (
           <div class="field-list">
             {diffs.map((d, i) => (
-              <div class={`field-row ${d.kind}`} key={i}>
+              <div
+                class={`field-row summary-row ${d.kind}`}
+                key={i}
+                title={`Click to edit ${d.field} in ${d.section}`}
+                onClick={() => jumpToField(d.sectionId, d.fieldName, d.isUnimpl)}
+              >
                 <div class="field-label">[{d.section}] {d.field}</div>
                 <div class="field-control">{d.val}</div>
-                <div class="muted">{d.source || ''}</div>
+                <div class="muted">{d.source || ''} ›</div>
               </div>
             ))}
           </div>

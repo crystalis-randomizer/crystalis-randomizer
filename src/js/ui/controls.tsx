@@ -156,8 +156,19 @@ export function getFieldDoc(field: FieldInfo<any, any>): FieldDoc {
   };
 }
 
+/** Rewrites `rand() < 0.33` / `rand()<.33` into friendly `33%` shorthand for display. */
+export function formatScriptForDisplay(script: string): string {
+  const s = script.trim();
+  const m = /^\(?\s*rand\s*\(\s*\)\s*<\s*(0?\.\d+|1(?:\.0+)?|0)\s*\)?$/.exec(s);
+  if (m) {
+    const pct = Math.round(Number(m[1]) * 10000) / 100;
+    return `${pct}%`;
+  }
+  return s;
+}
+
 export function formatFieldValue(field: FieldInfo<any, any>, val: unknown): string {
-  if (val instanceof Script) return '=' + val.script;
+  if (val instanceof Script) return '=' + formatScriptForDisplay(val.script);
   if (field.isRepeated() && Array.isArray(val)) {
     if (val.length === 0) return '(empty)';
     const items = val.map(v => {
@@ -527,12 +538,15 @@ export function FieldControl(props: {
   sourceLabel?: string;
   isDependent?: boolean;
   dependentHint?: string;
+  highlighted?: boolean;
+  domId?: string;
   onChange: (next: unknown) => void;
   onHover?: (doc: FieldDoc) => void;
 }) {
   const {
     field, value, resolvedDefault, disabled, isHiddenValue,
-    hasLocalOverride, sourceLabel, isDependent, dependentHint, onChange, onHover,
+    hasLocalOverride, sourceLabel, isDependent, dependentHint,
+    highlighted, domId, onChange, onHover,
   } = props;
   const [showHelp, setShowHelp] = useState(false);
 
@@ -568,7 +582,8 @@ export function FieldControl(props: {
   let rowClass = 'field-row';
   if (doc.unimplemented) rowClass += ' unimplemented';
   if (isDependent) rowClass += ' dependent';
-  if (isRepeated || isMap || showHelp) rowClass += ' wide-row';
+  if (isRepeated || isMap) rowClass += ' wide-row';
+  if (highlighted) rowClass += ' field-highlight';
   if (isHiddenValue) {
     rowClass += ' field-hidden';
   } else if (isScript) {
@@ -627,11 +642,11 @@ export function FieldControl(props: {
           type="text"
           class="expr-input"
           disabled={disabled}
-          value={'=' + (value as Script).script}
+          value={'=' + formatScriptForDisplay((value as Script).script)}
           onChange={(e: any) => {
             const raw = String(e.currentTarget.value).trim();
             if (!raw) {
-              onChange(undefined);
+              onChange(hasLocalOverride ? undefined : concreteDefVal);
             } else {
               onChange(new Script(raw.startsWith('=') ? raw.slice(1) : raw));
             }
@@ -747,6 +762,7 @@ export function FieldControl(props: {
 
   return (
     <div
+      id={domId}
       class={rowClass}
       onMouseEnter={() => onHover?.({...doc, text: helpText})}
       onFocusIn={() => onHover?.({...doc, text: helpText})}

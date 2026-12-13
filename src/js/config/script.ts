@@ -32,7 +32,12 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
       // Special case `=?` to pick any random value from all the options.
       return field.pick(() => this.random.next());
     }
-    return field.type.fromJson(this.evalTree(jsep.parse(script), field.name === 'scripts'));
+    // Shorthand percentage probability: `33%` -> `(rand()<0.33)` (without clobbering modulo `a % 2`).
+    const normalized = script.replace(
+      /(^|[^0-9a-zA-Z_)])(\d+(?:\.\d+)?)\s*%(?!\s*[0-9a-zA-Z_(])/g,
+      (_, prefix, pct) => `${prefix}(rand()<${Number(pct) / 100})`,
+    );
+    return field.type.fromJson(this.evalTree(jsep.parse(normalized), field.name === 'scripts'));
   }
 
   private evalTree(tree: ESTree.Node, mutable: boolean): Val {

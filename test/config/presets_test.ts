@@ -192,4 +192,22 @@ describe('v2 preset encoding & verification', () => {
     const cfgOff = resOff.merged.generate(new ScriptEvaluator(new Random(1)));
     expect(cfgOff.enemies.expScalingFactor).toBe(1);
   });
+
+  it('supports percentage shorthand =33% in ScriptEvaluator without breaking modulo', () => {
+    const gen0 = new ConfigGenerator();
+    gen0.enemies = new Config.EnemiesGenerator();
+    gen0.enemies.permadeath = new Script('0%');
+    expect(gen0.generate(new ScriptEvaluator(new Random(1))).enemies.permadeath).toBe(false);
+
+    const gen100 = new ConfigGenerator();
+    gen100.enemies = new Config.EnemiesGenerator();
+    gen100.enemies.permadeath = new Script('100%');
+    expect(gen100.generate(new ScriptEvaluator(new Random(1))).enemies.permadeath).toBe(true);
+
+    // Modulo operator still works normally
+    const genMod = new ConfigGenerator();
+    genMod.placement = new Config.PlacementGenerator();
+    genMod.placement.mimicCount = new Script('10 % 4');
+    expect(genMod.generate(new ScriptEvaluator(new Random(1))).placement.mimicCount).toBe(2);
+  });
 });

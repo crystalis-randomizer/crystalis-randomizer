@@ -1,7 +1,7 @@
 import {render} from 'preact';
 import {useEffect, useMemo, useState} from 'preact/hooks';
 import {CharacterSet, parseNssFile, Sprite} from './characters';
-import {Config, ConfigGenerator} from './config';
+import {Config, ConfigGenerator, ModuleGenerator} from './config';
 import {FieldInfo, MessageType, Script} from './config/runtime';
 import {ScriptEvaluator} from './config/script';
 import {crc32} from './crc32';
@@ -11,6 +11,7 @@ import {Random} from './random';
 import {EXPECTED_CRC32S} from './rom';
 import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault} from './ui/controls';
 import {
+  attachBundledModules,
   base64UrlToBytes,
   bytesToBase64Url,
   cloneGenerator,
@@ -20,6 +21,7 @@ import {
   deleteCommunityPreset,
   detectSingleSection,
   encodeGeneratorUrl,
+  encodeModuleUrl,
   formatFieldName,
   getBuiltinModules,
   getBuiltinPresets,
@@ -274,17 +276,36 @@ function App() {
     try {
       const fromHash = decodeGeneratorFromHash(window.location.hash);
       if (fromHash.gen) {
+        const existingHashes = new Set(loadSavedPresets().map(p => p.hash));
+        const pending: ModuleGenerator[] = [];
+        if (fromHash.mod) {
+          const mh = configVerificationHash(fromHash.gen);
+          if (!existingHashes.has(mh)) pending.push(fromHash.mod);
+        }
+        const bundled = fromHash.gen.modules || [];
+        for (const m of bundled) {
+          if (m.config && !existingHashes.has(configVerificationHash(m.config))) {
+            pending.push(m);
+          }
+        }
+        const baseGen = cloneGenerator(fromHash.gen);
+        baseGen.modules = undefined;
         const name = fromHash.name || (fromHash.flags ? `Flags (${fromHash.flags})` : 'Imported');
         const layer: PresetLayer = {
           id: `init-${Date.now()}`,
           name,
-          gen: fromHash.gen,
-          hidden: Boolean(fromHash.gen.hideConfig),
-          hash: configVerificationHash(fromHash.gen),
+          description: fromHash.mod?.description,
+          section: fromHash.mod?.section,
+          condition: fromHash.mod?.condition,
+          gen: baseGen,
+          hidden: Boolean(baseGen.hideConfig),
+          hash: configVerificationHash(baseGen),
           baseFlags: fromHash.flags || '@Standard',
+          isBase: true,
         };
         return {
           layers: [layer],
+          pendingModules: pending,
           seed: fromHash.seed || randomHexSeed(),
           race: Boolean(fromHash.race || fromHash.gen.race),
         };
@@ -305,6 +326,7 @@ function App() {
         baseFlags: std.flagString,
         isBase: true,
       }],
+      pendingModules: [] as ModuleGenerator[],
       seed: randomHexSeed(),
       race: false,
     };
@@ -315,6 +337,7 @@ function App() {
     return (m ? m[1] : 'play') as TabId;
   });
   const [layers, setLayers] = useState<PresetLayer[]>(initial.layers);
+  const [pendingModules, setPendingModules] = useState<ModuleGenerator[]>(initial.pendingModules);
   const [localOverrides, setLocalOverrides] = useState<ConfigGenerator>(() => new ConfigGenerator());
   const [seed, setSeed] = useState<string>(initial.seed);
   const [race, setRace] = useState<boolean>(initial.race);
@@ -337,6 +360,7 @@ function App() {
 
   // Preset sharing UI state
   const [shareName, setShareName] = useState<string>('');
+  const [shareDesc, setShareDesc] = useState<string>('');
   const [shareHidden, setShareHidden] = useState<boolean>(false);
   const [sharePartialOnly, setSharePartialOnly] = useState<boolean>(false);
   const [shareOut, setShareOut] = useState<string>('');
@@ -648,6 +672,34 @@ function App() {
     });
   };
 
+  const setLayerCondition = (idx: number, condition: string) => {
+    setLayers(prev => prev.map((l, i) => (i === idx ? {...l, condition} : l)));
+  };
+
+  const savePendingModules = () => {
+    let latest = savedPresets;
+    for (const m of pendingModules) {
+      if (!m.config) continue;
+      const hash = configVerificationHash(m.config);
+      const name = m.title || `Module ${hash.slice(0, 4)}`;
+      const saved: SavedPreset = {
+        id: `${name}-${hash}`,
+        name,
+        description: m.description,
+        section: m.section || detectSingleSection(m.config),
+        isModule: true,
+        binary: bytesToBase64Url(m.config.toBinary()),
+        hash,
+        hidden: Boolean(m.config.hideConfig),
+        addedAt: Date.now(),
+      };
+      latest = saveCommunityPreset(saved);
+    }
+    setSavedPresets(latest);
+    setPendingModules([]);
+    setStatusMsg('Saved bundled module(s) to My Modules!');
+  };
+
   const removeLayer = (idx: number) => {
     const target = layers[idx];
     if (target?.hidden && !window.confirm(`Remove hidden layer "${target.name}" from the stack?`)) {
@@ -668,23 +720,32 @@ function App() {
     try {
       let importedGen: ConfigGenerator;
       let detectedName = importName.trim();
+      let detectedDesc: string | undefined;
+      let detectedSection: string | undefined;
+      let detectedCond: string | undefined;
       if (raw.startsWith('{')) {
         importedGen = ConfigGenerator.fromJson(JSON.parse(raw));
       } else {
         const hashPart = raw.includes('#') ? raw.slice(raw.indexOf('#')) : `#cfg=${raw}`;
         const dec = decodeGeneratorFromHash(hashPart);
-        if (!dec.gen) throw new Error('No #cfg= or #flags= found in input');
+        if (!dec.gen) throw new Error('No #cfg=, #mod=, or #flags= found in input');
         importedGen = dec.gen;
         if (!detectedName && dec.name) detectedName = dec.name;
+        if (dec.mod) {
+          detectedDesc = dec.mod.description;
+          detectedSection = dec.mod.section;
+          detectedCond = dec.mod.condition;
+        }
       }
       const hash = configVerificationHash(importedGen);
       const name = detectedName || `Community ${hash.slice(0, 4)}`;
-      const section = detectSingleSection(importedGen);
+      const section = detectedSection || detectSingleSection(importedGen);
       const saved: SavedPreset = {
         id: `${name}-${hash}`,
         name,
+        description: detectedDesc,
         section,
-        isModule: stack || Boolean(section),
+        isModule: stack || Boolean(section) || Boolean(detectedCond),
         binary: bytesToBase64Url(importedGen.toBinary()),
         hash,
         hidden: Boolean(importedGen.hideConfig),
@@ -695,6 +756,9 @@ function App() {
         id: `import-${hash}-${Date.now()}`,
         moduleId: `saved:${saved.id}`,
         name,
+        description: detectedDesc,
+        section,
+        condition: detectedCond,
         gen: importedGen,
         hidden: Boolean(importedGen.hideConfig),
         hash,
@@ -1176,10 +1240,23 @@ function App() {
                       setOverLayerIdx(null);
                     }}
                   >
-                    <div style="display:flex; align-items:center; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                       <span class="drag-handle" title="Drag to reorder">≡</span>
                       <strong>{idx + 1}. {l.name}</strong>
                       {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
+                      {!l.isBase && (
+                        <label style="display:inline-flex; align-items:center; gap:4px;" title="Optional script condition (e.g. chaos or rand() < 0.5) to apply this module conditionally">
+                          <span class="muted">if:</span>
+                          <input
+                            type="text"
+                            size={14}
+                            placeholder="always"
+                            value={l.condition || ''}
+                            onClick={(e: any) => e.stopPropagation()}
+                            onInput={(e: any) => setLayerCondition(idx, String(e.currentTarget.value))}
+                          />
+                        </label>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1217,6 +1294,15 @@ function App() {
               value={shareName}
               onInput={(e: any) => setShareName(e.currentTarget.value)}
             />
+            <input
+              type="text"
+              size={28}
+              placeholder="Optional description..."
+              value={shareDesc}
+              onInput={(e: any) => setShareDesc(e.currentTarget.value)}
+            />
+          </div>
+          <div class="row">
             <label style="cursor:pointer; display:flex; align-items:center;">
               <input
                 type="checkbox"
@@ -1239,15 +1325,23 @@ function App() {
               type="button"
               class="primary"
               onClick={() => {
-                const url = encodeGeneratorUrl(exportGen, {
-                  name: shareName || (sharePartialOnly ? 'Custom Module' : presetName),
-                  hide: shareHidden,
-                });
+                const url = sharePartialOnly
+                  ? encodeModuleUrl({
+                      name: shareName || 'Custom Module',
+                      description: shareDesc || undefined,
+                      section: detectSingleSection(localOverrides),
+                      gen: localOverrides,
+                      hide: shareHidden,
+                    })
+                  : encodeGeneratorUrl(attachBundledModules(exportGen, layers), {
+                      name: shareName || presetName,
+                      hide: shareHidden,
+                    });
                 setShareOut(url);
                 navigator.clipboard?.writeText(url);
               }}
             >
-              Create Share URL
+              Create Standalone Share URL
             </button>
             <button
               type="button"
@@ -1522,7 +1616,28 @@ function App() {
         </div>
         <div class="sep" />
         <div class="mid content-wrap">
-          <div class="content">{renderContent()}</div>
+          <div class="content">
+            {pendingModules.length > 0 && (
+              <div class="panel" style="border-color:#00c850; background:#04160a; margin-bottom:10px;">
+                <div class="row" style="justify-content:space-between; margin:0;">
+                  <span>
+                    Shared link includes {pendingModules.length} custom module(s):{' '}
+                    <strong>{pendingModules.map(m => m.title || 'Unnamed').join(', ')}</strong>
+                    {' '}(active for this session).
+                  </span>
+                  <span>
+                    <button type="button" class="primary mini" onClick={savePendingModules}>
+                      Save to My Modules
+                    </button>
+                    <button type="button" class="mini" onClick={() => setPendingModules([])}>
+                      Use Once
+                    </button>
+                  </span>
+                </div>
+              </div>
+            )}
+            {renderContent()}
+          </div>
           {[...SEED_SECTIONS, ...OPTION_SECTIONS].some(s => s.id === tab) && (
             <div class="help-bar">
               {hoveredDoc ? (

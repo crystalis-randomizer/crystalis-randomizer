@@ -1,5 +1,5 @@
-import {Config, ConfigGenerator} from '../config';
-import {FieldInfo, MessageType} from '../config/runtime';
+import {Config, ConfigGenerator, ModuleGenerator} from '../config';
+import {FieldInfo, MessageType, Script} from '../config/runtime';
 import {crc32} from '../crc32';
 import {FlagSet, Preset as LegacyPreset} from '../flagset';
 
@@ -26,6 +26,10 @@ export interface PresetLayer {
   /** Stable key used to toggle modules on/off in the stack. */
   moduleId?: string;
   name: string;
+  description?: string;
+  section?: string;
+  /** Optional script condition (e.g. "chaos" or "rand() < 0.5") gating this module. */
+  condition?: string;
   gen: ConfigGenerator;
   hidden: boolean;
   hash: string;
@@ -69,10 +73,37 @@ function getAllSeedFieldKeys(): string[] {
   return keys;
 }
 
+function valueToScriptExpr(field: FieldInfo<any, any>, val: unknown): string | null {
+  if (val instanceof Script) {
+    const s = val.script.trim();
+    if (!s || s === '?') return null;
+    return `(${s})`;
+  }
+  if (typeof val === 'boolean') return val ? 'true' : 'false';
+  if (typeof val === 'number') return String(val);
+  if (typeof val === 'string') return JSON.stringify(val);
+  if (val === undefined) {
+    const d = field.default;
+    if (d instanceof Script) {
+      const s = d.script.trim();
+      return s && s !== '?' ? `(${s})` : null;
+    }
+    if (typeof d === 'boolean') return d ? 'true' : 'false';
+    if (typeof d === 'number') return String(d);
+    if (field.type.name === 'bool') return 'false';
+    return '0';
+  }
+  return null;
+}
+
 /**
  * Merges an ordered stack of partial preset/module layers plus local overrides
  * on top. Later layers override only the fields they explicitly set, leaving
  * unset fields untouched.
+ *
+ * If a layer has a `condition` expression (e.g. `"chaos"` or `"rand() < 0.5"`),
+ * each scriptable scalar field it sets is compiled into a conditional `Script`:
+ * `((cond) ? (modVal) : (prevVal))`, allowing coupled variable-gated modules.
  *
  * Hidden semantics: when a layer with `hidden: true` is applied, all
  * seed-affecting fields become hidden/mystery. Any non-hidden layer stacked
@@ -89,7 +120,13 @@ export function mergePresetLayers(
   let hasHiddenLayer = false;
   let baseFlags = '@Standard';
 
-  const applyOne = (src: ConfigGenerator, sourceName: string, isHiddenLayer: boolean) => {
+  const applyOne = (
+    src: ConfigGenerator,
+    sourceName: string,
+    isHiddenLayer: boolean,
+    condition?: string,
+  ) => {
+    const cond = condition?.trim() || '';
     if (isHiddenLayer) {
       hasHiddenLayer = true;
       for (const k of getAllSeedFieldKeys()) {
@@ -122,7 +159,16 @@ export function mergePresetLayers(
         if (sf.isRepeated() && Array.isArray(val) && val.length === 0) continue;
         if (sf.isMap() && val instanceof Map && val.size === 0) continue;
         if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
-        if (sf.isRepeated() && Array.isArray(val)) {
+        if (cond && sf.isScriptable() && !sf.isRepeated() && !sf.isMap()) {
+          const prevVal = dstRec[sec]![sf.name];
+          const modExpr = valueToScriptExpr(sf, val);
+          const prevExpr = valueToScriptExpr(sf, prevVal);
+          if (modExpr && prevExpr) {
+            dstRec[sec]![sf.name] = new Script(`(${cond}) ? (${modExpr}) : (${prevExpr})`);
+          } else {
+            dstRec[sec]![sf.name] = val;
+          }
+        } else if (sf.isRepeated() && Array.isArray(val)) {
           dstRec[sec]![sf.name] = [...val];
         } else if (sf.isMap() && val instanceof Map) {
           const prev = dstRec[sec]![sf.name];
@@ -133,7 +179,7 @@ export function mergePresetLayers(
           dstRec[sec]![sf.name] = val;
         }
         const key = `${sec}.${sf.name}`;
-        fieldSource.set(key, sourceName);
+        fieldSource.set(key, cond ? `${sourceName} (if ${cond})` : sourceName);
         if (!isHiddenLayer) {
           hiddenFields.delete(key);
         }
@@ -163,7 +209,7 @@ export function mergePresetLayers(
 
   for (const layer of layers) {
     if (layer.baseFlags) baseFlags = layer.baseFlags;
-    applyOne(layer.gen, layer.name, layer.hidden || Boolean(layer.gen.hideConfig));
+    applyOne(layer.gen, layer.name, layer.hidden || Boolean(layer.gen.hideConfig), layer.condition);
   }
   if (localOverrides) {
     applyOne(localOverrides, 'Local', false);
@@ -215,8 +261,51 @@ export function encodeGeneratorUrl(
   return `${base}#${parts.join('&')}`;
 }
 
+export function encodeModuleUrl(opts: {
+  name: string;
+  description?: string;
+  section?: string;
+  condition?: string;
+  gen: ConfigGenerator;
+  hide?: boolean;
+}): string {
+  const mod = new ModuleGenerator();
+  mod.title = opts.name;
+  if (opts.description) mod.description = opts.description;
+  if (opts.section) mod.section = opts.section;
+  if (opts.condition) mod.condition = opts.condition;
+  const copy = cloneGenerator(opts.gen);
+  if (opts.hide) copy.hideConfig = true;
+  mod.config = copy;
+  const base = window.location.href.split('#')[0];
+  return `${base}#mod=${bytesToBase64Url(mod.toBinary())}`;
+}
+
+export function attachBundledModules(
+  gen: ConfigGenerator,
+  layers: readonly PresetLayer[],
+): ConfigGenerator {
+  const copy = cloneGenerator(gen);
+  const bundled: ModuleGenerator[] = [];
+  for (const l of layers) {
+    if (l.isBase) continue;
+    const m = new ModuleGenerator();
+    m.title = l.name;
+    if (l.description) m.description = l.description;
+    if (l.section) m.section = l.section;
+    if (l.condition) m.condition = l.condition;
+    const lg = cloneGenerator(l.gen);
+    if (l.hidden) lg.hideConfig = true;
+    m.config = lg;
+    bundled.push(m);
+  }
+  if (bundled.length > 0) copy.modules = bundled;
+  return copy;
+}
+
 export function decodeGeneratorFromHash(hashStr: string): {
   gen?: ConfigGenerator;
+  mod?: ModuleGenerator;
   name?: string;
   seed?: string;
   flags?: string;
@@ -235,8 +324,14 @@ export function decodeGeneratorFromHash(hashStr: string): {
     flags: params.get('flags'),
     race: params.get('race') === 'true',
   };
+  const mod = params.get('mod');
   const cfg = params.get('cfg');
-  if (cfg) {
+  if (mod) {
+    const m = ModuleGenerator.fromBinary(base64UrlToBytes(mod));
+    out.mod = m;
+    out.gen = m.config ? cloneGenerator(m.config) : new ConfigGenerator();
+    if (!out.name && m.title) out.name = m.title;
+  } else if (cfg) {
     out.gen = ConfigGenerator.fromBinary(base64UrlToBytes(cfg));
   } else if (out.flags) {
     const fs = new FlagSet(out.flags);

@@ -135,6 +135,12 @@ message Config {
     [(alias) = 'preset',
      (generator_only) = true];
 
+  // Embedded module definitions bundled with a shared config so recipients
+  // can run it standalone (or optionally save them to their local module list).
+  repeated Module modules = 32
+    [(generator_only) = true,
+     (unscriptable) = true];
+
   // UI: Given the list of presets, we change the defaults for non-configured
   // options, so it's easy to see what's what.  When presets are scripted, we
   // need to distinguish between unset and set because we don't know the default.
@@ -1500,6 +1506,17 @@ message Config {
        (unimplemented) = true];
   }
 
+}
+
+// Self-contained preset or partial module with metadata and optional condition.
+message Module {
+  optional string title = 1 [(unscriptable) = true];
+  optional string description = 2 [(unscriptable) = true];
+  optional string section = 3 [(unscriptable) = true];
+  // Optional script expression (e.g. "chaos" or "rand() < 0.5") that controls
+  // whether this module is applied when bundled in a config.
+  optional string condition = 4 [(unscriptable) = true];
+  Config config = 5;
 }
 
 enum ItemName {

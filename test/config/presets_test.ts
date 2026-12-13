@@ -1,6 +1,7 @@
 import {describe, it, expect} from 'bun:test';
-import {Config, ConfigGenerator} from '../../src/js/config';
+import {Config, ConfigGenerator, ModuleGenerator} from '../../src/js/config';
 import {Script} from '../../src/js/config/runtime';
+import {ScriptEvaluator} from '../../src/js/config/script';
 import {FlagSet} from '../../src/js/flagset';
 import {Random} from '../../src/js/random';
 import {
@@ -142,5 +143,53 @@ describe('v2 preset encoding & verification', () => {
     expect(res.merged.maps?.wildWarpLocations).toEqual([0x02, 0x18]);
     expect(res.merged.items?.armorDefense?.get(0x0d)).toBe(5);
     expect(res.merged.items?.armorDefense?.get(0x15)).toBe(12);
+  });
+
+  it('round-trips proto Module container with metadata and condition via #mod=', () => {
+    const mod = new ModuleGenerator();
+    mod.title = 'Chaos Turbo';
+    mod.description = 'Fast EXP when chaos is true';
+    mod.section = 'enemies';
+    mod.condition = 'chaos';
+    mod.config = new ConfigGenerator();
+    mod.config.enemies = new Config.EnemiesGenerator();
+    mod.config.enemies.expScalingFactor = 2.5;
+
+    const encoded = bytesToBase64Url(mod.toBinary());
+    const dec = decodeGeneratorFromHash(`#mod=${encoded}`);
+    expect(dec.mod?.title).toBe('Chaos Turbo');
+    expect(dec.mod?.description).toBe('Fast EXP when chaos is true');
+    expect(dec.mod?.section).toBe('enemies');
+    expect(dec.mod?.condition).toBe('chaos');
+    expect(dec.gen?.enemies?.expScalingFactor).toBe(2.5);
+  });
+
+  it('applies conditional module layers via script variables during generate()', () => {
+    const base = new ConfigGenerator();
+    base.scripts = ['chaos = 1'];
+    base.enemies = new Config.EnemiesGenerator();
+    base.enemies.expScalingFactor = 1;
+
+    const turbo = new ConfigGenerator();
+    turbo.enemies = new Config.EnemiesGenerator();
+    turbo.enemies.expScalingFactor = 2.5;
+
+    const resOn = mergePresetLayers([
+      {id: 'b', name: 'Base', gen: base, hidden: false, hash: '0', isBase: true},
+      {id: 'm', name: 'Turbo', gen: turbo, hidden: false, hash: '1', condition: 'chaos'},
+    ]);
+    const cfgOn = resOn.merged.generate(new ScriptEvaluator(new Random(1)));
+    expect(cfgOn.enemies.expScalingFactor).toBe(2.5);
+
+    const baseOff = new ConfigGenerator();
+    baseOff.scripts = ['chaos = 0'];
+    baseOff.enemies = new Config.EnemiesGenerator();
+    baseOff.enemies.expScalingFactor = 1;
+    const resOff = mergePresetLayers([
+      {id: 'b', name: 'Base', gen: baseOff, hidden: false, hash: '0', isBase: true},
+      {id: 'm', name: 'Turbo', gen: turbo, hidden: false, hash: '1', condition: 'chaos'},
+    ]);
+    const cfgOff = resOff.merged.generate(new ScriptEvaluator(new Random(1)));
+    expect(cfgOff.enemies.expScalingFactor).toBe(1);
   });
 });

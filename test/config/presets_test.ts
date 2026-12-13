@@ -411,4 +411,16 @@ describe('v2 preset encoding & verification', () => {
     expect(out[1].name).toBe('Super Secret [ef56]');
     expect(out[2].name).toBe('Unique Name');
   });
+
+  it('supports short-circuiting && and || in ScriptEvaluator', () => {
+    const ev = new ScriptEvaluator(new Random(1));
+    const f = Config.Enemies.permadeath;
+    expect(ev.evaluate('true && true', f)).toBe(true);
+    expect(ev.evaluate('true && false', f)).toBe(false);
+    expect(ev.evaluate('false && true', f)).toBe(false);
+    expect(ev.evaluate('false || true', f)).toBe(true);
+    expect(ev.evaluate('false || false', f)).toBe(false);
+    expect(ev.evaluate('(100%) && (100%)', f)).toBe(true);
+    expect(ev.evaluate('(0%) && (100%)', f)).toBe(false);
+  });
 });

@@ -52,6 +52,16 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
         // TODO - handle enum names???
         throw new Error(`unknown variable: ${tree.name}`);
       case 'BinaryExpression': {
+        // jsep v1.3+ emits BinaryExpression (not LogicalExpression) for && and ||.
+        // Short-circuit before evaluating tree.right so RNG calls aren't consumed unnecessarily.
+        if (tree.operator === '&&') {
+          const left = this.evalTree(tree.left, mutable);
+          return left ? this.evalTree(tree.right, mutable) : left;
+        }
+        if (tree.operator === '||') {
+          const left = this.evalTree(tree.left, mutable);
+          return left ? left : this.evalTree(tree.right, mutable);
+        }
         const left = this.evalTree(tree.left, mutable);
         const right = this.evalTree(tree.right, mutable);
         switch (tree.operator) {

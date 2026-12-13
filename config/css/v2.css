@@ -719,32 +719,80 @@ button.icon-btn:hover:not(:disabled) {
   background: #050912;
 }
 
-.mod-pill {
-  font-size: 8px;
-  padding: 4px 8px;
-  margin: 0;
+.mod-chip {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid #445;
   background: #0a0a0a;
   color: #bbb;
 }
 
-.mod-pill.active {
+.mod-chip.active {
   border-color: #00c850;
   background: #062010;
   color: #66ff88;
 }
 
-.mod-chip-group {
+.mod-chip.active-rand {
+  border-color: #c84cff;
+  background: #140620;
+  color: #e4a8ff;
+}
+
+.mod-chip-main {
+  border: none !important;
+  background: transparent !important;
+  color: inherit !important;
+  font-size: 8px;
+  padding: 4px 6px;
+  margin: 0;
+}
+
+.mod-chip-q {
+  border: none !important;
+  border-left: 1px solid #334 !important;
+  background: transparent !important;
+  color: #88d8ff !important;
+  font-size: 8px;
+  padding: 4px 6px;
+  margin: 0;
+}
+
+.mod-chip-q:hover {
+  background: #003880 !important;
+  color: #fff !important;
+}
+
+.mod-cond-box {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  border-left: 1px solid #552277;
+  background: #0a0312;
+  padding-right: 2px;
 }
 
 .cond-inline-input {
-  padding: 2px 4px !important;
+  border: none !important;
+  background: transparent !important;
+  padding: 3px 4px !important;
   font-size: 8px !important;
-  border-color: #c84cff !important;
   color: #e4a8ff !important;
+  width: 68px;
+  outline: none;
+}
+
+.mod-cond-clear {
+  border: none !important;
+  background: transparent !important;
+  color: #b880d8 !important;
+  font-size: 8px;
+  padding: 2px 4px;
+  margin: 0;
+}
+
+.mod-cond-clear:hover {
+  color: #ff7070 !important;
+  background: transparent !important;
 }
 
 /* Option A: 2-column compact flag grid with clear vertical divider on wide viewports */

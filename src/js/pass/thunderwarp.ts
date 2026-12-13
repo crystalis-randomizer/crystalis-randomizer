@@ -14,8 +14,11 @@ export function updateThunderWarp(s: Shuffle) {
   }
 
   const [location, warpFlag] =
-    thunderSwordWarp === ThunderSwordWarp.FIXED ?
-      fixedThunderWarp(s) : pickRandomTown(s);
+    s.predetermined?.thunderWarp
+      ? [s.predetermined.thunderWarp, undefined]
+      : thunderSwordWarp === ThunderSwordWarp.FIXED
+        ? fixedThunderWarp(s)
+        : pickRandomTown(s);
   rom.townWarp.thunderSwordWarp = makeWarp(s, location);
 
   let itemGetId: number;

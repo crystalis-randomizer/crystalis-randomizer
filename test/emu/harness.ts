@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {FlagSet} from '../../src/js/flagset';
+import type {ShuffleData} from '../../src/js/appatch';
 
 // Resolve sibling jsnesx repo, vanilla ROM, and built patch bundle relative to randomizer root.
 const ROOT = path.resolve(import.meta.dir, '../..');
@@ -58,6 +59,7 @@ export interface ShuffleOptions {
   flags?: string;
   seed?: number;
   romPath?: string;
+  predetermined?: ShuffleData;
 }
 
 export class CrystalisHarness {
@@ -86,7 +88,7 @@ export class CrystalisHarness {
 
     const patch = await import(PATCH_BUNDLE_PATH);
     const [shuffled]: [Uint8Array, number] =
-        await patch.shuffle(rom, seed, flags, undefined, undefined, undefined);
+        await patch.shuffle(rom, seed, flags, undefined, undefined, undefined, opts.predetermined);
     const linkChunks = (globalThis as any).linkChunks ?? [];
 
     const {NES} = await import(JSNESX_PATH);

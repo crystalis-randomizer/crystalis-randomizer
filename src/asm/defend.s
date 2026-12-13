@@ -42,6 +42,7 @@ PlayerHit_ApplyStatus:
         <@352bc@>                 ; NOTE: does not affect C register
           bcs :>rts ; 50% chance of doing nothing
         ;; add poison status   
+ApplyPoisonStatus:
         <@352cb PlayerStatus@>
         <@352ec@>
         <@3984d@>
@@ -74,6 +75,7 @@ PlayerHit_CheckParalysis:
          <@352c9 PlayerHit_CheckStone@>
         ;; Projectile causes paralysis (prevented by certain shields),
         ;; but no damage, so don't return back to damage calculation.
+ApplyParalysisStatus:
         <@352cb EquippedShield@>
     .ifdef _UPDATE_SHIELD_EFFECTS ; smudge off
         cmp #SHIELD_CERAMIC
@@ -99,9 +101,14 @@ PlayerHit_CheckParalysis:
         ;; ----
 OVERRIDE
 RemoveObjectY:
+    .ifdef _ARCHIPELAGO ; smudge off
+        lda ArchipelagoStatusFlag
+        cmp #$02
+        beq +
+    .endif              ; smudge on
         <@352f5@>
         <@352f7 ObjectActionScript@>
-        <@352fa@>
++       <@352fa@>
         ;; ----
 OVERRIDE
 PlayerHit_CheckStone:
@@ -113,6 +120,7 @@ PlayerHit_CheckStone:
         <@35302@>
         <@35304 STATUS_STONE@>
           <@35306 RemoveObjectY@> ; already stone
+ApplyStoneStatus:
         <@35308 EquippedShield@>
         <@3530b SHIELD_MIRRORED@>
           <@3530d RemoveObjectY@>

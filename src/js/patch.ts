@@ -44,6 +44,7 @@ import * as version from './version';
 import { shuffleAreas } from './pass/shuffleareas';
 import { checkTriggers } from './pass/checktriggers';
 import { Sprite } from './characters';
+import { ShuffleData } from './appatch';
 import { Config } from './config';
 import { Shuffle } from './shuffle';
 import { updateWalls } from './pass/walls';
@@ -94,7 +95,8 @@ export function parseSeed(seed: string): number {
 const {} = {watchArray} as any;
 
 function defines(config: Config,
-                 pass: 'early' | 'late'): string {
+                 pass: 'early' | 'late',
+                 predetermined?: ShuffleData): string {
 
   const zebuStudentMoney =
     config.towns.initialMoneySource === Config.Towns.InitialMoneySource.STUDENT
@@ -104,6 +106,7 @@ function defines(config: Config,
     _ALLOW_TELEPORT_OUT_OF_BOSS: config.enemies.permadeath &&
                                  config.enemies.tetrarchWeaknesses !== Config.Randomization.VANILLA,
     _ALLOW_TELEPORT_OUT_OF_TOWER: true,
+    _ARCHIPELAGO: predetermined?.fromArchipelago === true,
     _AUDIBLE_WALLS: pass === 'late' && config.options.accessibility.audibleWallCues || false,
     _AUTO_EQUIP_BRACELET: pass === 'late' && config.quality.autoEquipBracelet || false,
     _BUFF_DYNA: config.enemies.buffDyna, // true,
@@ -209,6 +212,7 @@ export async function shuffle(rom: Uint8Array,
                               spriteReplacements?: Sprite[],
                               log?: {spoiler?: Spoiler},
                               progress?: ProgressTracker,
+                              predetermined?: ShuffleData,
                             ): Promise<readonly [Uint8Array, number]> {
   // Trim overdumps (main.js already does this, but there are other entrypoints)
   const expectedSize =
@@ -249,7 +253,7 @@ export async function shuffle(rom: Uint8Array,
   // const maxAttempts = 1;
   for (let i = 0; i < maxAttempts; i++) { // for now, we'll try 5 attempts
     try {
-      return await shuffleInternal(rom, originalFlags, seed, random, log, progress, spriteReplacements, origPrg);
+      return await shuffleInternal(rom, originalFlags, seed, random, log, progress, spriteReplacements, origPrg, predetermined);
     } catch (error) {
       if (error.name === 'UsageError') throw error;
       attemptErrors.push(error);
@@ -267,6 +271,7 @@ async function shuffleInternal(rom: Uint8Array,
                                progress: ProgressTracker|undefined,
                                spriteReplacements: Sprite[]|undefined,
                                origPrg: Uint8Array,
+                               predetermined?: ShuffleData,
                               ): Promise<readonly [Uint8Array, number]>  {
   // TODO - switch over generating Config once flags are gone
   const originalFlagString = String(originalFlags);
@@ -277,7 +282,7 @@ async function shuffleInternal(rom: Uint8Array,
   const config = flags.config;
   (globalThis as any).config = config;
   (globalThis as any).Config = Config;
-  const s: Shuffle = {config, random, rom: parsed};
+  const s: Shuffle = {config, random, rom: parsed, predetermined};
 
 // (window as any).cave = shuffleCave;
   parsed.flags.defrag();
@@ -303,28 +308,36 @@ async function shuffleInternal(rom: Uint8Array,
   // Make deterministic changes.
   deterministic(s);
   fixTilesets(parsed);
-  standardMapEdits(parsed, standardMapEdits.generateOptions(flags, random));
+  standardMapEdits(parsed, standardMapEdits.generateOptions(flags, random, predetermined));
   toggleMaps(parsed, flags, random);
 
   // Set up shop and telepathy
   parsed.scalingLevels = 48;
 
   if (config.towns.shopContents !== Config.Randomization.VANILLA) {
-    shuffleShops(parsed, flags, random);
+    shuffleShops(parsed, flags, random, predetermined);
   }
 
-  if (config.maps.shuffleGoaFloorConnections) shuffleGoa(parsed, random); // NOTE: must be before shuffleMazes!
+  if (config.maps.shuffleGoaFloorConnections) shuffleGoa(parsed, random, predetermined); // NOTE: must be before shuffleMazes!
   updateWalls(s);
   crumblingPlatforms(parsed, random);
 
   updateWildWarp(s);
   updateThunderWarp(s);
+  if (predetermined?.fromArchipelago) {
+    const loc = parsed.locations;
+    parsed.townWarp.oatsWarpTable = [
+      loc.Leaf.id, loc.Brynmaer.id, loc.Oak.id, loc.Nadare_Inn.id,
+      loc.Portoa.id, loc.Amazones.id, loc.Joel.id, loc.ZombieTown.id,
+      loc.Swan.id, loc.Shyron.id, loc.Goa.id, loc.Sahara.id,
+    ];
+  }
   rescaleMonsters(s);
-  unidentifiedItems(parsed, flags, random);
+  unidentifiedItems(parsed, flags, random, predetermined);
   misspell(parsed, flags, random);
-  shuffleTrades(parsed, flags, random);
-  if (config.maps.shuffleHouseEntrances > 0) shuffleHouses(parsed, flags, random);
-  if (config.maps.shuffleAreaConnections > 0) shuffleAreas(parsed, flags, random);
+  shuffleTrades(parsed, flags, random, predetermined);
+  if (config.maps.shuffleHouseEntrances > 0) shuffleHouses(parsed, flags, random, predetermined);
+  if (config.maps.shuffleAreaConnections > 0) shuffleAreas(parsed, flags, random, predetermined);
   fixEntranceTriggers(parsed);
   if (config.maps.dungeonMaps) shuffleMazes(parsed, flags, random);
   writeLocationsFromMeta(parsed);
@@ -332,13 +345,16 @@ async function shuffleInternal(rom: Uint8Array,
 
   // NOTE: Shuffle mimics and monsters *after* shuffling maps, but before logic.
   if (config.placement.mimics !== Config.Randomization.VANILLA) shuffleMimics(parsed, flags, random);
-  if (config.enemies.randomizeEnemies !== Config.Randomization.VANILLA) shuffleMonsters(parsed, flags, random);
+  if (config.enemies.randomizeEnemies !== Config.Randomization.VANILLA) {
+    shuffleMonsters(parsed, flags, random, predetermined?.fromArchipelago === true);
+  }
 
   // This wants to go as late as possible since we need to pick up
   // all the normalization and other handling that happened before.
   const world = new World(parsed, flags);
   const graph = new Graph([world.getLocationList()]);
-  if (config.placement.algorithm !== Config.Placement.Algorithm.VANILLA) {
+  if (!predetermined?.fromArchipelago &&
+      config.placement.algorithm !== Config.Placement.Algorithm.VANILLA) {
     const fill = await graph.shuffle(flags, random, undefined, progress, parsed.spoiler);
     if (fill) {
       // const n = (i: number) => {
@@ -392,7 +408,7 @@ async function shuffleInternal(rom: Uint8Array,
   if (config.maps.blackout) blackoutMode(parsed);
 
   misc(parsed, flags, random);
-  fixDialog(parsed);
+  fixDialog(parsed, predetermined);
   fixMovementScripts(parsed);
   checkTriggers(parsed);
 
@@ -440,7 +456,7 @@ async function shuffleInternal(rom: Uint8Array,
 
   async function asm(pass: 'early' | 'late') {
     // First synthesize the flags file
-    const flagFile = defines(config, pass);
+    const flagFile = defines(config, pass, predetermined);
     const asm = new Assembler(Cpu.P02, {overwriteMode: 'forbid'});
     const toks = new TokenStream();
     // Then read all the patch sources
@@ -530,7 +546,7 @@ async function shuffleInternal(rom: Uint8Array,
 
   const hasGraphics = spriteReplacements?.some((spr) => Sprite.isCustom(spr)) || false;
 
-  const crc = stampVersionSeedAndHash(rom, originalSeed, originalFlagString, prgCopy, hasGraphics);
+  const crc = stampVersionSeedAndHash(rom, originalSeed, originalFlagString, prgCopy, hasGraphics, predetermined);
 
   // Do optional randomization now...
   if (!config.fun.randomizeMusic && config.options.fun.randomizeMusic) {
@@ -584,9 +600,12 @@ Here, have this lame
   // it could instead say "the statue of onyx is ...".
   rom.messages.parts[0][0xe].text = `It's dangerous to go alone! Take this.`;
   rom.messages.parts[0][0xe].fixText();
+  // Generic Archipelago item pickup message (01:02, referenced by APItemMessagePart/Id).
+  rom.messages.parts[1][2].text = `You've found an APItem!`;
+  rom.messages.parts[1][2].fixText();
 };
 
-function shuffleShops(rom: Rom, _flags: FlagSet, random: Random): void {
+function shuffleShops(rom: Rom, _flags: FlagSet, random: Random, predetermined?: ShuffleData): void {
   const shops: {[type: number]: {contents: number[], shops: Shop[]}} = {
     [ShopType.ARMOR]: {contents: [], shops: []},
     [ShopType.TOOL]: {contents: [], shops: []},
@@ -602,7 +621,15 @@ function shuffleShops(rom: Rom, _flags: FlagSet, random: Random): void {
     }
   }
   // Shuffle the contents.  Pick order to drop items in.
-  for (const data of Object.values(shops)) {
+  for (const [typeStr, data] of Object.entries(shops)) {
+    const shopType = Number(typeStr);
+    if (predetermined?.shopInventories.size && shopType === ShopType.TOOL) {
+      for (const shop of data.shops) {
+        const inv = predetermined.shopInventories.get(shop.location);
+        if (inv) shop.contents = [...inv];
+      }
+      continue;
+    }
     let slots: Shop[] | null = null;
     const items = [...data.contents];
     random.shuffle(items);
@@ -690,7 +717,8 @@ export function stampVersionSeedAndHash(rom: Uint8Array,
                                         seed: number,
                                         flagString: string,
                                         early: Uint8Array,
-                                        hasGraphics: boolean): number {
+                                        hasGraphics: boolean,
+                                        predetermined?: ShuffleData): number {
   // Use up to 26 bytes starting at PRG $25ea8
   // Would be nice to store (1) commit, (2) flags, (3) seed, (4) hash
   // We can use base64 encoding to help some...
@@ -757,7 +785,11 @@ export function stampVersionSeedAndHash(rom: Uint8Array,
   embed(0x27885, intercalate(crcString.substring(0, 4), crcString.substring(4)));
 
   // embed(0x25ea8, `v.${hash}   ${seed}`);
-  embed(0x25716, 'RANDOMIZER');
+  if (predetermined?.fromArchipelago) {
+    embed(0x25715, 'ARCHIPELAGO');
+  } else {
+    embed(0x25716, 'RANDOMIZER');
+  }
   if (version.STATUS === 'unstable') embed(0x2573c, 'BETA');
   // NOTE: it would be possible to add the hash/seed/etc to the title
   // page as well, but we'd need to replace the unused letters in bank

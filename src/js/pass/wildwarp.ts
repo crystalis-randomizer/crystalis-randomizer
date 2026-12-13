@@ -3,13 +3,21 @@ import { Location } from '../rom/location';
 import { Shuffle } from '../shuffle';
 
 export function updateWildWarp(s: Shuffle) {
-  const {config, random, rom} = s;
+  const {config, rom, predetermined} = s;
+  if (predetermined?.wildwarps.length) {
+    rom.wildWarp.locations = [...predetermined.wildwarps];
+    return;
+  }
   if (config.maps.wildWarp === Config.Maps.WildWarp.MEZAME) {
     rom.wildWarp.locations.fill(0);
   } else if (config.maps.wildWarp === Config.Maps.WildWarp.RANDOM) {
     shuffleWildWarp(s);
   } else if (config.maps.wildWarp === Config.Maps.WildWarp.FIXED) {
-    throw new Error(`Fixed wild warp not yet supported`);
+    if (config.maps.wildWarpLocations.length) {
+      rom.wildWarp.locations = [...config.maps.wildWarpLocations];
+    } else {
+      rom.wildWarp.locations.fill(0);
+    }
   }
 }
 

@@ -10,6 +10,7 @@ import * as patch from './patch';
 import {UsageError, breakLines} from './util';
 import * as version from './version';
 import {disableAsserts} from './assert';
+import {parseAPCrysArchive} from './appatch';
 
 // Usage: node cli.js [--flags=<FLAGS>] [--seed=<SEED>] rom.nes
 
@@ -35,6 +36,9 @@ Options
                      a seed manually, nor with output patterns
                      that don't include %s or %c.
   --force            Don't fail due to wrong input file checksum.
+  --apPatch=PATH     Ignore other seed and flags input, and read
+                     settings and predetermined shuffle from an
+                     .apcrys file located at PATH.
 
 Flags
   The randomizer supports a number of options, documented in detail
@@ -56,11 +60,13 @@ const showPreset = ({description, flagString, name}: Preset) => {
 };
 
 const main = (...args: string[]) => {
+  let outputSet = false;
   let flags = '@Standard';
   let count = 1;
   let seed = '';
   let output = '%n_%c';
   let force = false;
+  let apPatchPath = '';
   while (args[0] && args[0].startsWith('--')) {
     let arg = args.shift()!.substring(2);
     let value = undefined;
@@ -77,6 +83,7 @@ const main = (...args: string[]) => {
       flags = '@' + value.replace(/ /g, '');
     } else if (arg == 'output' && value) {
       output = value;
+      outputSet = true;
     } else if (arg == 'seed' && value) {
       seed = value;
     } else if (arg == 'count' && value) {
@@ -96,6 +103,9 @@ const main = (...args: string[]) => {
         console.log(name.replace(/ /g, ''));
       }
       process.exit(0);
+    } else if (arg == 'apPatch' && value) {
+      apPatchPath = value;
+      if (!outputSet) output = apPatchPath.replace(/\.apcrys|$/, '');
     } else {
       console.error(`Bad argument: ${arg}`);
       usage(1);
@@ -105,12 +115,13 @@ const main = (...args: string[]) => {
   if (args.length != 1) usage(1);
   if (count > 1) {
     if (seed) fail('Cannot specify both --count and --seed');
+    if (apPatchPath) fail('Cannot specify both --count and --apPatch');
     if (!/%[sc]/.test(output)) {
       fail('--output must have a %c or %s placeholder when --count is given');
     }
   }
 
-  const flagset = new FlagSet(flags);
+  let flagset = new FlagSet(flags);
   const rom = new Uint8Array(fs.readFileSync(args[0]).buffer);
   const orig_crc = crc32(rom);
   if (!EXPECTED_CRC32S.has(orig_crc)) {
@@ -120,11 +131,16 @@ const main = (...args: string[]) => {
   }
 
   return Promise.all(new Array(count).fill(0).map(async () => {
+    let predetermined = undefined;
+    if (apPatchPath) {
+      const archiveBytes = new Uint8Array(fs.readFileSync(apPatchPath));
+      [seed, flagset, predetermined] = await parseAPCrysArchive(archiveBytes);
+    }
     const s = patch.parseSeed(seed);
     console.log(`Seed: ${s.toString(16)}`);
     const orig = rom.slice();
     const [shuffled, c] =
-        await patch.shuffle(orig, s, flagset);
+        await patch.shuffle(orig, s, flagset, undefined, undefined, undefined, predetermined);
     const n = args[0].replace('.nes', '');
     const f = String(flagset).replace(/ /g, '');
     const v = version.VERSION;

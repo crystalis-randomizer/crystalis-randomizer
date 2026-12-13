@@ -145,7 +145,9 @@ export function rescaleMonsters(s: Shuffle) {
     o[16] = o[16] & 0x0f | dgld << 4; // GLD
     o[17] = sexp; // EXP
 
-    if (changeWeaknesses) {
+    if (s.predetermined?.bossWeaknesses.has(id)) {
+      rom.objects[id].elements = s.predetermined.bossWeaknesses.get(id)!;
+    } else if (changeWeaknesses) {
       let weakness: number;
       if (tetrarch) {
         // not changing number (elements stores immunities: 3 immunities = 1 weakness)

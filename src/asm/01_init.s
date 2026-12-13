@@ -356,6 +356,16 @@ TS_COUNT       = $13
 
 .endif
 
+.ifdef _ARCHIPELAGO
+; Archipelago <-> BizHawkClient communication RAM (inside save-copied $64e0..$657f;
+; note $657f is used by Stom fight).
+ArchipelagoItemMetaData              = $657a
+ArchipelagoStatusFlag                = $657b
+ArchipelagoItemGet                   = $657c
+ArchipelagoConsumablesReceivedIdx    = $657d
+ArchipelagoNonConsumablesReceivedIdx = $657e
+.endif ; _ARCHIPELAGO
+
 ;;; see http://www.6502.org/tutorials/6502opcodes.html#BIT
 ;;; note: this is dangerous if it would result in a register read
 .define SKIP_TWO_BYTES .byte $2c

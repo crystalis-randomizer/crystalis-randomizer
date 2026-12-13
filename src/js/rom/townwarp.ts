@@ -10,6 +10,9 @@ export class TownWarp {
   // (location, entrance) pair for warp point.
   thunderSwordWarp: readonly [number, number];
 
+  // Archipelago OATS (Oops! All Thunder Sword) destination town table.
+  oatsWarpTable: number[] = [];
+
   constructor(readonly rom: Rom) {
     this.locations = tuple(rom.prg, ADDRESS.offset, COUNT);
     this.thunderSwordWarp = [
@@ -26,6 +29,12 @@ export class TownWarp {
     exportValue(a, 'thunderSwordWarpLocation', this.thunderSwordWarp[0]);
     // NOTE: Ensure this is a "warp" entrance
     exportValue(a, 'thunderSwordWarpEntrance', 0x40|this.thunderSwordWarp[1]);
+    if (this.oatsWarpTable.length > 0) {
+      a.segment('12', '13', 'fe', 'ff');
+      a.reloc();
+      exportLabel(a, 'OopsSlotTownTable');
+      a.byte(...this.oatsWarpTable);
+    }
     return [a.module()];
   }
 }

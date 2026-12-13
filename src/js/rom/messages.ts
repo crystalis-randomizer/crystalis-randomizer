@@ -740,6 +740,10 @@ export class Messages {
 
   write(): Module[] {
     const a = this.rom.assembler();
+    a.assign('APItemMessagePart', 0x01);
+    a.export('APItemMessagePart');
+    a.assign('APItemMessageId', 0x02);
+    a.export('APItemMessageId');
     free(a, $14,   0x8000, 0x8500);
     free(a, $14,   0x8520, 0x8528);
     free(a, $14,   0x8586, 0x8593);
@@ -842,6 +846,7 @@ const CLOSERS: {[open: string]: string} = {'{': '}', '[': ']'};
 // Message MIDs that are hardcoded in various places.
 export const HARDCODED_MESSAGES: Set<string> = new Set([
   // '00:00', // impossible to identify uses
+  '01:02', // Archipelago generic APItem check message
   '20:1d', // endgame message 1, exec 27fc9, table 27fe8
   '1b:0f', // endgame message 2, exec 27fc9, table 27fea
   '1b:10', // endgame message 3, exec 27fc9, table 27fec

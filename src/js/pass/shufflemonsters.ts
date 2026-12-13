@@ -7,7 +7,7 @@ import {Location} from '../rom/location';
 import {Monster} from '../rom/monster';
 import {SCALED_MONSTERS} from './rescalemonsters';
 
-export function shuffleMonsters(rom: Rom, flags: FlagSet, random: Random) {
+export function shuffleMonsters(rom: Rom, flags: FlagSet, random: Random, fromArchipelago = false) {
   // TODO: once we have location names, compile a spoiler of shuffled monsters
   const graphics = new Graphics(rom);
   // (window as any).graphics = graphics;
@@ -17,7 +17,7 @@ export function shuffleMonsters(rom: Rom, flags: FlagSet, random: Random) {
   for (const loc of rom.locations) {
     if (loc.used) pool.populate(loc);
   }
-  pool.shuffle(random, graphics);
+  pool.shuffle(random, graphics, fromArchipelago);
   // console.log(`report: ${JSON.stringify(report, null, 2)}`);
 }
 
@@ -93,12 +93,23 @@ class MonsterPool {
     this.monsters.push(...monsters);
   }
 
-  shuffle(random: Random, graphics: Graphics) {
+  shuffle(random: Random, graphics: Graphics, fromArchipelago = false) {
     const rom = graphics.rom;
     this.report['pre-shuffle locations'] = this.locations.map(l => l.location.id);
     this.report['pre-shuffle monsters'] = this.monsters.map(m => m.id);
     random.shuffle(this.locations);
     random.shuffle(this.monsters);
+    if (fromArchipelago) {
+      // Ensure Lime Tree Valley is assigned monsters first so it always gets a flyer.
+      for (let index = 0; index < this.locations.length; index++) {
+        const {location, slots} = this.locations[index];
+        if (location && location.id === 0x42) {
+          this.locations.splice(index, 1);
+          this.locations.splice(0, 0, {location, slots});
+          break;
+        }
+      }
+    }
     this.report['post-shuffle locations'] = this.locations.map(l => l.location.id);
     this.report['post-shuffle monsters'] = this.monsters.map(m => m.id);
     while (this.locations.length) {
@@ -231,8 +242,8 @@ class MonsterPool {
               location.monsterPlacer(random) : null;
 
       if (flyers && slots.length) {
-        // look for an eligible flyer in the first 40.  If it's there, add it first.
-        for (let i = 0; i < Math.min(40, this.monsters.length); i++) {
+        // look for an eligible flyer in the first 40 (or full pool for AP Lime Valley).
+        for (let i = 0; i < (fromArchipelago && location.id === 0x42 ? this.monsters.length : Math.min(40, this.monsters.length)); i++) {
           if (FLYERS.has(this.monsters[i].id)) {
             if (tryAddMonster(this.monsters[i])) {
               this.monsters.splice(i, 1);

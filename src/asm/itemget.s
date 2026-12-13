@@ -16,6 +16,11 @@
 
 .segment "0e", "fe", "ff"
 
+.ifdef _ARCHIPELAGO
+; these are exported by rom/messages.ts
+.import APItemMessagePart, APItemMessageId
+.endif
+
 ;; If LookingAt is $1f and the item goes into the $20 row then we can't
 ;; just reject - instead, add the item to an overflow chest.
 ;; We use the bytes at 64b8..64bf to store the overflow.
@@ -136,10 +141,60 @@ PatchStartItemGet:
     +
     jmp MimicOrChest
 @NotAMimicOrChest: ; Just a person so load the item and return
+.ifdef _ARCHIPELAGO
+  lda ArchipelagoStatusFlag
+  cmp #$02
+  beq ReceivingFromAP
+    ldy #$01
+    lda $23
+    jsr SetFlagYA
+    lda #APItemMessageId
+    sta $06c3
+    lda #APItemMessagePart
+    sta $06e3
+    lda #$10 ; GAME_MODE_STATUS_MSG
+    sta GameMode
+    ldy $0623
+    lda $0300,y
+    cmp #$aa
+    beq CheckForGiantInsect
+      lda $23
+      cmp #$25 ; Cordel Grass
+      beq RemoveTrigger
+        cmp #$3c ; Kirisa Meadow
+        beq RemoveTrigger
+          cmp #$3b ; Underwater channel
+          beq RemoveTrigger
+          bne bail
+CheckForGiantInsect:
+    lda $23
+    cmp #$07 ; Giant Insect
+    bne RemoveTrigger
+      lda #0 ; SCREEN_MODE_NORMAL
+      sta ScreenMode
+RemoveTrigger:
+    lda #$00
+    sta $4a0,y
+bail:
+    pla
+    pla
+    pla
+    pla
+    pla
+    pla
+    rts
+ReceivingFromAP:
+.endif ; _ARCHIPELAGO
   lda $23
   sta $61fe
+.ifdef _ARCHIPELAGO
+  nop
+  nop
+  nop
+.else
   tax
   lda CheckToItemGetMap,x
+.endif ; _ARCHIPELAGO
   tay
   .import itemGet_getToItemThreshold
   cmp #itemGet_getToItemThreshold
@@ -161,10 +216,20 @@ MimicOrChest:
   ; they just touched the chest for the first time so spawn a mimic
   lda $23
   sta $61fe
+.ifdef _ARCHIPELAGO
+  nop
+  nop
+  nop
+.else
   tax
   lda CheckToItemGetMap,x
+.endif ; _ARCHIPELAGO
   tay
+.ifdef _ARCHIPELAGO
+  cmp #$ff ; Always spawn a mimic with an APItem inside
+.else
   cmp #$70
+.endif ; _ARCHIPELAGO
   bcc @ConvertChestToMimic
     ; Mimics are the 16 objects from $70 to $80, so use the Powers of Two lookup to convert from the mimic to
     ; a mask for the byte. $70-$77 in the lo byte $78-$7f in hi
@@ -222,10 +287,61 @@ MimicOrChest:
 .else
 .reloc
 PatchStartItemGet:
+.ifdef _ARCHIPELAGO
+  lda ArchipelagoStatusFlag
+  cmp #$02
+  beq ReceivingFromAP
+    ; we're checking a location in-game
+    ldy #$01
+    lda $23
+    jsr SetFlagYA
+    lda #APItemMessageId
+    sta $06c3
+    lda #APItemMessagePart
+    sta $06e3
+    lda #$10 ; GAME_MODE_STATUS_MSG
+    sta GameMode
+    ldy $0623
+    lda $0300,y
+    cmp #$aa
+    beq CheckForGiantInsect
+      lda $23
+      cmp #$25 ; Cordel Grass
+      beq RemoveTrigger
+        cmp #$3c ; Kirisa Meadow
+        beq RemoveTrigger
+          cmp #$3b ; Underwater channel
+          beq RemoveTrigger
+          bne NotAMimicOrChest
+CheckForGiantInsect:
+    lda $23
+    cmp #$07 ; Giant Insect
+    bne RemoveTrigger
+      lda #0 ; SCREEN_MODE_NORMAL
+      sta ScreenMode
+RemoveTrigger:
+    lda #$00
+    sta $4a0,y
+NotAMimicOrChest:
+    pla
+    pla
+    pla
+    pla
+    pla
+    pla
+    rts
+ReceivingFromAP:
+.endif ; _ARCHIPELAGO
   lda $23
   sta $61fe
+.ifdef _ARCHIPELAGO
+  nop
+  nop
+  nop
+.else
   tax
   lda CheckToItemGetMap,x
+.endif ; _ARCHIPELAGO
   tay
   cmp #$70
   bcc @RegularItem
@@ -330,6 +446,13 @@ ItemGetFollowup:
   ;; then instead of a simple `rts` we `pla;bmi >rts;sta $23;jmp ItemGet`.
 
   ;; Check if this is a key item, and maybe increase difficulty.
+.ifdef _ARCHIPELAGO
+  ;; Archipelago can produce multiple Swords of Thunder, only increase
+  ;; scaling on the first.
+  lda ArchipelagoItemMetaData
+  and #$f0
+  bne +                     ; valid OATS entry => skip difficulty bump
+.endif ; _ARCHIPELAGO
   lda $29
   lsr
   lsr
@@ -356,10 +479,14 @@ ItemGetFollowup:
   ;; jmp SetOrClearFlagsFromBytePair_24y
   ldy #$02
   lda $62
+.ifdef _ARCHIPELAGO
+  jmp SetFlagYA
+.else
   jsr SetFlagYA
   ldy #$01
   lda $61fe
   jmp SetFlagYA
+.endif ; _ARCHIPELAGO
 
 .reloc
 ItemGet_FindOpenSlotWithOverflow:

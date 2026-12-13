@@ -198,7 +198,11 @@ PatchResetWarmBootCheck:
     ; the reset was a warm boot, so we want to increase the reset counter
     inc StatsResets
     jmp HandleWarmBoot
+.ifdef _ARCHIPELAGO
++ jmp ClearArchipelagoFlagsOnColdBoot
+.else
 + jmp HandleColdBoot
+.endif
 
 ; .reloc
 ; ValidateSaveFilesAndSetFlag:

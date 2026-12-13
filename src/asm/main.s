@@ -293,7 +293,11 @@ MainGameModeJump_08_Normal:
     .endif                       ; smudge on
 
         <@3cb65 CheckForPlayerDeath@>
+    .ifdef _ARCHIPELAGO          ; smudge off
+        jsr HandleArchipelago
+    .else                        ; smudge on
         <@3cb68 CheckPassiveFrameEffects@> ; 3ef55
+    .endif
         <@3cb6b _3cccc@>
         <@3cb6e _3e8f6@>
         <@3cb71@>

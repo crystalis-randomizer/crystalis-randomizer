@@ -19,6 +19,7 @@ import { ConnectionType } from '../rom/metascreendata';
 import { FlagSet } from '../flagset';
 import { DefaultMap } from '../util';
 import { UnionFind } from '../unionfind';
+import { ShuffleData } from '../appatch';
 
 interface Area {
   name: string;
@@ -114,7 +115,7 @@ function matchExit(exit: Exit, finder: ExitFinder): boolean {
   return finder.every(f => matchExit(exit, f));
 }
 
-export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random) {
+export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random, predetermined?: ShuffleData) {
   if (!(flags.config.maps.shuffleAreaConnections > 0)) return;
   const {locations: loc} = rom;
 
@@ -251,6 +252,17 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random) {
   //   console.log(`(${exit.conn}) ${exit.loc.name}  <==>  ${exit.reverse.loc.name} (${exit.reverse.conn})`);
   // }
 
+  if (predetermined?.areaConnections.size) {
+    for (const [exitKey1, exitKey2] of predetermined.areaConnections) {
+      const exit1 = exits.get(exitKey1);
+      const exit2 = exits.get(exitKey2);
+      if (!exit1 || !exit2) continue;
+      exit1.shuffle = false;
+      exit2.shuffle = false;
+      if (exit1.reverse === exit2 && exit2.reverse === exit1) continue;
+      [exit1.reverse, exit2.reverse] = [exit2, exit1];
+    }
+  }
   // Next find all the non-shuffled exits and UnionFind them!
   const uf = new UnionFind<string>();
   for (const exit of exits.values()) {

@@ -247,7 +247,28 @@ FREE_UNTIL $e1ae
 
 ;;; Import thunder sword warp info
 .import thunderSwordWarpLocation, thunderSwordWarpEntrance
+
+.ifdef _ARCHIPELAGO
+.import OopsSlotTownTable
+
+.org $d5c9
+  jsr OatsWarpLookup
+  jmp *+5
+FREE_UNTIL $d5d1
+
+.reloc
+OatsWarpLookup:
+  lda ArchipelagoItemMetaData
+  and #$0f
+  tax
+  lda OopsSlotTownTable,x
+  sta $6c ; CurrentLocation
+  lda #$00
+  sta $6d ; CurrentEntrance
+  rts
+.else
 .org $d5c9
   <@3e246 thunderSwordWarpLocation@>
 .org $d5cd
   <@3e256 thunderSwordWarpEntrance@>
+.endif ; _ARCHIPELAGO

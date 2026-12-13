@@ -77,7 +77,17 @@ GrantItemInRegisterA:
   lda $057f
   and #$07
   tay
+  .ifdef _ARCHIPELAGO
+  lda ArchipelagoStatusFlag
+  cmp #$02
+  beq +
+    lda SlotFlagsStart,x
+    jmp ++
++   lda ItemFlagsStart,x
+++
+  .else
   lda SlotFlagsStart,x
+  .endif
   and PowersOfTwo,y
     bne :>rts
   ;; smudge on

@@ -92,17 +92,27 @@ function randomizeWalls(s: Shuffle): void {
       }
     })() : (e?: number) => e ?? random.nextInt(4);
 
-  for (const locations of partition.values()) {
+  const {predetermined} = s;
+  for (const [area, locations] of partition.entries()) {
     // pick a random wall type.
-    let elt: number|undefined;
-    let pal: number|undefined;
+    let elt: number|undefined = predetermined?.wallMap.get(area.name);
+    let pal: number|undefined = elt != null ? random.pick(pals[elt]) : undefined;
     for (const location of locations) {
       for (const spawn of location.spawns) {
         if (!spawn.isWall()) continue;
         const type = wallType(spawn);
         if (type === 2) continue;
         if (type === 3) {
-          const newElt = pickWall();
+          let newElt: number;
+          if (predetermined?.wallMap.has(location.name)) {
+            newElt = predetermined.wallMap.get(location.name)!;
+          } else if (predetermined && spawn.xt === 23 && predetermined.wallMap.has('Goa Fortress - Sabera Item')) {
+            newElt = predetermined.wallMap.get('Goa Fortress - Sabera Item')!;
+          } else if (predetermined && predetermined.wallMap.has('Goa Fortress - Sabera Boss')) {
+            newElt = predetermined.wallMap.get('Goa Fortress - Sabera Boss')!;
+          } else {
+            newElt = pickWall();
+          }
           if (rom.spoiler) rom.spoiler.addWall(location.name, type, newElt);
           spawn.data[2] |= 0x20;
           spawn.id = 0x30 | newElt;

@@ -179,11 +179,14 @@ export function mergePresetLayers(
       condition?: string;
       parentCondVar?: string;
       parentRenameMap?: ReadonlyMap<string, string>;
+      hiddenLabel?: string;
       scopeScripts: boolean;
       depth: number;
     },
   ) => {
     if (opts.depth > 16) return;
+
+    const effectiveHiddenLabel = isHiddenLayer ? (opts.hiddenLabel ?? sourceName) : undefined;
 
     // Resolve this module's condition in the parent's variable scope,
     // and compound with parentCondVar if nested inside a conditional module.
@@ -206,7 +209,7 @@ export function mergePresetLayers(
       hasHiddenLayer = true;
       for (const k of getAllSeedFieldKeys()) {
         hiddenFields.add(k);
-        fieldSource.set(k, sourceName);
+        fieldSource.set(k, effectiveHiddenLabel!);
       }
     }
 
@@ -267,9 +270,14 @@ export function mergePresetLayers(
       } else {
         dstObj[sf.name] = val;
       }
-      fieldSource.set(key, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
-      if (isSeedSection && !isHiddenLayer) {
-        hiddenFields.delete(key);
+      if (isSeedSection && isHiddenLayer) {
+        // Never leak submodule names, conditions, or which fields were touched.
+        fieldSource.set(key, effectiveHiddenLabel!);
+      } else {
+        fieldSource.set(key, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
+        if (isSeedSection) {
+          hiddenFields.delete(key);
+        }
       }
     };
 
@@ -278,7 +286,7 @@ export function mergePresetLayers(
     if (src.presets?.length) {
       merged.presets = [...(merged.presets || []), ...src.presets];
       // Expand proto-level (preset.<name>) defaults so UI, Summary, and badges
-      // reflect presets like VANILLA before applying explicit field overrides.
+      // reflect presets like VANILLA before applying submodules or explicit field overrides.
       for (const rawPreset of src.presets) {
         if (typeof rawPreset !== 'string') continue;
         const keyName = rawPreset.toLowerCase().replace(/_([a-z])/g, (_: string, c: string) => c.toUpperCase());
@@ -304,6 +312,24 @@ export function mergePresetLayers(
             applyFieldValue(dOpt[sec]!, sf, pval, `${sec}.${sf.name}`, false);
           }
         }
+      }
+    }
+
+    // Recursively expand nested submodules (`src.modules`) BEFORE applying `src`'s
+    // own explicit fields, so explicit overrides on the outer preset/module win over its submodules.
+    if (src.modules?.length) {
+      for (const sub of src.modules) {
+        if (!sub?.config) continue;
+        const subName = sub.title || `${sourceName} (sub)`;
+        const subHidden = isHiddenLayer || Boolean(sub.config.hideConfig);
+        applyOne(sub.config, subName, subHidden, {
+          condition: sub.condition || undefined,
+          parentCondVar: effectiveCondVar || undefined,
+          parentRenameMap: localRenameMap.size > 0 ? localRenameMap : undefined,
+          hiddenLabel: isHiddenLayer ? effectiveHiddenLabel : undefined,
+          scopeScripts: true,
+          depth: opts.depth + 1,
+        });
       }
     }
 
@@ -340,22 +366,6 @@ export function mergePresetLayers(
           if (!dOpt[sec]) dOpt[sec] = new secField.type.generatorCtor();
           applyFieldValue(dOpt[sec]!, sf, val, `${sec}.${sf.name}`, false);
         }
-      }
-    }
-
-    // Recursively expand nested submodules (`src.modules`) in order.
-    if (src.modules?.length) {
-      for (const sub of src.modules) {
-        if (!sub?.config) continue;
-        const subName = sub.title || `${sourceName} (sub)`;
-        const subHidden = isHiddenLayer || Boolean(sub.config.hideConfig);
-        applyOne(sub.config, subName, subHidden, {
-          condition: sub.condition || undefined,
-          parentCondVar: effectiveCondVar || undefined,
-          parentRenameMap: localRenameMap.size > 0 ? localRenameMap : undefined,
-          scopeScripts: true,
-          depth: opts.depth + 1,
-        });
       }
     }
   };

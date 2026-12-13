@@ -366,4 +366,37 @@ describe('v2 preset encoding & verification', () => {
     // Local override on top reveals ONLY the field it explicitly sets
     expect(res.hiddenFields.has('items.noStabs')).toBe(false);
   });
+
+  it('never leaks nested submodule names or conditions in fieldSource when outer preset is hidden', () => {
+    const noBowCfg = new ConfigGenerator();
+    noBowCfg.triggers = new Config.TriggersGenerator();
+    noBowCfg.triggers.draygon2SpawnsWithoutBowOfTruth = true;
+    noBowCfg.triggers.draygon2PortalAtStart = true;
+
+    const noBowMod = new ModuleGenerator();
+    noBowMod.title = 'No Bow Mode';
+    noBowMod.condition = '?';
+    noBowMod.config = noBowCfg;
+
+    const superSecret = new ConfigGenerator();
+    superSecret.hideConfig = true;
+    superSecret.triggers = new Config.TriggersGenerator();
+    superSecret.triggers.draygon2SpawnsWithoutBowOfTruth = new Script('mod_noBowMode ? (30%) : (70%)');
+    superSecret.triggers.thunderSwordWarp = Config.Triggers.ThunderSwordWarp.FIXED;
+    superSecret.modules = [noBowMod];
+    superSecret.scripts = ['mod_noBowMode = (50%)'];
+
+    const res = mergePresetLayers([
+      {id: 's', name: 'Super Secret', gen: superSecret, hidden: true, hash: '0', isBase: true},
+    ]);
+
+    expect(res.hasHiddenLayer).toBe(true);
+    // Every hidden seed field MUST attribute solely to 'Super Secret', NEVER 'No Bow Mode' or '(if ?)'.
+    for (const [key, src] of res.fieldSource.entries()) {
+      expect(src).toBe('Super Secret');
+      expect(res.hiddenFields.has(key)).toBe(true);
+    }
+    // Outer explicit override must win over its bundled submodule.
+    expect((res.merged.triggers?.draygon2SpawnsWithoutBowOfTruth as Script)?.script).toBe('mod_noBowMode ? (30%) : (70%)');
+  });
 });

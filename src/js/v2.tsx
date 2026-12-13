@@ -75,11 +75,15 @@ function getSectionDescriptor(key: SectionKey): MessageType<any, any> {
   return field.type;
 }
 
+// Proto group toggles that are replaced by first-class built-in modules in the UI.
+const MODULE_REPLACED_GROUPS = new Set(['noBowMode', 'chargeShotOnlyMode']);
+
 function listEditableFields(desc: MessageType<any, any>, includeUnimplemented = false): FieldInfo<any, any>[] {
   const out: FieldInfo<any, any>[] = [];
   for (const f of desc.fieldsById.values()) {
     if (f.type instanceof MessageType) continue;
     if (f.name === 'scripts' || f.name === 'presets') continue;
+    if (MODULE_REPLACED_GROUPS.has(f.name)) continue;
     if (!includeUnimplemented && f.options.unimplemented) continue;
     out.push(f);
   }

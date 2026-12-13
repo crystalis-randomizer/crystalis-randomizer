@@ -732,6 +732,19 @@ button.icon-btn:hover:not(:disabled) {
   color: #66ff88;
 }
 
+.mod-chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cond-inline-input {
+  padding: 2px 4px !important;
+  font-size: 8px !important;
+  border-color: #c84cff !important;
+  color: #e4a8ff !important;
+}
+
 /* Option A: 2-column compact flag grid with clear vertical divider on wide viewports */
 .field-group {
   display: flex;
@@ -747,6 +760,20 @@ button.icon-btn:hover:not(:disabled) {
 .summary-row:hover {
   border-color: #0070ec;
   background: #081428;
+}
+
+.summary-val {
+  font-weight: bold;
+  color: #fff;
+}
+
+.source-tag {
+  font-size: 7px;
+  padding: 1px 4px;
+  border: 1px solid #334;
+  color: #88a;
+  background: #080c14;
+  margin-right: 4px;
 }
 
 @keyframes field-pulse {

@@ -64,7 +64,9 @@ describeEmu('Issue #171: Boss weaknesses & Wraith Shadows', () => {
     // into a Wraith Shadow (metasprite $9a) right in front of the player.
     emu.warp(0x03, 0);
     emu.step(20);
-    const enemy = emu.getObjects().find(o => o.hp > 0);
+    const enemy =
+      emu.getObjects().find(o => o.hp > 0 && (emu.read(0x0380 + o.slot) & 0x80) === 0) ??
+      emu.getObjects().find(o => o.hp > 0);
     expect(enemy).toBeDefined();
     const slot = enemy!.slot;
 

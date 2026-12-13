@@ -11,7 +11,7 @@ export function shuffleMonsters(rom: Rom, flags: FlagSet, random: Random) {
   // TODO: once we have location names, compile a spoiler of shuffled monsters
   const graphics = new Graphics(rom);
   // (window as any).graphics = graphics;
-  if (flags.shuffleSpritePalettes()) graphics.shufflePalettes(random);
+  if (flags.config.enemies.paletteSwap) graphics.shufflePalettes(random);
   const report = {};
   const pool = new MonsterPool(flags, report);
   for (const loc of rom.locations) {
@@ -62,7 +62,7 @@ class MonsterPool {
     }
     const skipMonsters =
         (skip === true ||
-            (!this.flags.shuffleTowerMonsters() && tower) ||
+            (!(this.flags.config.enemies.robotsOutsideTower > 0) && tower) ||
             !location.spritePatterns ||
             !location.spritePalettes);
     const monsters = [];
@@ -161,7 +161,7 @@ class MonsterPool {
         const c = graphics.getMonsterConstraint(location.id, m.id);
         let meet = constraint.tryMeet(c);
         if (!meet && constraint.pal2.size < Infinity && constraint.pal3.size < Infinity) {
-          if (this.flags.shuffleSpritePalettes()) {
+          if (this.flags.config.enemies.paletteSwap) {
             meet = constraint.tryMeet(c, true);
           }
         }
@@ -227,7 +227,7 @@ class MonsterPool {
 
       // For each location.... try to fill up the slots
       const monsterPlacer =
-          location.monstersMoved || (slots.length && this.flags.randomizeMaps()) ?
+          location.monstersMoved || (slots.length && this.flags.config.maps.dungeonMaps) ?
               location.monsterPlacer(random) : null;
 
       if (flyers && slots.length) {

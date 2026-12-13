@@ -38,13 +38,13 @@ export function standardMapEdits(rom: Rom, opts: Options) {
 export namespace standardMapEdits {
   export function generateOptions(flags: FlagSet, random: Random): Options {
     const options: Options = {};
-    if (flags.addEastCave()) {
+    if (flags.config.maps.addEastCave) {
       options.eastCave = {};
       const exits: EastCaveExit[] = ['cordel', 'lime', 'goa', 'desert'];
       let i = random.nextInt(4);
       [options.eastCave.exit1] = exits.splice(i, 1);
       options.eastCave.exit2 = random.pick(exits);
-    } else if (flags.connectLimeTreeToLeaf()) {
+    } else if (flags.config.maps.addWindLimePassage) {
       options.classicLimeTreeToLeaf = true;
     }
     return options;

@@ -5,7 +5,7 @@ import {Item} from '../rom/item';
 
 // Shuffle the palettes.
 export function shuffleTrades(rom: Rom, flags: FlagSet, random: Random) {
-  if (!flags.randomizeTrades()) return;
+  if (!flags.config.towns.shuffleTrades) return;
   const {
     items: {StatueOfOnyx, FogLamp, LovePendant,
             KirisaPlant, IvoryStatue},
@@ -37,7 +37,7 @@ export function shuffleTrades(rom: Rom, flags: FlagSet, random: Random) {
     const [use, originalItem, npcName] = npcs.pop()!;
     item.itemUseData[trade] = use;
     if (rom.spoiler) rom.spoiler.addTrade(item.id, item.messageName, npcName);
-    if (use.want === 0x164 && flags.fogLampNotRequired()) {
+    if (use.want === 0x164 && !flags.config.triggers.vanillaDolphin) {
       // fisherman now spawns based on trade-in item
       [...rom.npcs[0x64].spawnConditions.values()][0][0] = 0x200 | item.id;
     }

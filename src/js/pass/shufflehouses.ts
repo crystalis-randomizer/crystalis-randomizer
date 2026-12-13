@@ -68,7 +68,7 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random) {
     mountainPathE_gate.data.id,
   ]);
 
-  if (flags.shuffleAreas()) {
+  if (flags.config.maps.shuffleAreaConnections > 0) {
     // Set a few additional locations as palaces
     for (const loc of [Goa, GoaFortress_Exit, Shyron, Crypt_Hall1]) {
       loc.data.houseType = 'palace';

@@ -84,14 +84,14 @@ const MONSTERS: ReadonlyMap<string, string[]> = new Map([
 ]);
 
 export function misspell(rom: Rom, flags: FlagSet, random: Random) {
-  if (!flags.communityJokes()) return;
+  if (!(flags.config.fun.communityJokes > 0 || flags.config.options.fun.communityJokes > 0)) return;
   misspellItems(rom, flags, random);
   misspellCharacters(rom, random);
   misspellEnemies(rom, random);
 }
 
 function misspellItems(rom: Rom, flags: FlagSet, random: Random) {
-  if (flags.unidentifiedItems()) return;
+  if (flags.config.items.unidentifiedItems) return;
   if ('sphereAnalysis' in globalThis) return; // skip this when analyzing
   // Pick a single item to misspell.  5% chance of misspelling _everything_.
 

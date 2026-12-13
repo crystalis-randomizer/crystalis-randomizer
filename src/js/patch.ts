@@ -323,22 +323,22 @@ async function shuffleInternal(rom: Uint8Array,
   unidentifiedItems(parsed, flags, random);
   misspell(parsed, flags, random);
   shuffleTrades(parsed, flags, random);
-  if (flags.shuffleHouses()) shuffleHouses(parsed, flags, random);
-  if (flags.shuffleAreas()) shuffleAreas(parsed, flags, random);
+  if (config.maps.shuffleHouseEntrances > 0) shuffleHouses(parsed, flags, random);
+  if (config.maps.shuffleAreaConnections > 0) shuffleAreas(parsed, flags, random);
   fixEntranceTriggers(parsed);
-  if (flags.randomizeMaps()) shuffleMazes(parsed, flags, random);
+  if (config.maps.dungeonMaps) shuffleMazes(parsed, flags, random);
   writeLocationsFromMeta(parsed);
   shuffleMonsterPositions(parsed, random);
 
   // NOTE: Shuffle mimics and monsters *after* shuffling maps, but before logic.
-  if (flags.shuffleMimics()) shuffleMimics(parsed, flags, random);
-  if (flags.shuffleMonsters()) shuffleMonsters(parsed, flags, random);
+  if (config.placement.mimics !== Config.Randomization.VANILLA) shuffleMimics(parsed, flags, random);
+  if (config.enemies.randomizeEnemies !== Config.Randomization.VANILLA) shuffleMonsters(parsed, flags, random);
 
   // This wants to go as late as possible since we need to pick up
   // all the normalization and other handling that happened before.
   const world = new World(parsed, flags);
   const graph = new Graph([world.getLocationList()]);
-  if (!flags.noShuffle()) {
+  if (config.placement.algorithm !== Config.Placement.Algorithm.VANILLA) {
     const fill = await graph.shuffle(flags, random, undefined, progress, parsed.spoiler);
     if (fill) {
       // const n = (i: number) => {
@@ -373,10 +373,10 @@ async function shuffleInternal(rom: Uint8Array,
   //await shuffleDepgraph(parsed, random, log, flags, progress);
 
   // TODO - rewrite rescaleShops to take a Rom instead of an array...
-  if (flags.shuffleShops()) {
+  if (config.towns.shopContents !== Config.Randomization.VANILLA) {
     // TODO - separate logic for handling shops w/o Pn specified (i.e. vanilla
     // shops that may have been randomized)
-    rescaleShops(parsed, flags.bargainHunting() ? random : undefined);
+    rescaleShops(parsed, config.towns.priceVariation > 0 ? random : undefined);
   }
 
   // NOTE: monster shuffle needs to go after item shuffle because of mimic
@@ -384,14 +384,12 @@ async function shuffleInternal(rom: Uint8Array,
   // guarantee money.
   //identifyKeyItemsForDifficultyBuffs(parsed);
 
-  // Buff medical herb and fruit of power
-  if (flags.buffMedicalHerb()) {
-    parsed.items.MedicalHerb.value = 80;
-    parsed.items.FruitOfPower.value = 56;
-  }
+  // Medical herb and fruit of power amounts
+  parsed.items.MedicalHerb.value = config.items.medicalHerbHeal;
+  parsed.items.FruitOfPower.value = config.items.fruitOfPowerMp;
 
   // Do this *after* shuffling palettes
-  if (flags.blackoutMode()) blackoutMode(parsed);
+  if (config.maps.blackout) blackoutMode(parsed);
 
   misc(parsed, flags, random);
   fixDialog(parsed);
@@ -399,9 +397,9 @@ async function shuffleInternal(rom: Uint8Array,
   checkTriggers(parsed);
 
   // NOTE: This needs to happen BEFORE postshuffle
-  if (flags.buffDyna()) buffDyna(parsed, flags); // TODO - conditional
+  if (config.enemies.buffDyna) buffDyna(parsed, flags); // TODO - conditional
 
-  if (flags.trainer()) {
+  if (config.debug.trainer) {
     parsed.wildWarp.locations = [
       0x0a, // vampire
       0x1a, // swamp/insect
@@ -422,10 +420,10 @@ async function shuffleInternal(rom: Uint8Array,
     ];
   }
 
-  if (flags.randomizeMusic('early')) {
+  if (config.fun.randomizeMusic) {
     shuffleMusic(parsed, flags, random);
   }
-  if (flags.shuffleTilePalettes('early')) {
+  if (config.fun.paletteSwapBackgrounds) {
     shufflePalettes(parsed, flags, random);
   }
   updateTablesPreCommit(parsed, flags);
@@ -535,13 +533,13 @@ async function shuffleInternal(rom: Uint8Array,
   const crc = stampVersionSeedAndHash(rom, originalSeed, originalFlagString, prgCopy, hasGraphics);
 
   // Do optional randomization now...
-  if (flags.randomizeMusic('late')) {
+  if (!config.fun.randomizeMusic && config.options.fun.randomizeMusic) {
     shuffleMusic(parsed, flags, random);
   }
-  if (flags.noMusic('late')) {
+  if (config.options.accessibility.disableMusic) {
     noMusic(parsed);
   }
-  if (flags.shuffleTilePalettes('late')) {
+  if (!config.fun.paletteSwapBackgrounds && config.options.fun.paletteSwapBackgrounds) {
     shufflePalettes(parsed, flags, random);
   }
 
@@ -774,10 +772,10 @@ export function stampVersionSeedAndHash(rom: Uint8Array,
 function updateTablesPreCommit(rom: Rom, flags: FlagSet) {
   const config = flags.config;
   // Change some enemy scaling from the default, if flags ask for it.
-  if (flags.decreaseEnemyDamage()) {
+  if (config.enemies.initialEnemyDamageScalingFactor < 1) {
     rom.scaling.setPhpFormula(s => 16 + 6 * s);
   }
-  rom.scaling.setExpScalingFactor(flags.expScalingFactor());
+  rom.scaling.setExpScalingFactor(config.enemies.expScalingFactor);
 
   // Update the coin drop buckets (goes with enemy stat recomputations
   // in postshuffle.s)

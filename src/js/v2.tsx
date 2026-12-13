@@ -89,7 +89,7 @@ interface FieldDep {
   /** Parent field name(s) in the same section. */
   parent: string;
   /** Returns true if this field is active given the parent's concrete value and section object. */
-  when: (parentVal: unknown, getVal: (name: string) => unknown) => boolean;
+  when: (parentVal: unknown, getVal: (name: string) => unknown, rawObj: Record<string, unknown>) => boolean;
   /** Short hint displayed when the parent is scripted or hidden. */
   hint: string;
 }
@@ -110,12 +110,18 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
   items: {
     warriorRingTurretDelay: {
       parent: 'warriorRingTurret',
-      when: (v, getVal) => v === true || getVal('chargeShotOnlyMode') === true,
+      when: (_v, getVal, rawObj) =>
+        rawObj.warriorRingTurret !== undefined
+          ? rawObj.warriorRingTurret === true
+          : getVal('chargeShotOnlyMode') === true,
       hint: 'if Warrior Ring Turret',
     },
     warriorRingTurretFreeShotFrequency: {
       parent: 'warriorRingTurret',
-      when: (v, getVal) => v === true || getVal('chargeShotOnlyMode') === true,
+      when: (_v, getVal, rawObj) =>
+        rawObj.warriorRingTurret !== undefined
+          ? rawObj.warriorRingTurret === true
+          : getVal('chargeShotOnlyMode') === true,
       hint: 'if Warrior Ring Turret',
     },
   },
@@ -228,7 +234,7 @@ function evaluateFieldDep(
     return {visible: true, isDependent: true, hint: dep.hint};
   }
   return {
-    visible: dep.when(parentVal, getVal),
+    visible: dep.when(parentVal, getVal, obj),
     isDependent: true,
   };
 }
@@ -475,15 +481,18 @@ function App() {
       const isBaseHidden = !OPTIONS_KEYS.has(key) && baseMerged.hiddenFields.has(fKey);
       if (!isBaseHidden) {
         const baseObj = getSectionObj(baseMerged.merged, key);
+        const curObj = getSectionObj(gen, key);
         let underlying = baseObj[fieldName];
         if (underlying === undefined) {
-          // Also check proto group default
+          // Also check proto group default using the CURRENT merged parent value
+          // (so disabling a group member like Warrior Ring Turret while Charge Shot Only Mode
+          // is enabled locally is preserved as an explicit local override!).
           const grp = fieldInfo.group;
           if (grp != null) {
             const parentField = desc.fieldsById.get(grp[0]);
             if (parentField) {
-              const pv = baseObj[parentField.name] !== undefined
-                ? baseObj[parentField.name]
+              const pv = curObj[parentField.name] !== undefined
+                ? curObj[parentField.name]
                 : getFieldDefault(parentField);
               if (pv === true) underlying = grp[1];
             }

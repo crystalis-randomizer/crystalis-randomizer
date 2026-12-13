@@ -239,8 +239,7 @@ message Config {
     // Which algorithm to use.
     optional Algorithm algorithm = 1
       [(default) = ASSUMED_FILL,
-       (preset.vanilla) = VANILLA,
-       (unimplemented) = true];
+       (preset.vanilla) = VANILLA];
 
     // Options for which algorithm to use to place items.
     enum Algorithm {
@@ -297,8 +296,7 @@ message Config {
       [(default) = SHUFFLE,
        (preset.vanilla) = VANILLA,
        (preset.casual) = VANILLA,
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
     // Number of mimics to shuffle into the chest pool.  This only has
     // any effect if mimics are not vanilla.  If mimics are randomized
@@ -314,8 +312,7 @@ message Config {
     // if mimics are vanilla.
     optional bool shuffle_mimics_with_key_items = 7
       [(default) = true,
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
     // How to deal with consumables.  If VANILLA, then consumables will not
     // be shuffled at all.  If SHUFFLE, then the distribution of consumables
@@ -571,16 +568,14 @@ message Config {
        (default) = 80,
        (preset.vanilla) = 32,
        (preset.tournament_2022_mid) = 32,
-       (preset.tournament_2022_finals) = 32,
-       (unimplemented) = true];
+       (preset.tournament_2022_finals) = 32];
     // Specifies the fruit of power MP recover amount.
     optional uint32 fruit_of_power_mp = 13
       [(min) = 0, (max) = 255,
        (default) = 56,
        (preset.vanilla) = 32,
        (preset.tournament_2022_mid) = 32,
-       (preset.tournament_2022_finals) = 32,
-       (unimplemented) = true];
+       (preset.tournament_2022_finals) = 32];
     // Specifies the magic ring MP recover amount.
     optional uint32 magic_ring_mp = 14
       [(min) = 0, (max) = 255,
@@ -977,21 +972,21 @@ message Config {
        (preset.mystery) = "=rand()<.7",
        (unimplemented) = true];
 
+    // Connects Lime Tree Valley directly to Valley of Wind (when East Cave is disabled).
     optional bool add_wind_lime_passage = 6
       [(default) = false,
        (preset.casual) = true,
        (preset.classic) = true,
-       (preset.mystery) = "=rand()<.3",
-       (unimplemented) = true];
+       (preset.mystery) = "=rand()<.3"];
 
     optional bool reversible_swan_gate = 7
       [(default) = true,
        (preset.vanilla) = false,
        (unimplemented) = true];
+    // Turns caves, dungeons, and palaces pitch black (except sprites and HUD).
     optional bool blackout = 8
       [(default) = false,
-       (preset.full_stupid) = true,
-       (unimplemented) = true];
+       (preset.full_stupid) = true];
     // optional bool mirror = 9 // mirror everything?
     //   [(default) = false];
 
@@ -1050,8 +1045,7 @@ message Config {
        (preset.advanced) = true,
        (preset.hardcore) = true,
        (preset.full_stupid) = true,
-       (preset.mystery) = "=rand()<.3",
-       (unimplemented) = true];
+       (preset.mystery) = "=rand()<.3"];
 
       // optional float shuffle_town_entrances = 3
       //   [(type) = "u8/128",
@@ -1074,8 +1068,7 @@ message Config {
        (preset.advanced) = "=rand() * 2",
        (preset.hardcore) = "=rand() * 2",
        (preset.full_stupid) = 1,
-       (preset.mystery) = "=rand() * 3 - 1.5",
-       (unimplemented) = true];
+       (preset.mystery) = "=rand() * 3 - 1.5"];
 
     // Likelihood of randomizing any given connection between areas.
     // A value of 0 means no connections are shuffled, while a value
@@ -1162,8 +1155,7 @@ message Config {
     // Whether to randomize enemy spawns.
     optional Randomization randomize_enemies = 5
       [(default) = SHUFFLE,
-       (preset.vanilla) = VANILLA,
-       (unimplemented) = true];
+       (preset.vanilla) = VANILLA];
 
     // TODO - move enemy positions?
 
@@ -1212,8 +1204,7 @@ message Config {
        (preset.mystery) = "=?",
        (preset.tournament_2022_early) = "=?",
        (preset.tournament_2022_mid) = "=?",
-       (preset.tournament_2022_finals) = "=?",
-       (unimplemented) = true];
+       (preset.tournament_2022_finals) = "=?"];
     // How often tower robots can be found outside the tower.  A value of 0 means
     // no robots can appear, while a value of 1 means that all enemies will be
     // robots ("oops all robots").  In-between values indicate the probability of
@@ -1224,8 +1215,7 @@ message Config {
        (default) = 0.05,
        (preset.casual) = 0,
        (preset.classic) = 0,
-       (preset.mystery) = "=randn()/15",
-       (unimplemented) = true]; // 50% for _any_ robots, usually ~10% or less
+       (preset.mystery) = "=randn()/15"]; // 50% for _any_ robots, usually ~10% or less
     // Whether to use max scaling for all damage calculations while in the tower
     // rather than whatever the current scaling level happens to be.
     optional bool max_scaling_in_tower = 10
@@ -1262,8 +1252,7 @@ message Config {
     optional float initial_enemy_damage_scaling_factor = 15
       [(default) = 1,
        (min) = 0.25, (max) = 4,
-       (preset.casual) = 0.33,
-       (unimplemented) = true];
+       (preset.casual) = 0.33];
     // // Whether to nerf Mado 2 by decreasing his speed a bit.
     // optional bool nerf_mado2 = 16 // ???? TODO
     //   [(default) = false];
@@ -1314,12 +1303,12 @@ message Config {
     optional bool rescale_prices = 2
       [(default) = true,
        (preset.vanilla) = false];
+    // Controls random price variation across shops (bargain hunting).
     optional float price_variation = 3
       [(type) = "f8:0.4.4",
        (min) = 0, (max) = 1,
        (default) = 0.5, // TODO - check what we're currently doing
-       (preset.vanilla) = 0,
-       (unimplemented) = true];
+       (preset.vanilla) = 0];
     // Whether trade-in requirements should be shuffled around.
     optional bool shuffle_trades = 4
       [(default) = false,
@@ -1464,11 +1453,9 @@ message Config {
   }
 
   message Fun {
-    // modes: none, full, shuffle???
-    //  - version that just swaps existing palettes?
+    // Shuffles background/tile color palettes across areas.
     optional bool palette_swap_backgrounds = 1
-      [(default) = false,
-       (unimplemented) = true];
+      [(default) = false];
     // Shuffles background music tracks between areas and towns.
     optional bool randomize_music = 2
       [(default) = false];
@@ -1488,10 +1475,10 @@ message Config {
     optional bool audible_wall_cues = 1
       [(default) = false,
        (unscriptable) = true];
+    // Mutes all background music while keeping sound effects audible.
     optional bool disable_music = 2
       [(default) = false,
-       (unscriptable) = true,
-       (unimplemented) = true];
+       (unscriptable) = true];
   }
 
   message Debug {

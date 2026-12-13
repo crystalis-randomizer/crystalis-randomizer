@@ -115,7 +115,7 @@ function matchExit(exit: Exit, finder: ExitFinder): boolean {
 }
 
 export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random) {
-  if (!flags.shuffleAreas()) return;
+  if (!(flags.config.maps.shuffleAreaConnections > 0)) return;
   const {locations: loc} = rom;
 
   // Catalogue all the exits in the game
@@ -208,7 +208,7 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random) {
   markOutside(loc.SaharaOutsideCave);
   markOutside(loc.DesertCave2);
   mark(loc.Desert2, 'stair:down');
-  if (!flags.shuffleHouses()) {
+  if (!(flags.config.maps.shuffleHouseEntrances > 0)) {
     // Also mark the fortresses/palaces
     const palaces: [Location, ExitFinder][] = [
       // Normal palaces
@@ -512,7 +512,7 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random) {
 //   addExits(area.AngrySea, loc.AngrySea,
 //            ['C', loc.Joel, area.Joel],
 //            ['N', loc.Swan, area.Swan]);
-//   if (!flags.shuffleHouses()) {
+//   if (!(flags.config.maps.shuffleHouseEntrances > 0)) {
 //     // TODO - wrong area if we have house shuffle...? how to fix?
 //     addExits(area.JoelPassage, loc.JoelSecretPassage,
 //              ['X', loc.Joel_Shed, area.Joel],

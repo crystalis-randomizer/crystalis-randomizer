@@ -310,7 +310,7 @@ const GLASSES_NAMES = [
 const [] = [PLANT_NAMES, PENDANT_NAMES, GLASSES_NAMES];
 
 export function unidentifiedItems(rom: Rom, flags: FlagSet, random: Random) {
-  if (!flags.unidentifiedItems()) return;
+  if (!flags.config.items.unidentifiedItems) return;
   const items = (...ids: number[]) => ids.map(id => rom.items[id]);
   const keys = items(0x32, 0x33, 0x34);
   const flutes = items(0x27, 0x28, 0x31, 0x36);
@@ -325,8 +325,9 @@ export function unidentifiedItems(rom: Rom, flags: FlagSet, random: Random) {
                                     [bows, BOW_NAMES],
                                    ] as const) {
     // palettes are :03 bit of item.itemDataValue
+    const jokes = flags.config.fun.communityJokes > 0 || flags.config.options.fun.communityJokes > 0;
     const filteredNames =
-        (flags.communityJokes() ? names : names.filter(n => n.startsWith('!')))
+        (jokes ? names : names.filter(n => n.startsWith('!')))
             .map(n => n.replace(/^!/, ''));
     random.shuffle(filteredNames);
     const palettes = random.shuffle([0, 1, 2, 3]);

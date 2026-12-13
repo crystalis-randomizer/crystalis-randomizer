@@ -14,7 +14,7 @@ export function shuffleMimics(rom: Rom, flags: FlagSet, random: Random) {
         // Is this an eligible chest?
         const slot = rom.slots[spawn.id];
         if (slot >= 0x70) mimics.push(spawn.id);
-        if (flags.preserveUniqueChecks()) {
+        if (!flags.config.placement.shuffleMimicsWithKeyItems) {
           const itemget = rom.itemGets[slot];
           const item = rom.items[itemget?.itemId];
           if (item?.unique) continue;

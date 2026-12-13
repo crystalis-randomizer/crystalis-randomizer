@@ -16,6 +16,8 @@ export interface SavedPreset {
   /** Deterministic CRC32 of seed-affecting config bytes (options excluded). */
   hash: string;
   hidden: boolean;
+  /** True if created locally by this user (remains inspectable/editable even when hidden to importers). */
+  createdByMe?: boolean;
   /** Optional legacy FlagSet string for unmigrated passes. */
   baseFlags?: string;
   addedAt: number;
@@ -32,6 +34,8 @@ export interface PresetLayer {
   condition?: string;
   gen: ConfigGenerator;
   hidden: boolean;
+  /** True if this hidden layer was created locally (exported hidden, but visible to creator). */
+  createdByMe?: boolean;
   hash: string;
   baseFlags?: string;
   isBase?: boolean;
@@ -209,7 +213,9 @@ export function mergePresetLayers(
 
   for (const layer of layers) {
     if (layer.baseFlags) baseFlags = layer.baseFlags;
-    applyOne(layer.gen, layer.name, layer.hidden || Boolean(layer.gen.hideConfig), layer.condition);
+    // Creator-owned hidden layers remain visible to the creator (while still exporting hideConfig=true).
+    const redact = !layer.createdByMe && (layer.hidden || Boolean(layer.gen.hideConfig));
+    applyOne(layer.gen, layer.name, redact, layer.condition);
   }
   if (localOverrides) {
     applyOne(localOverrides, 'Local', false);
@@ -220,12 +226,37 @@ export function mergePresetLayers(
 
 const STORAGE_KEY = 'crystalis-v2-presets';
 const PINNED_KEY = 'crystalis-v2-pinned-presets';
+const PINNED_MODS_KEY = 'crystalis-v2-pinned-modules';
 export const DEFAULT_PINNED_PRESETS = [
   'builtin:Casual',
   'builtin:Standard',
   'builtin:Advanced',
   'builtin:Mystery',
 ];
+export const DEFAULT_PINNED_MODULES = [
+  'builtin:mod-charge-shots',
+];
+
+export function loadPinnedModules(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PINNED_MODS_KEY);
+    if (!raw) return [...DEFAULT_PINNED_MODULES];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [...DEFAULT_PINNED_MODULES];
+  } catch {
+    return [...DEFAULT_PINNED_MODULES];
+  }
+}
+
+export function savePinnedModules(ids: string[]): string[] {
+  const unique = [...new Set(ids)];
+  try {
+    window.localStorage.setItem(PINNED_MODS_KEY, JSON.stringify(unique));
+  } catch {
+    // Ignore storage errors
+  }
+  return unique;
+}
 
 export function loadPinnedPresets(): string[] {
   try {
@@ -289,14 +320,14 @@ export function encodeGeneratorUrl(
   return `${base}#${parts.join('&')}`;
 }
 
-export function encodeModuleUrl(opts: {
+export function makeModuleContainer(opts: {
   name: string;
   description?: string;
   section?: string;
   condition?: string;
   gen: ConfigGenerator;
   hide?: boolean;
-}): string {
+}): ModuleGenerator {
   const mod = new ModuleGenerator();
   mod.title = opts.name;
   if (opts.description) mod.description = opts.description;
@@ -305,6 +336,29 @@ export function encodeModuleUrl(opts: {
   const copy = cloneGenerator(opts.gen);
   if (opts.hide) copy.hideConfig = true;
   mod.config = copy;
+  return mod;
+}
+
+export function encodeModuleCode(opts: {
+  name: string;
+  description?: string;
+  section?: string;
+  condition?: string;
+  gen: ConfigGenerator;
+  hide?: boolean;
+}): string {
+  return `mod:${bytesToBase64Url(makeModuleContainer(opts).toBinary())}`;
+}
+
+export function encodeModuleUrl(opts: {
+  name: string;
+  description?: string;
+  section?: string;
+  condition?: string;
+  gen: ConfigGenerator;
+  hide?: boolean;
+}): string {
+  const mod = makeModuleContainer(opts);
   const base = window.location.href.split('#')[0];
   return `${base}#mod=${bytesToBase64Url(mod.toBinary())}`;
 }
@@ -339,6 +393,15 @@ export function decodeGeneratorFromHash(hashStr: string): {
   flags?: string;
   race?: boolean;
 } {
+  const trimmed = hashStr.trim();
+  if (trimmed.startsWith('mod:')) {
+    const m = ModuleGenerator.fromBinary(base64UrlToBytes(trimmed.slice(4)));
+    return {
+      mod: m,
+      gen: m.config ? cloneGenerator(m.config) : new ConfigGenerator(),
+      name: m.title,
+    };
+  }
   const params = new Map<string, string>();
   for (const part of hashStr.replace(/^#/, '').split('&')) {
     if (!part) continue;
@@ -510,6 +573,22 @@ export interface BuiltinModuleInfo {
 
 export function getBuiltinModules(): BuiltinModuleInfo[] {
   return [
+    {
+      id: 'mod-charge-shots',
+      name: 'Charge Shots Only',
+      description: 'Disables sword stabs, enables charging while walking, boosts charge speed with items, and turns Warrior Ring into turret mode.',
+      section: 'items',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.items = new Config.ItemsGenerator();
+        g.items.noStabs = true;
+        g.items.chargeWhileWalkingSpeed = 7;
+        g.items.chargeWithItemSpeed = 8;
+        g.items.chargeWhileWalkingWithItemSpeed = 8;
+        g.items.warriorRingTurret = true;
+        return g;
+      },
+    },
     {
       id: 'mod-turbo-start',
       name: 'Turbo Start',

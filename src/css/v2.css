@@ -732,6 +732,19 @@ button.icon-btn:hover:not(:disabled) {
   color: #66ff88;
 }
 
+.mod-chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cond-inline-input {
+  padding: 2px 4px !important;
+  font-size: 8px !important;
+  border-color: #c84cff !important;
+  color: #e4a8ff !important;
+}
+
 /* Option A: 2-column compact flag grid with clear vertical divider on wide viewports */
 .field-group {
   display: flex;

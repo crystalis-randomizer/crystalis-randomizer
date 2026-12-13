@@ -21,15 +21,19 @@ import {
   deleteCommunityPreset,
   detectSingleSection,
   encodeGeneratorUrl,
+  encodeModuleCode,
   encodeModuleUrl,
   formatFieldName,
   getBuiltinModules,
   getBuiltinPresets,
+  loadPinnedModules,
   loadPinnedPresets,
   loadSavedPresets,
+  makeModuleContainer,
   mergePresetLayers,
   PresetLayer,
   saveCommunityPreset,
+  savePinnedModules,
   savePinnedPresets,
   SavedPreset,
 } from './ui/presets';
@@ -275,15 +279,37 @@ function App() {
 
   // Initialize from URL hash if present, else @Standard.
   const initial = useMemo(() => {
+    const std = builtins.find(b => b.id === 'Standard') ?? builtins[0];
+    const makeStdLayer = (): PresetLayer => {
+      const stdGen = std.makeGenerator();
+      return {
+        id: `builtin-${std.id}`,
+        moduleId: `preset:${std.id}`,
+        name: std.name,
+        gen: stdGen,
+        hidden: false,
+        hash: configVerificationHash(stdGen),
+        baseFlags: std.flagString,
+        isBase: true,
+      };
+    };
+
     try {
       const fromHash = decodeGeneratorFromHash(window.location.hash);
+      // Dedicated #mod= import flow: keep normal @Standard base and land on Modules tab.
+      if (fromHash.mod) {
+        return {
+          layers: [makeStdLayer()],
+          incomingModule: fromHash.mod,
+          pendingModules: [] as ModuleGenerator[],
+          initialTab: 'modules' as TabId,
+          seed: randomHexSeed(),
+          race: false,
+        };
+      }
       if (fromHash.gen) {
         const existingHashes = new Set(loadSavedPresets().map(p => p.hash));
         const pending: ModuleGenerator[] = [];
-        if (fromHash.mod) {
-          const mh = configVerificationHash(fromHash.gen);
-          if (!existingHashes.has(mh)) pending.push(fromHash.mod);
-        }
         const bundled = fromHash.gen.modules || [];
         for (const m of bundled) {
           if (m.config && !existingHashes.has(configVerificationHash(m.config))) {
@@ -296,18 +322,18 @@ function App() {
         const layer: PresetLayer = {
           id: `init-${Date.now()}`,
           name,
-          description: fromHash.mod?.description,
-          section: fromHash.mod?.section,
-          condition: fromHash.mod?.condition,
           gen: baseGen,
           hidden: Boolean(baseGen.hideConfig),
           hash: configVerificationHash(baseGen),
           baseFlags: fromHash.flags || '@Standard',
           isBase: true,
         };
+        const mTab = /[&#]tab=([a-z]+)/i.exec(window.location.hash);
         return {
           layers: [layer],
+          incomingModule: null as ModuleGenerator | null,
           pendingModules: pending,
+          initialTab: (mTab ? mTab[1] : 'play') as TabId,
           seed: fromHash.seed || randomHexSeed(),
           race: Boolean(fromHash.race || fromHash.gen.race),
         };
@@ -315,30 +341,20 @@ function App() {
     } catch (e) {
       console.error('Failed to decode URL hash:', e);
     }
-    const std = builtins.find(b => b.id === 'Standard') ?? builtins[0];
-    const stdGen = std.makeGenerator();
+    const mTab = /[&#]tab=([a-z]+)/i.exec(window.location.hash);
     return {
-      layers: [{
-        id: `builtin-${std.id}`,
-        moduleId: `preset:${std.id}`,
-        name: std.name,
-        gen: stdGen,
-        hidden: false,
-        hash: configVerificationHash(stdGen),
-        baseFlags: std.flagString,
-        isBase: true,
-      }],
+      layers: [makeStdLayer()],
+      incomingModule: null as ModuleGenerator | null,
       pendingModules: [] as ModuleGenerator[],
+      initialTab: (mTab ? mTab[1] : 'play') as TabId,
       seed: randomHexSeed(),
       race: false,
     };
   }, [builtins]);
 
-  const [tab, setTab] = useState<TabId>(() => {
-    const m = /[&#]tab=([a-z]+)/i.exec(window.location.hash);
-    return (m ? m[1] : 'play') as TabId;
-  });
+  const [tab, setTab] = useState<TabId>(initial.initialTab);
   const [layers, setLayers] = useState<PresetLayer[]>(initial.layers);
+  const [incomingModule, setIncomingModule] = useState<ModuleGenerator | null>(initial.incomingModule);
   const [pendingModules, setPendingModules] = useState<ModuleGenerator[]>(initial.pendingModules);
   const [localOverrides, setLocalOverrides] = useState<ConfigGenerator>(() => new ConfigGenerator());
   const [seed, setSeed] = useState<string>(initial.seed);
@@ -377,7 +393,9 @@ function App() {
   const [dragLayerIdx, setDragLayerIdx] = useState<number | null>(null);
   const [overLayerIdx, setOverLayerIdx] = useState<number | null>(null);
   const [archivePresetId, setArchivePresetId] = useState<string>('');
+  const [archiveModuleId, setArchiveModuleId] = useState<string>('');
   const [pinnedPresets, setPinnedPresets] = useState<string[]>(() => loadPinnedPresets());
+  const [pinnedModules, setPinnedModules] = useState<string[]>(() => loadPinnedModules());
   const [openCondLayerIds, setOpenCondLayerIds] = useState<Record<string, boolean>>({});
   const [highlightField, setHighlightField] = useState<string | null>(null);
   const [summaryMode, setSummaryMode] = useState<'source' | 'category' | 'alpha'>('source');
@@ -648,6 +666,67 @@ function App() {
   const isModuleActive = (moduleId: string): boolean =>
     layers.some(l => l.moduleId === moduleId);
 
+  const makeBuiltinModuleLayer = (id: string): PresetLayer | null => {
+    const m = builtinModules.find(x => x.id === id);
+    if (!m) return null;
+    const g = m.makeGenerator();
+    return {
+      id: `${m.id}-${Date.now()}`,
+      moduleId: m.id,
+      name: m.name,
+      description: m.description,
+      section: m.section,
+      gen: g,
+      hidden: false,
+      hash: configVerificationHash(g),
+    };
+  };
+
+  const makeSavedModuleLayer = (p: SavedPreset): PresetLayer | null => {
+    try {
+      const loaded = ConfigGenerator.fromBinary(base64UrlToBytes(p.binary));
+      return {
+        id: `saved-${p.id}-${Date.now()}`,
+        moduleId: `saved:${p.id}`,
+        name: p.name,
+        description: p.description,
+        section: p.section,
+        gen: loaded,
+        hidden: !p.createdByMe && (p.hidden || Boolean(loaded.hideConfig)),
+        hash: p.hash,
+        baseFlags: p.baseFlags,
+      };
+    } catch (e: any) {
+      setErrorMsg(`Failed to load module: ${e?.message || e}`);
+      return null;
+    }
+  };
+
+  const toggleModuleCondition = (moduleId: string, makeLayer: () => PresetLayer | null) => {
+    const idx = layers.findIndex(l => l.moduleId === moduleId);
+    if (idx < 0) {
+      const layer = makeLayer();
+      if (!layer) return;
+      layer.condition = '50%';
+      setLayers(prev => [...prev, layer]);
+      setOpenCondLayerIds(prev => ({...prev, [layer.id]: true}));
+      setSpoiler(null);
+      return;
+    }
+    const existing = layers[idx];
+    if (existing.condition) {
+      if (openCondLayerIds[existing.id]) {
+        setLayerCondition(idx, '');
+        setOpenCondLayerIds(prev => ({...prev, [existing.id]: false}));
+      } else {
+        setOpenCondLayerIds(prev => ({...prev, [existing.id]: true}));
+      }
+    } else {
+      setLayerCondition(idx, '50%');
+      setOpenCondLayerIds(prev => ({...prev, [existing.id]: true}));
+    }
+  };
+
   const toggleBuiltinModule = (id: string) => {
     if (isModuleActive(id)) {
       setLayers(prev => prev.filter(l => l.moduleId !== id));
@@ -700,8 +779,10 @@ function App() {
         id: `saved-${p.id}-${Date.now()}`,
         moduleId: `saved:${p.id}`,
         name: p.name,
+        description: p.description,
         gen: loaded,
         hidden: p.hidden || Boolean(loaded.hideConfig),
+        createdByMe: p.createdByMe,
         hash: p.hash,
         baseFlags: p.baseFlags,
         isBase: true,
@@ -710,6 +791,93 @@ function App() {
     } catch (e: any) {
       setErrorMsg(`Failed to load preset: ${e?.message || e}`);
     }
+  };
+
+  const pinModule = (key: string) => {
+    if (!key) return;
+    setPinnedModules(prev => savePinnedModules([...prev, key]));
+  };
+
+  const unpinModule = (key: string) => {
+    setPinnedModules(prev => savePinnedModules(prev.filter(x => x !== key)));
+  };
+
+  const saveCurrentLocally = (asModule: boolean) => {
+    const targetGen = asModule
+      ? mergePresetLayers(layers.filter(l => !l.isBase), localOverrides).merged
+      : attachBundledModules(gen, layers);
+    const copy = cloneGenerator(targetGen);
+    if (shareHidden) copy.hideConfig = true;
+    const hash = configVerificationHash(copy);
+    const name = shareName.trim() || (asModule ? `My Module ${hash.slice(0, 4)}` : `${presetName} (Saved)`);
+    const section = asModule ? detectSingleSection(copy) : undefined;
+    const saved: SavedPreset = {
+      id: `${name}-${hash}`,
+      name,
+      description: shareDesc.trim() || undefined,
+      section,
+      isModule: asModule,
+      binary: bytesToBase64Url(copy.toBinary()),
+      hash,
+      hidden: shareHidden,
+      createdByMe: true,
+      addedAt: Date.now(),
+    };
+    setSavedPresets(saveCommunityPreset(saved));
+    if (asModule) {
+      pinModule(`saved:${saved.id}`);
+    } else {
+      pinPreset(`saved:${saved.id}`);
+    }
+    setStatusMsg(`Saved ${asModule ? 'module' : 'preset'} "${name}"!`);
+  };
+
+  const acceptIncomingModule = (opts: {save: boolean; stack: boolean}) => {
+    if (!incomingModule || !incomingModule.config) {
+      setIncomingModule(null);
+      return;
+    }
+    const cfg = cloneGenerator(incomingModule.config);
+    const hash = configVerificationHash(cfg);
+    const name = incomingModule.title || `Module ${hash.slice(0, 4)}`;
+    const section = incomingModule.section || detectSingleSection(cfg);
+    const id = `${name}-${hash}`;
+    if (opts.save) {
+      const saved: SavedPreset = {
+        id,
+        name,
+        description: incomingModule.description,
+        section,
+        isModule: true,
+        binary: bytesToBase64Url(cfg.toBinary()),
+        hash,
+        hidden: Boolean(cfg.hideConfig),
+        createdByMe: false,
+        addedAt: Date.now(),
+      };
+      setSavedPresets(saveCommunityPreset(saved));
+    }
+    if (opts.stack) {
+      setLayers(prev => [...prev, {
+        id: `incoming-${hash}-${Date.now()}`,
+        moduleId: `saved:${id}`,
+        name,
+        description: incomingModule.description,
+        section,
+        condition: incomingModule.condition,
+        gen: cfg,
+        hidden: Boolean(cfg.hideConfig),
+        hash,
+      }]);
+    }
+    setIncomingModule(null);
+    setStatusMsg(
+      opts.save && opts.stack
+        ? `Saved & stacked module "${name}"!`
+        : opts.save
+          ? `Saved module "${name}"!`
+          : `Stacked module "${name}" for this session!`,
+    );
   };
 
   const reorderLayer = (from: number, to: number) => {
@@ -801,18 +969,30 @@ function App() {
     if (!raw) return;
     try {
       let importedGen: ConfigGenerator;
-      let detectedName = importName.trim();
+      let detectedName = '';
       let detectedDesc: string | undefined;
       let detectedSection: string | undefined;
       let detectedCond: string | undefined;
       if (raw.startsWith('{')) {
-        importedGen = ConfigGenerator.fromJson(JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.config) {
+          const m = ModuleGenerator.fromJson(parsed);
+          importedGen = m.config ? cloneGenerator(m.config) : new ConfigGenerator();
+          detectedName = m.title || '';
+          detectedDesc = m.description;
+          detectedSection = m.section;
+          detectedCond = m.condition;
+        } else {
+          importedGen = ConfigGenerator.fromJson(parsed);
+        }
       } else {
-        const hashPart = raw.includes('#') ? raw.slice(raw.indexOf('#')) : `#cfg=${raw}`;
+        const hashPart = raw.startsWith('mod:')
+          ? raw
+          : (raw.includes('#') ? raw.slice(raw.indexOf('#')) : `#cfg=${raw}`);
         const dec = decodeGeneratorFromHash(hashPart);
-        if (!dec.gen) throw new Error('No #cfg=, #mod=, or #flags= found in input');
+        if (!dec.gen) throw new Error('No #cfg=, #mod=, mod:..., or #flags= found in input');
         importedGen = dec.gen;
-        if (!detectedName && dec.name) detectedName = dec.name;
+        if (dec.name) detectedName = dec.name;
         if (dec.mod) {
           detectedDesc = dec.mod.description;
           detectedSection = dec.mod.section;
@@ -820,7 +1000,7 @@ function App() {
         }
       }
       const hash = configVerificationHash(importedGen);
-      const name = detectedName || `Community ${hash.slice(0, 4)}`;
+      const name = detectedName || `Imported ${hash.slice(0, 4)}`;
       const section = detectedSection || detectSingleSection(importedGen);
       const saved: SavedPreset = {
         id: `${name}-${hash}`,
@@ -831,6 +1011,7 @@ function App() {
         binary: bytesToBase64Url(importedGen.toBinary()),
         hash,
         hidden: Boolean(importedGen.hideConfig),
+        createdByMe: false,
         addedAt: Date.now(),
       };
       setSavedPresets(saveCommunityPreset(saved));
@@ -853,7 +1034,6 @@ function App() {
         setLocalOverrides(new ConfigGenerator());
       }
       setImportInput('');
-      setImportName('');
       setImportStatus(`${stack ? 'Stacked module' : 'Loaded'} "${name}"!`);
     } catch (e: any) {
       setImportStatus(`Import error: ${e?.message || e}`);
@@ -979,31 +1159,74 @@ function App() {
           <div class="section-modules-bar">
             <span class="muted">Modules:</span>
             {sectionBuiltinMods.map(m => {
-              const active = isModuleActive(m.id);
+              const activeIdx = layers.findIndex(l => l.moduleId === m.id);
+              const activeLayer = activeIdx >= 0 ? layers[activeIdx] : undefined;
+              const condOpen = activeLayer ? Boolean(openCondLayerIds[activeLayer.id]) : false;
               return (
-                <button
-                  key={m.id}
-                  type="button"
-                  class={active ? 'mod-pill active' : 'mod-pill'}
-                  title={m.description}
-                  onClick={() => toggleBuiltinModule(m.id)}
-                >
-                  {active ? '☑ ' : '☐ '}{m.name}
-                </button>
+                <span key={m.id} class="mod-chip-group">
+                  <button
+                    type="button"
+                    class={activeLayer ? 'mod-pill active' : 'mod-pill'}
+                    title={m.description}
+                    onClick={() => toggleBuiltinModule(m.id)}
+                  >
+                    {activeLayer ? '☑ ' : '☐ '}{m.name}
+                  </button>
+                  <button
+                    type="button"
+                    class={activeLayer?.condition ? 'mini active-rand' : 'mini'}
+                    title={activeLayer?.condition ? `Condition: ${activeLayer.condition} (click to edit/clear)` : 'Enable conditionally (defaults to 50%)'}
+                    onClick={() => toggleModuleCondition(m.id, () => makeBuiltinModuleLayer(m.id))}
+                  >
+                    {activeLayer?.condition ? activeLayer.condition : '?'}
+                  </button>
+                  {activeLayer && condOpen && (
+                    <input
+                      type="text"
+                      size={8}
+                      class="cond-inline-input"
+                      placeholder="50%"
+                      value={activeLayer.condition || ''}
+                      onInput={(e: any) => setLayerCondition(activeIdx, String(e.currentTarget.value))}
+                    />
+                  )}
+                </span>
               );
             })}
             {sectionSavedMods.map(p => {
-              const active = isModuleActive(`saved:${p.id}`);
+              const modKey = `saved:${p.id}`;
+              const activeIdx = layers.findIndex(l => l.moduleId === modKey);
+              const activeLayer = activeIdx >= 0 ? layers[activeIdx] : undefined;
+              const condOpen = activeLayer ? Boolean(openCondLayerIds[activeLayer.id]) : false;
               return (
-                <button
-                  key={p.id}
-                  type="button"
-                  class={active ? 'mod-pill active' : 'mod-pill'}
-                  title={p.description || `Community module (${p.name})`}
-                  onClick={() => toggleSavedModule(p)}
-                >
-                  {active ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
-                </button>
+                <span key={p.id} class="mod-chip-group">
+                  <button
+                    type="button"
+                    class={activeLayer ? 'mod-pill active' : 'mod-pill'}
+                    title={p.description || `Community module (${p.name})`}
+                    onClick={() => toggleSavedModule(p)}
+                  >
+                    {activeLayer ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
+                  </button>
+                  <button
+                    type="button"
+                    class={activeLayer?.condition ? 'mini active-rand' : 'mini'}
+                    title={activeLayer?.condition ? `Condition: ${activeLayer.condition} (click to edit/clear)` : 'Enable conditionally (defaults to 50%)'}
+                    onClick={() => toggleModuleCondition(modKey, () => makeSavedModuleLayer(p))}
+                  >
+                    {activeLayer?.condition ? activeLayer.condition : '?'}
+                  </button>
+                  {activeLayer && condOpen && (
+                    <input
+                      type="text"
+                      size={8}
+                      class="cond-inline-input"
+                      placeholder="50%"
+                      value={activeLayer.condition || ''}
+                      onInput={(e: any) => setLayerCondition(activeIdx, String(e.currentTarget.value))}
+                    />
+                  )}
+                </span>
               );
             })}
           </div>
@@ -1011,17 +1234,6 @@ function App() {
         <div class="field-list">
           {renderGroupedFields(implFields)}
         </div>
-        {showUnimplemented && unimplFields.length > 0 && (
-          <>
-            <h3>Unimplemented / Work In Progress ({unimplFields.length})</h3>
-            <p class="muted" style="margin-top:0;">
-              These options exist in <code>config.proto</code> but are not yet wired into the shuffle passes.
-            </p>
-            <div class="field-list">
-              {renderGroupedFields(unimplFields)}
-            </div>
-          </>
-        )}
         {key === 'fun' && (
           <div style="margin-top: 16px;">
             <h3>Player Sprite</h3>
@@ -1054,6 +1266,17 @@ function App() {
               </label>
             </div>
           </div>
+        )}
+        {showUnimplemented && unimplFields.length > 0 && (
+          <>
+            <h3>Unimplemented / Work In Progress ({unimplFields.length})</h3>
+            <p class="muted" style="margin-top:0;">
+              These options exist in <code>config.proto</code> but are not yet wired into the shuffle passes.
+            </p>
+            <div class="field-list">
+              {renderGroupedFields(unimplFields)}
+            </div>
+          </>
         )}
       </div>
     );
@@ -1350,7 +1573,7 @@ function App() {
           </div>
         )}
 
-        <h3>Share Current Preset</h3>
+        <h3>Save & Share Current Preset</h3>
         <div class="panel">
           <div class="row">
             <input
@@ -1366,7 +1589,7 @@ function App() {
               value={shareDesc}
               onInput={(e: any) => setShareDesc(e.currentTarget.value)}
             />
-            <label style="cursor:pointer; display:flex; align-items:center;">
+            <label style="cursor:pointer; display:flex; align-items:center;" title="Importers cannot see hidden flags; you can still inspect & edit presets you save locally.">
               <input
                 type="checkbox"
                 checked={shareHidden}
@@ -1379,6 +1602,12 @@ function App() {
             <button
               type="button"
               class="primary"
+              onClick={() => saveCurrentLocally(false)}
+            >
+              Save Preset
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 const url = encodeGeneratorUrl(attachBundledModules(gen, layers), {
                   name: shareName || presetName,
@@ -1388,11 +1617,19 @@ function App() {
                 navigator.clipboard?.writeText(url);
               }}
             >
-              Create Standalone Share URL
+              Create Share URL
             </button>
             <button
               type="button"
-              onClick={() => setShareOut(JSON.stringify(gen.toJson(), null, 2))}
+              onClick={() => {
+                const container = makeModuleContainer({
+                  name: shareName || presetName,
+                  description: shareDesc || undefined,
+                  gen: attachBundledModules(gen, layers),
+                  hide: shareHidden,
+                });
+                setShareOut(JSON.stringify(container.toJson(), null, 2));
+              }}
             >
               Export JSON
             </button>
@@ -1402,25 +1639,19 @@ function App() {
 
         <h3>Import Preset</h3>
         <div class="panel">
-          <div class="row">
-            <input
-              type="text"
-              placeholder="Optional label..."
-              value={importName}
-              onInput={(e: any) => setImportName(e.currentTarget.value)}
-            />
-            <button type="button" class="primary" onClick={() => handleImportPreset(false)}>
-              Import & Load
-            </button>
-          </div>
           <textarea
             rows={2}
             style="width:100%;"
-            placeholder="Paste a share URL (#cfg=... or #mod=...), base64 string, or Config JSON..."
+            placeholder="Paste a share URL (#cfg=...), or Preset JSON (name & description embedded)..."
             value={importInput}
             onInput={(e: any) => setImportInput(e.currentTarget.value)}
           />
-          {importStatus && <div class="ok" style="margin-top:6px;">{importStatus}</div>}
+          <div class="row" style="margin-top:6px;">
+            <button type="button" class="primary" onClick={() => handleImportPreset(false)}>
+              Import & Load
+            </button>
+            {importStatus && <span class="ok">{importStatus}</span>}
+          </div>
         </div>
       </div>
     );
@@ -1540,60 +1771,188 @@ function App() {
           )}
         </div>
 
-        <h3>Available Modules (click to toggle)</h3>
-        <div class="module-pill-grid">
-          {builtinModules.map(m => {
-            const active = isModuleActive(m.id);
-            return (
-              <div
-                key={m.id}
-                class={active ? 'preset-card active' : 'preset-card'}
-                onClick={() => toggleBuiltinModule(m.id)}
-              >
-                <div class="preset-name">
-                  {active ? '☑ ' : '☐ '}{m.name}
-                  {m.section && <span class="muted" style="margin-left:6px;">[{m.section}]</span>}
-                </div>
-                <div class="preset-desc">{m.description}</div>
-              </div>
-            );
-          })}
-          {savedModules.map(p => {
-            const active = isModuleActive(`saved:${p.id}`);
-            return (
-              <div
-                key={p.id}
-                class={active ? 'preset-card active' : 'preset-card'}
-                onClick={() => toggleSavedModule(p)}
-              >
-                <div class="preset-card-head">
-                  <span class="preset-name">
-                    {active ? '☑ ' : '☐ '}{p.name}{p.hidden ? ' 🔒' : ''}
-                    {p.section && <span class="muted" style="margin-left:6px;">[{p.section}]</span>}
-                  </span>
-                  <button
-                    type="button"
-                    class="danger mini icon-btn"
-                    title="Delete saved module"
-                    onClick={(e: any) => {
-                      e.stopPropagation();
-                      setSavedPresets(deleteCommunityPreset(p.id));
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-                {p.description && <div class="preset-desc">{p.description}</div>}
-              </div>
-            );
-          })}
-        </div>
+        {(() => {
+          const pinnedModSet = new Set(pinnedModules);
+          type PinnedModCard = {
+            key: string;
+            name: string;
+            desc: string;
+            section?: string;
+            hidden?: boolean;
+            createdByMe?: boolean;
+            active: boolean;
+            toggle: () => void;
+          };
+          const pinnedModCards: PinnedModCard[] = [];
+          for (const key of pinnedModules) {
+            if (key.startsWith('builtin:')) {
+              const id = key.slice(8);
+              const m = builtinModules.find(x => x.id === id);
+              if (!m) continue;
+              pinnedModCards.push({
+                key,
+                name: m.name,
+                desc: m.description,
+                section: m.section,
+                active: isModuleActive(m.id),
+                toggle: () => toggleBuiltinModule(m.id),
+              });
+            } else if (key.startsWith('saved:')) {
+              const id = key.slice(6);
+              const p = savedModules.find(x => x.id === id);
+              if (!p) continue;
+              pinnedModCards.push({
+                key,
+                name: p.name,
+                desc: p.description || '',
+                section: p.section,
+                hidden: p.hidden,
+                createdByMe: p.createdByMe,
+                active: isModuleActive(`saved:${p.id}`),
+                toggle: () => toggleSavedModule(p),
+              });
+            }
+          }
+          const unpinnedBuiltinMods = builtinModules.filter(m => !pinnedModSet.has(`builtin:${m.id}`));
+          const unpinnedSavedMods = savedModules.filter(p => !pinnedModSet.has(`saved:${p.id}`));
+          const allModDropdownKeys = [
+            ...unpinnedBuiltinMods.map(m => `builtin:${m.id}`),
+            ...unpinnedSavedMods.map(p => `saved:${p.id}`),
+          ];
+          const selectedModKey = allModDropdownKeys.includes(archiveModuleId)
+            ? archiveModuleId
+            : (allModDropdownKeys[0] || '');
 
-        <h3>Build & Share a Module</h3>
+          const selectedModDesc = (() => {
+            if (!selectedModKey) return '';
+            if (selectedModKey.startsWith('builtin:')) {
+              return builtinModules.find(m => m.id === selectedModKey.slice(8))?.description || '';
+            }
+            if (selectedModKey.startsWith('saved:')) {
+              const p = savedModules.find(x => x.id === selectedModKey.slice(6));
+              return p?.description || (p?.hidden ? (p.createdByMe ? 'Your hidden module (visible to you, hidden to importers).' : 'Hidden community module.') : 'Saved module.');
+            }
+            return '';
+          })();
+
+          const toggleSelectedMod = () => {
+            if (!selectedModKey) return;
+            if (selectedModKey.startsWith('builtin:')) {
+              toggleBuiltinModule(selectedModKey.slice(8));
+            } else if (selectedModKey.startsWith('saved:')) {
+              const p = savedModules.find(x => x.id === selectedModKey.slice(6));
+              if (p) toggleSavedModule(p);
+            }
+          };
+
+          const isSelectedModActive = selectedModKey.startsWith('builtin:')
+            ? isModuleActive(selectedModKey.slice(8))
+            : selectedModKey.startsWith('saved:')
+              ? isModuleActive(selectedModKey)
+              : false;
+
+          return (
+            <>
+              <h3>Pinned Modules (click to toggle)</h3>
+              {pinnedModCards.length > 0 && (
+                <div class="preset-row-4">
+                  {pinnedModCards.map(c => (
+                    <div
+                      key={c.key}
+                      class={c.active ? 'preset-card active' : 'preset-card'}
+                      onClick={c.toggle}
+                    >
+                      <div class="preset-card-head">
+                        <span class="preset-name">
+                          {c.active ? '☑ ' : '☐ '}{c.name}
+                          {c.hidden ? (c.createdByMe ? ' 🔒*' : ' 🔒') : ''}
+                          {c.section && <span class="muted" style="margin-left:6px;">[{c.section}]</span>}
+                        </span>
+                        <button
+                          type="button"
+                          class="mini icon-btn"
+                          title="Unpin module back into dropdown"
+                          onClick={(e: any) => {
+                            e.stopPropagation();
+                            unpinModule(c.key);
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      {c.desc && <div class="preset-desc">{c.desc}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {allModDropdownKeys.length > 0 && (
+                <div class="panel" style="margin-top:8px;">
+                  <div class="row" style="margin:0;">
+                    <span class="muted">More / Saved Modules:</span>
+                    <select
+                      value={selectedModKey}
+                      onChange={(e: any) => setArchiveModuleId(String(e.currentTarget.value))}
+                    >
+                      {unpinnedBuiltinMods.length > 0 && (
+                        <optgroup label="Built-in Modules">
+                          {unpinnedBuiltinMods.map(m => (
+                            <option key={m.id} value={`builtin:${m.id}`}>
+                              {isModuleActive(m.id) ? '☑ ' : ''}{m.name}{m.section ? ` [${m.section}]` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {unpinnedSavedMods.length > 0 && (
+                        <optgroup label="Saved Modules">
+                          {unpinnedSavedMods.map(p => (
+                            <option key={p.id} value={`saved:${p.id}`}>
+                              {isModuleActive(`saved:${p.id}`) ? '☑ ' : ''}{p.name}{p.hidden ? ' 🔒' : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    <button type="button" class="mini primary" onClick={toggleSelectedMod}>
+                      {isSelectedModActive ? 'Remove' : 'Stack'}
+                    </button>
+                    <button
+                      type="button"
+                      class="mini"
+                      title="Pin this module onto your grid above"
+                      onClick={() => pinModule(selectedModKey)}
+                    >
+                      + Pin
+                    </button>
+                    {selectedModKey.startsWith('saved:') && (
+                      <button
+                        type="button"
+                        class="danger mini"
+                        title="Permanently delete this saved module"
+                        onClick={() => {
+                          const id = selectedModKey.slice(6);
+                          setSavedPresets(deleteCommunityPreset(id));
+                          setArchiveModuleId('');
+                        }}
+                      >
+                        Trash
+                      </button>
+                    )}
+                  </div>
+                  {selectedModDesc && (
+                    <div class="muted" style="margin-top:6px;">{selectedModDesc}</div>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
+
+        <h3>Build, Save & Share a Module</h3>
         <div class="panel">
           <div class="row" style="justify-content:space-between;">
             <span class="muted">
-              Exports all stacked modules + local edits (excluding the base preset) as a standalone <code>#mod=</code> link.
+              Captures all stacked modules + local edits (excluding the base preset).
             </span>
             <button type="button" class="mini" onClick={startCleanModule}>
               Start Clean Module
@@ -1613,7 +1972,7 @@ function App() {
               value={shareDesc}
               onInput={(e: any) => setShareDesc(e.currentTarget.value)}
             />
-            <label style="cursor:pointer; display:flex; align-items:center;">
+            <label style="cursor:pointer; display:flex; align-items:center;" title="Hidden to importers, but remains editable for you locally.">
               <input
                 type="checkbox"
                 checked={shareHidden}
@@ -1626,6 +1985,28 @@ function App() {
             <button
               type="button"
               class="primary"
+              onClick={() => saveCurrentLocally(true)}
+            >
+              Save Module
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const code = encodeModuleCode({
+                  name: shareName || 'Custom Module',
+                  description: shareDesc || undefined,
+                  section: detectSingleSection(moduleOnlyGen),
+                  gen: moduleOnlyGen,
+                  hide: shareHidden,
+                });
+                setShareOut(code);
+                navigator.clipboard?.writeText(code);
+              }}
+            >
+              Copy Module Code
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 const url = encodeModuleUrl({
                   name: shareName || 'Custom Module',
@@ -1642,9 +2023,18 @@ function App() {
             </button>
             <button
               type="button"
-              onClick={() => setShareOut(JSON.stringify(moduleOnlyGen.toJson(), null, 2))}
+              onClick={() => {
+                const container = makeModuleContainer({
+                  name: shareName || 'Custom Module',
+                  description: shareDesc || undefined,
+                  section: detectSingleSection(moduleOnlyGen),
+                  gen: moduleOnlyGen,
+                  hide: shareHidden,
+                });
+                setShareOut(JSON.stringify(container.toJson(), null, 2));
+              }}
             >
-              Export Module JSON
+              Export JSON
             </button>
           </div>
           {shareOut && <textarea rows={3} style="width:100%;" readOnly value={shareOut} />}
@@ -1652,25 +2042,19 @@ function App() {
 
         <h3>Import Module</h3>
         <div class="panel">
-          <div class="row">
-            <input
-              type="text"
-              placeholder="Optional label..."
-              value={importName}
-              onInput={(e: any) => setImportName(e.currentTarget.value)}
-            />
-            <button type="button" class="primary" onClick={() => handleImportPreset(true)}>
-              Import & Stack Module
-            </button>
-          </div>
           <textarea
             rows={2}
             style="width:100%;"
-            placeholder="Paste a #mod=... URL, base64 string, or Config JSON..."
+            placeholder="Paste a module code (mod:...), #mod=... URL, or Module JSON..."
             value={importInput}
             onInput={(e: any) => setImportInput(e.currentTarget.value)}
           />
-          {importStatus && <div class="ok" style="margin-top:6px;">{importStatus}</div>}
+          <div class="row" style="margin-top:6px;">
+            <button type="button" class="primary" onClick={() => handleImportPreset(true)}>
+              Import & Stack Module
+            </button>
+            {importStatus && <span class="ok">{importStatus}</span>}
+          </div>
         </div>
       </div>
     );
@@ -2012,6 +2396,33 @@ function App() {
         <div class="sep" />
         <div class="mid content-wrap">
           <div class="content">
+            {incomingModule && (
+              <div class="panel" style="border-color:#00c850; background:#04160a; margin-bottom:10px;">
+                <div class="row" style="justify-content:space-between; margin:0;">
+                  <div>
+                    <strong>Shared Module: {incomingModule.title || 'Unnamed Module'}</strong>
+                    {incomingModule.config?.hideConfig && <span class="hidden-field-pill" style="margin-left:6px;">🔒 HIDDEN</span>}
+                    {incomingModule.description && (
+                      <div class="muted" style="margin-top:3px;">{incomingModule.description}</div>
+                    )}
+                  </div>
+                  <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    <button type="button" class="primary mini" onClick={() => acceptIncomingModule({save: true, stack: true})}>
+                      Save & Stack
+                    </button>
+                    <button type="button" class="mini" onClick={() => acceptIncomingModule({save: false, stack: true})}>
+                      Stack Once
+                    </button>
+                    <button type="button" class="mini" onClick={() => acceptIncomingModule({save: true, stack: false})}>
+                      Save Only
+                    </button>
+                    <button type="button" class="danger mini" onClick={() => setIncomingModule(null)}>
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {pendingModules.length > 0 && (
               <div class="panel" style="border-color:#00c850; background:#04160a; margin-bottom:10px;">
                 <div class="row" style="justify-content:space-between; margin:0;">

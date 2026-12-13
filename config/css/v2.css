@@ -78,14 +78,26 @@ body {
 .header .hash-pill {
   font-size: 8px;
   padding: 4px 8px;
+  margin: 0;
   border: 2px solid #0070ec;
   background: #000;
   color: #88d8ff;
+  cursor: pointer;
+}
+
+.header .hash-pill:hover {
+  background: #003880;
+  color: #fff;
 }
 
 .header .hash-pill.hidden-mode {
   border-color: #c84cff;
   color: #e4a8ff;
+}
+
+.header .hash-pill.hidden-mode:hover {
+  background: #401060;
+  color: #fff;
 }
 
 /* 9-slice + split-pane computer CRT body */
@@ -678,6 +690,33 @@ input[type="checkbox"]:checked {
   border-color: #00c850;
   background: #062010;
   color: #66ff88;
+}
+
+/* Option A: 2-column compact flag grid with clear vertical divider on wide viewports */
+@media (min-width: 1080px) {
+  .field-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+    row-gap: 8px;
+    background-image: linear-gradient(
+      to right,
+      transparent calc(50% - 1px),
+      #0070ec calc(50% - 1px),
+      #0070ec calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
+  }
+
+  .field-row {
+    grid-template-columns: minmax(140px, 1fr) auto auto;
+    gap: 8px;
+  }
+
+  .field-row.wide-row {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) auto;
+  }
 }
 
 .field-label {

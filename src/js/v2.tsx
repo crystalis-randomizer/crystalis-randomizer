@@ -380,6 +380,7 @@ function App() {
   const [pinnedPresets, setPinnedPresets] = useState<string[]>(() => loadPinnedPresets());
   const [openCondLayerIds, setOpenCondLayerIds] = useState<Record<string, boolean>>({});
   const [highlightField, setHighlightField] = useState<string | null>(null);
+  const [summaryMode, setSummaryMode] = useState<'source' | 'category' | 'alpha'>('source');
 
   const baseMerged = useMemo(() => mergePresetLayers(layers), [layers]);
   const mergedResult = useMemo(
@@ -928,16 +929,22 @@ function App() {
       return topLevel.map(parent => {
         const pDep = evaluateFieldDep(key, parent.name, obj, desc, hiddenFields);
         if (!pDep.visible) return null;
+        // If this field's declared parent is not in the same visible list (e.g. parent is WIP or implemented),
+        // don't render an orphaned `└` arrow — just show a subtle condition hint if applicable.
+        const parentDep = deps[parent.name];
+        const effectiveParentDep = parentDep
+          ? {...pDep, isDependent: false, hint: pDep.hint || parentDep.hint}
+          : pDep;
         const kids = (childrenOf.get(parent.name) || [])
           .map(c => ({f: c, dep: evaluateFieldDep(key, c.name, obj, desc, hiddenFields)}))
           .filter(x => x.dep.visible);
         if (kids.length === 0) {
-          return renderSingleField(parent, pDep);
+          return renderSingleField(parent, effectiveParentDep);
         }
         const hasWideChild = kids.some(x => x.f.isRepeated() || x.f.isMap());
         return (
           <div key={parent.name} class={hasWideChild ? 'field-group wide-row' : 'field-group'}>
-            {renderSingleField(parent, pDep)}
+            {renderSingleField(parent, effectiveParentDep)}
             {kids.map(x => renderSingleField(x.f, x.dep))}
           </div>
         );
@@ -1711,11 +1718,117 @@ function App() {
         }
       }
     }
+    const renderDiffRow = (d: typeof diffs[number], i: number, showSection: boolean, showSource: boolean) => (
+      <div
+        class={`field-row summary-row ${d.kind}`}
+        key={`${d.sectionId}.${d.fieldName}.${i}`}
+        title={`Click to edit ${d.field} in ${d.section}`}
+        onClick={() => jumpToField(d.sectionId, d.fieldName, d.isUnimpl)}
+      >
+        <div class="field-label">
+          {showSection && <span class="muted" style="margin-right:4px;">[{d.section}]</span>}
+          <span>{d.field}</span>
+        </div>
+        <div class="field-control summary-val">{d.val}</div>
+        <div class="muted" style="white-space:nowrap;">
+          {showSource && d.source ? <span class="source-tag">{d.source}</span> : null} ›
+        </div>
+      </div>
+    );
+
+    const renderGroupedSummary = () => {
+      if (diffs.length === 0) {
+        return (
+          <p class="muted">
+            {isHidden
+              ? 'No visible overrides on top of the hidden preset.'
+              : 'All fields are at their defaults.'}
+          </p>
+        );
+      }
+
+      if (summaryMode === 'source') {
+        // Stack order: Local overrides at top, then modules (top-to-bottom), then base preset at bottom.
+        const order: string[] = ['Local', ...[...layers].reverse().map(l => l.name)];
+        const groups = new Map<string, typeof diffs>();
+        for (const d of diffs) {
+          const src = d.source || 'Other';
+          const baseSrc = src.replace(/\s*\(if .*\)$/, '');
+          const list = groups.get(baseSrc) || [];
+          list.push(d);
+          groups.set(baseSrc, list);
+        }
+        const sortedKeys = [...groups.keys()].sort((a, b) => {
+          const ia = order.indexOf(a);
+          const ib = order.indexOf(b);
+          if (ia >= 0 && ib >= 0) return ia - ib;
+          if (ia >= 0) return -1;
+          if (ib >= 0) return 1;
+          return a.localeCompare(b);
+        });
+        return sortedKeys.map(src => (
+          <div key={src} style="margin-bottom:12px;">
+            <h3>{src === 'Local' ? 'Local Overrides' : src} ({groups.get(src)!.length})</h3>
+            <div class="field-list">
+              {groups.get(src)!.map((d, i) => renderDiffRow(d, i, true, false))}
+            </div>
+          </div>
+        ));
+      }
+
+      if (summaryMode === 'category') {
+        const groups = new Map<string, typeof diffs>();
+        for (const d of diffs) {
+          const list = groups.get(d.section) || [];
+          list.push(d);
+          groups.set(d.section, list);
+        }
+        return [...groups.entries()].map(([sec, list]) => (
+          <div key={sec} style="margin-bottom:12px;">
+            <h3>{sec} ({list.length})</h3>
+            <div class="field-list">
+              {list.map((d, i) => renderDiffRow(d, i, false, true))}
+            </div>
+          </div>
+        ));
+      }
+
+      const sorted = [...diffs].sort((a, b) => a.field.localeCompare(b.field));
+      return (
+        <div class="field-list">
+          {sorted.map((d, i) => renderDiffRow(d, i, true, true))}
+        </div>
+      );
+    };
+
     return (
       <div>
         <h2>
           <span>Summary of Active Settings</span>
-          <span class="muted" title={`Verification hash: ${verifyHash}`}>{diffs.length} visible overrides</span>
+          <span style="display:flex; align-items:center; gap:6px;">
+            <span class="muted" title={`Verification hash: ${verifyHash}`}>{diffs.length} overrides</span>
+            <button
+              type="button"
+              class={summaryMode === 'source' ? 'mini active-help' : 'mini'}
+              onClick={() => setSummaryMode('source')}
+            >
+              By Source
+            </button>
+            <button
+              type="button"
+              class={summaryMode === 'category' ? 'mini active-help' : 'mini'}
+              onClick={() => setSummaryMode('category')}
+            >
+              By Category
+            </button>
+            <button
+              type="button"
+              class={summaryMode === 'alpha' ? 'mini active-help' : 'mini'}
+              onClick={() => setSummaryMode('alpha')}
+            >
+              A–Z
+            </button>
+          </span>
         </h2>
         {isHidden && (
           <div class="panel hidden-banner">
@@ -1727,28 +1840,7 @@ function App() {
             </div>
           </div>
         )}
-        {diffs.length === 0 ? (
-          <p class="muted">
-            {isHidden
-              ? 'No visible overrides on top of the hidden preset.'
-              : 'All fields are at their defaults.'}
-          </p>
-        ) : (
-          <div class="field-list">
-            {diffs.map((d, i) => (
-              <div
-                class={`field-row summary-row ${d.kind}`}
-                key={i}
-                title={`Click to edit ${d.field} in ${d.section}`}
-                onClick={() => jumpToField(d.sectionId, d.fieldName, d.isUnimpl)}
-              >
-                <div class="field-label">[{d.section}] {d.field}</div>
-                <div class="field-control">{d.val}</div>
-                <div class="muted">{d.source || ''} ›</div>
-              </div>
-            ))}
-          </div>
-        )}
+        {renderGroupedSummary()}
       </div>
     );
   };

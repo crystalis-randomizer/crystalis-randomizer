@@ -749,6 +749,20 @@ button.icon-btn:hover:not(:disabled) {
   background: #081428;
 }
 
+.summary-val {
+  font-weight: bold;
+  color: #fff;
+}
+
+.source-tag {
+  font-size: 7px;
+  padding: 1px 4px;
+  border: 1px solid #334;
+  color: #88a;
+  background: #080c14;
+  margin-right: 4px;
+}
+
 @keyframes field-pulse {
   0%, 100% { border-color: #ffd866; box-shadow: 0 0 0 1px #ffd866; }
   50% { border-color: #00c850; box-shadow: 0 0 8px #00c850; }

@@ -73,6 +73,12 @@ export function PixelBar(props: {min: number; max: number; value: number}) {
   );
 }
 
+/** Cleans float32 rounding artifacts like 0.07999999821186066 -> 0.08. */
+export function cleanNumber(n: number): number {
+  if (!Number.isFinite(n) || Number.isInteger(n)) return n;
+  return Number(n.toPrecision(6));
+}
+
 export function PixelSlider(props: {
   value: number;
   min: number;
@@ -83,7 +89,8 @@ export function PixelSlider(props: {
   onChange: (val: number) => void;
 }) {
   const xf = props.transform ?? ID_TRANSFORMER;
-  const pos = xf.toPosition(props.value);
+  const displayVal = cleanNumber(props.value);
+  const pos = xf.toPosition(displayVal);
   const min = Math.min(props.min, pos);
   const max = Math.max(props.max, pos);
 
@@ -93,7 +100,7 @@ export function PixelSlider(props: {
         type="number"
         disabled={props.disabled}
         step={props.transform ? 'any' : props.step}
-        value={props.value}
+        value={displayVal}
         onChange={(e: any) => {
           const n = Number(e.currentTarget.value);
           if (!Number.isNaN(n)) props.onChange(n);
@@ -199,6 +206,7 @@ export function formatFieldValue(field: FieldInfo<any, any>, val: unknown): stri
     }
   }
   if (typeof val === 'boolean') return val ? 'ON' : 'OFF';
+  if (typeof val === 'number') return String(cleanNumber(val));
   return String(val ?? '');
 }
 
@@ -797,12 +805,16 @@ export function FieldControl(props: {
             =
           </button>
         )}
-        {!isHiddenValue && (hasLocalOverride ?? value !== undefined) && (
+        {!isHiddenValue && (
           <button
             type="button"
             class="mini"
-            disabled={disabled}
-            title={hasLocalOverride ? 'Clear local override (revert to layer/default)' : 'Reset to default'}
+            disabled={disabled || !(hasLocalOverride ?? value !== undefined)}
+            title={
+              (hasLocalOverride ?? value !== undefined)
+                ? (hasLocalOverride ? 'Clear local override (revert to layer/default)' : 'Reset to default')
+                : 'Already at default'
+            }
             onClick={() => onChange(undefined)}
           >
             ↺

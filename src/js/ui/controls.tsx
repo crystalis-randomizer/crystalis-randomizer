@@ -261,6 +261,77 @@ function MultiStateToggle(props: {
   );
 }
 
+function DiscreteBoxPicker(props: {
+  value: number;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  onChange: (val: number) => void;
+}) {
+  const {value, min, max, disabled, onChange} = props;
+  const clamped = Math.max(min, Math.min(max, Math.round(value)));
+  const span = max - min + 1;
+
+  const cycle = (delta: 1 | -1) => {
+    if (disabled) return;
+    const next = ((clamped - min + delta + span) % span) + min;
+    onChange(next);
+  };
+
+  // For min === 0, render boxes 1..max (first N filled); clicking box 1 when value === 1 toggles to 0.
+  // For min >= 1, render boxes min..max (first N filled).
+  // For min < 0, render boxes min..max with a zero divider.
+  const boxes: number[] = [];
+  const start = min === 0 ? 1 : min;
+  for (let i = start; i <= max; i++) boxes.push(i);
+
+  const isFilled = (b: number) => {
+    if (min < 0) {
+      if (clamped === 0) return b === 0;
+      if (clamped > 0) return b > 0 && b <= clamped;
+      return b < 0 && b >= clamped;
+    }
+    return b <= clamped;
+  };
+
+  return (
+    <div class="box-picker">
+      <button
+        type="button"
+        class="box-val"
+        disabled={disabled}
+        title={`Current: ${clamped} (click to cycle ${min}..${max}, right-click for previous)`}
+        onClick={(e: any) => cycle(e.shiftKey ? -1 : 1)}
+        onContextMenu={(e: any) => { e.preventDefault(); cycle(-1); }}
+      >
+        {clamped}
+      </button>
+      <div class="box-strip">
+        {boxes.map(b => {
+          const filled = isFilled(b);
+          const isZero = min < 0 && b === 0;
+          return (
+            <button
+              key={b}
+              type="button"
+              disabled={disabled}
+              class={`pip-box${filled ? ' filled' : ''}${isZero ? ' zero-box' : ''}`}
+              title={min === 0 && b === clamped ? `Set to ${b - 1}` : `Set to ${b}`}
+              onClick={() => {
+                if (min === 0 && b === clamped) {
+                  onChange(b - 1);
+                } else {
+                  onChange(b);
+                }
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const REPEATED_MAX: Record<string, number> = {
   wildWarpLocations: 16,
 };
@@ -275,6 +346,8 @@ function RepeatedEnumControl(props: {
   const {field, enumType, value, disabled, onChange} = props;
   const maxItems = REPEATED_MAX[field.name] ?? 32;
   const list = Array.isArray(value) ? value : [];
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [overIdx, setOverIdx] = useState<number | null>(null);
 
   const updateAt = (i: number, nextVal: number) => {
     const copy = [...list];
@@ -285,12 +358,11 @@ function RepeatedEnumControl(props: {
     const copy = list.filter((_, idx) => idx !== i);
     onChange(copy.length ? copy : undefined);
   };
-  const moveAt = (i: number, delta: -1 | 1) => {
-    const j = i + delta;
-    if (j < 0 || j >= list.length) return;
+  const reorder = (from: number, to: number) => {
+    if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
     const copy = [...list];
-    const [item] = copy.splice(i, 1);
-    copy.splice(j, 0, item);
+    const [item] = copy.splice(from, 1);
+    copy.splice(to, 0, item);
     onChange(copy);
   };
   const addItem = () => {
@@ -301,30 +373,7 @@ function RepeatedEnumControl(props: {
 
   return (
     <div class="repeated-list">
-      {list.length === 0 ? (
-        <span class="muted">No locations configured (0 / {maxItems})</span>
-      ) : (
-        list.map((v, i) => (
-          <div key={i} class="repeated-item">
-            <span class="muted" style="min-width:22px;">#{i + 1}</span>
-            <select
-              disabled={disabled}
-              value={v}
-              onChange={(e: any) => updateAt(i, Number(e.currentTarget.value))}
-            >
-              {enumType.values.map(ev => (
-                <option key={ev.value} value={ev.value}>
-                  {formatEnumName(ev.name)}
-                </option>
-              ))}
-            </select>
-            <button type="button" class="mini" disabled={disabled || i === 0} onClick={() => moveAt(i, -1)} title="Move up">▲</button>
-            <button type="button" class="mini" disabled={disabled || i === list.length - 1} onClick={() => moveAt(i, 1)} title="Move down">▼</button>
-            <button type="button" class="danger mini" disabled={disabled} onClick={() => removeAt(i)} title="Remove">✕</button>
-          </div>
-        ))
-      )}
-      <div class="repeated-footer">
+      <div class="repeated-header">
         <button
           type="button"
           class="mini primary"
@@ -333,7 +382,48 @@ function RepeatedEnumControl(props: {
         >
           + Add ({list.length}/{maxItems})
         </button>
+        {list.length === 0 && <span class="muted">No locations configured</span>}
       </div>
+      {list.map((v, i) => (
+        <div
+          key={i}
+          class={`repeated-item${overIdx === i && dragIdx !== i ? ' drag-over' : ''}`}
+          draggable={!disabled}
+          onDragStart={(e: any) => {
+            setDragIdx(i);
+            e.dataTransfer?.setData('text/plain', String(i));
+          }}
+          onDragOver={(e: any) => {
+            e.preventDefault();
+            if (overIdx !== i) setOverIdx(i);
+          }}
+          onDrop={(e: any) => {
+            e.preventDefault();
+            if (dragIdx != null) reorder(dragIdx, i);
+            setDragIdx(null);
+            setOverIdx(null);
+          }}
+          onDragEnd={() => {
+            setDragIdx(null);
+            setOverIdx(null);
+          }}
+        >
+          <span class="drag-handle" title="Drag to reorder">≡</span>
+          <span class="muted" style="min-width:22px;">#{i + 1}</span>
+          <select
+            disabled={disabled}
+            value={v}
+            onChange={(e: any) => updateAt(i, Number(e.currentTarget.value))}
+          >
+            {enumType.values.map(ev => (
+              <option key={ev.value} value={ev.value}>
+                {formatEnumName(ev.name)}
+              </option>
+            ))}
+          </select>
+          <button type="button" class="danger mini" disabled={disabled} onClick={() => removeAt(i)} title="Remove">✕</button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -367,55 +457,7 @@ function MapFieldControl(props: {
 
   return (
     <div class="repeated-list">
-      {entries.length === 0 ? (
-        <span class="muted">No overrides (using default defense values)</span>
-      ) : (
-        entries.map(([k, v], i) => (
-          <div key={i} class="repeated-item">
-            <select
-              disabled={disabled}
-              value={k}
-              onChange={(e: any) => {
-                const copy: Array<[number, number]> = [...entries];
-                copy[i] = [Number(e.currentTarget.value), v];
-                setMap(copy);
-              }}
-            >
-              {keyOptions.map(ev => (
-                <option key={ev.value} value={ev.value}>
-                  {formatEnumName(ev.name)}
-                </option>
-              ))}
-            </select>
-            <span class="muted">→</span>
-            <input
-              type="number"
-              min={0}
-              max={255}
-              step={1}
-              disabled={disabled}
-              value={v}
-              onChange={(e: any) => {
-                const n = Number(e.currentTarget.value);
-                if (Number.isNaN(n)) return;
-                const copy: Array<[number, number]> = [...entries];
-                copy[i] = [k, Math.max(0, Math.min(255, Math.round(n)))];
-                setMap(copy);
-              }}
-            />
-            <button
-              type="button"
-              class="danger mini"
-              disabled={disabled}
-              onClick={() => setMap(entries.filter((_, idx) => idx !== i))}
-              title="Remove override"
-            >
-              ✕
-            </button>
-          </div>
-        ))
-      )}
-      <div class="repeated-footer">
+      <div class="repeated-header">
         <button
           type="button"
           class="mini primary"
@@ -424,7 +466,52 @@ function MapFieldControl(props: {
         >
           + Add Override
         </button>
+        {entries.length === 0 && <span class="muted">Using default defense values</span>}
       </div>
+      {entries.map(([k, v], i) => (
+        <div key={i} class="repeated-item">
+          <select
+            disabled={disabled}
+            value={k}
+            onChange={(e: any) => {
+              const copy: Array<[number, number]> = [...entries];
+              copy[i] = [Number(e.currentTarget.value), v];
+              setMap(copy);
+            }}
+          >
+            {keyOptions.map(ev => (
+              <option key={ev.value} value={ev.value}>
+                {formatEnumName(ev.name)}
+              </option>
+            ))}
+          </select>
+          <span class="muted">→</span>
+          <input
+            type="number"
+            min={0}
+            max={255}
+            step={1}
+            disabled={disabled}
+            value={v}
+            onChange={(e: any) => {
+              const n = Number(e.currentTarget.value);
+              if (Number.isNaN(n)) return;
+              const copy: Array<[number, number]> = [...entries];
+              copy[i] = [k, Math.max(0, Math.min(255, Math.round(n)))];
+              setMap(copy);
+            }}
+          />
+          <button
+            type="button"
+            class="danger mini"
+            disabled={disabled}
+            onClick={() => setMap(entries.filter((_, idx) => idx !== i))}
+            title="Remove override"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -614,6 +701,17 @@ export function FieldControl(props: {
       const min = logCfg ? logCfg.min : (field.range?.[0] ?? (field.type.name === 'uint32' ? 0 : -10));
       const max = logCfg ? logCfg.max : (field.range?.[1] ?? (isFloat ? 5 : 100));
       const step = logCfg ? logCfg.step : (isFloat ? 0.05 : 1);
+      if (!isFloat && !logCfg && max - min <= 16) {
+        return (
+          <DiscreteBoxPicker
+            value={numVal}
+            min={min}
+            max={max}
+            disabled={disabled}
+            onChange={v => onChange(Math.round(v))}
+          />
+        );
+      }
       return (
         <PixelSlider
           value={numVal}
@@ -648,19 +746,9 @@ export function FieldControl(props: {
         <span>{formatFieldName(field.name)}</span>
         {dependentHint && <span class="dep-hint">({dependentHint})</span>}
         {doc.unimplemented && <span class="wip-badge" title="Not yet wired into the shuffle">WIP</span>}
-        {hasHelp && (
-          <button
-            type="button"
-            class={showHelp ? 'mini active-help' : 'mini'}
-            title="Toggle inline help"
-            onClick={() => setShowHelp(s => !s)}
-          >
-            i
-          </button>
-        )}
       </div>
       <div class="field-control">{renderInput()}</div>
-      <div style="display:flex; align-items:center;">
+      <div class="field-actions">
         {!isHiddenValue && canPick && (
           <button
             type="button"
@@ -692,6 +780,16 @@ export function FieldControl(props: {
             onClick={() => onChange(undefined)}
           >
             ↺
+          </button>
+        )}
+        {hasHelp && (
+          <button
+            type="button"
+            class={showHelp ? 'mini active-help' : 'mini'}
+            title="Toggle inline help"
+            onClick={() => setShowHelp(s => !s)}
+          >
+            i
           </button>
         )}
       </div>

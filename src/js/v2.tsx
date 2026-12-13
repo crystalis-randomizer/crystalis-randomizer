@@ -344,6 +344,8 @@ function App() {
   const [previewSeed, setPreviewSeed] = useState<string>('1');
   const [showUnimplemented, setShowUnimplemented] = useState<boolean>(false);
   const [hoveredDoc, setHoveredDoc] = useState<FieldDoc | null>(null);
+  const [dragLayerIdx, setDragLayerIdx] = useState<number | null>(null);
+  const [overLayerIdx, setOverLayerIdx] = useState<number | null>(null);
 
   const mergedResult = useMemo(
       () => mergePresetLayers(layers, localOverrides),
@@ -355,6 +357,23 @@ function App() {
   const baseFlags = mergedResult.baseFlags;
   const presetName = layers.length > 0 ? layers.map(l => l.name).join(' + ') : 'Custom';
   const verifyHash = useMemo(() => configVerificationHash(gen), [gen]);
+
+  // Keep the URL hash continuously in sync with the current config, seed, and tab.
+  useEffect(() => {
+    try {
+      const baseUrl = encodeGeneratorUrl(gen, {
+        name: presetName,
+        seed,
+        hide: isHidden,
+      });
+      const fullUrl = tab !== 'play' ? `${baseUrl}&tab=${encodeURIComponent(tab)}` : baseUrl;
+      if (window.location.href !== fullUrl) {
+        window.history.replaceState(null, '', fullUrl);
+      }
+    } catch {
+      // Ignore history API errors in restricted contexts
+    }
+  }, [gen, presetName, seed, isHidden, tab]);
 
   // Load available player sprites (parity with main.js)
   useEffect(() => {
@@ -571,13 +590,12 @@ function App() {
     }
   };
 
-  const moveLayer = (idx: number, delta: -1 | 1) => {
-    const nextIdx = idx + delta;
-    if (nextIdx < 0 || nextIdx >= layers.length) return;
+  const reorderLayer = (from: number, to: number) => {
+    if (from === to || from < 0 || to < 0 || from >= layers.length || to >= layers.length) return;
     setLayers(prev => {
       const copy = [...prev];
-      const [item] = copy.splice(idx, 1);
-      copy.splice(nextIdx, 0, item);
+      const [item] = copy.splice(from, 1);
+      copy.splice(to, 0, item);
       return copy;
     });
   };
@@ -860,31 +878,36 @@ function App() {
           ) : (
             <div class="layer-stack">
               {layers.map((l, idx) => (
-                <div key={l.id} class={l.hidden ? 'layer-row hidden' : 'layer-row'}>
-                  <div>
-                    <strong>{idx + 1}. {l.name}</strong>{' '}
+                <div
+                  key={l.id}
+                  class={`layer-row${l.hidden ? ' hidden' : ''}${overLayerIdx === idx && dragLayerIdx !== idx ? ' drag-over' : ''}`}
+                  draggable
+                  onDragStart={(e: any) => {
+                    setDragLayerIdx(idx);
+                    e.dataTransfer?.setData('text/plain', String(idx));
+                  }}
+                  onDragOver={(e: any) => {
+                    e.preventDefault();
+                    if (overLayerIdx !== idx) setOverLayerIdx(idx);
+                  }}
+                  onDrop={(e: any) => {
+                    e.preventDefault();
+                    if (dragLayerIdx != null) reorderLayer(dragLayerIdx, idx);
+                    setDragLayerIdx(null);
+                    setOverLayerIdx(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragLayerIdx(null);
+                    setOverLayerIdx(null);
+                  }}
+                >
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="drag-handle" title="Drag to reorder">≡</span>
+                    <strong>{idx + 1}. {l.name}</strong>
                     {l.hidden && <span class="hidden-field-pill">🔒 HIDDEN</span>}
-                    <span class="muted"> · #{l.hash}</span>
+                    <span class="muted">· #{l.hash}</span>
                   </div>
                   <div>
-                    <button
-                      type="button"
-                      class="mini"
-                      disabled={idx === 0}
-                      title="Move earlier in stack"
-                      onClick={() => moveLayer(idx, -1)}
-                    >
-                      ▲
-                    </button>
-                    <button
-                      type="button"
-                      class="mini"
-                      disabled={idx === layers.length - 1}
-                      title="Move later in stack (higher precedence)"
-                      onClick={() => moveLayer(idx, 1)}
-                    >
-                      ▼
-                    </button>
                     <button
                       type="button"
                       class="danger mini"

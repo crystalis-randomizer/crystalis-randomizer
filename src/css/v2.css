@@ -545,10 +545,100 @@ input[type="checkbox"]:checked {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  padding: 2px 4px;
+  border: 1px solid transparent;
 }
 
-.repeated-footer {
-  margin-top: 2px;
+.repeated-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.drag-handle {
+  cursor: grab;
+  color: #666;
+  font-size: 12px;
+  padding: 0 3px;
+  user-select: none;
+}
+
+.drag-handle:hover {
+  color: #88d8ff;
+}
+
+.drag-over {
+  border-top: 2px solid #00c850 !important;
+  background: #08180e !important;
+}
+
+.field-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* Discrete 8-bit box picker for small integer ranges */
+.box-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.box-picker .box-val {
+  min-width: 34px;
+  padding: 3px 6px;
+  margin: 0;
+  font-size: 9px;
+  border: 2px solid #0070ec;
+  background: #000;
+  color: #88d8ff;
+  text-align: center;
+}
+
+.box-picker .box-val:hover:not(:disabled) {
+  background: #0070ec;
+  color: #fff;
+}
+
+.box-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pip-box {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  margin: 0;
+  border: 2px solid #555;
+  background: #080808;
+  cursor: pointer;
+}
+
+.pip-box:hover:not(:disabled) {
+  border-color: #88d8ff;
+  background: #102840;
+}
+
+.pip-box.filled {
+  border-color: #00c850;
+  background: #00a844;
+}
+
+.pip-box.filled:hover:not(:disabled) {
+  background: #00d858;
+}
+
+.pip-box.zero-box {
+  border-color: #ffd866;
+}
+
+.pip-box.zero-box.filled {
+  background: #ffd866;
 }
 
 .field-label {

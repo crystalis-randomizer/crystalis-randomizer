@@ -258,4 +258,112 @@ describe('v2 preset encoding & verification', () => {
     expect(res.merged.maps?.wildWarp).toBe(1); // VANILLA
     expect(res.fieldSource.get('placement.algorithm')).toBe('Vanilla');
   });
+
+  it('recursively expands nested conditional modules with compound parent/child conditions', () => {
+    const base = new ConfigGenerator();
+    base.items = new Config.ItemsGenerator();
+    base.items.noStabs = false;
+    base.enemies = new Config.EnemiesGenerator();
+    base.enemies.permadeath = false;
+
+    const innerCfg = new ConfigGenerator();
+    innerCfg.enemies = new Config.EnemiesGenerator();
+    innerCfg.enemies.permadeath = true;
+
+    const innerMod = new ModuleGenerator();
+    innerMod.title = 'Inner';
+    innerMod.condition = '50%';
+    innerMod.config = innerCfg;
+
+    const outerCfg = new ConfigGenerator();
+    outerCfg.items = new Config.ItemsGenerator();
+    outerCfg.items.noStabs = true;
+    outerCfg.modules = [innerMod];
+
+    const res = mergePresetLayers([
+      {id: 'b', name: 'Base', gen: base, hidden: false, hash: '0', isBase: true},
+      {id: 'o', name: 'Outer', gen: outerCfg, hidden: false, hash: '1', condition: '50%'},
+    ]);
+
+    let outerOff = 0;
+    let outerOnInnerOff = 0;
+    let bothOn = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const cfg = res.merged.generate(new ScriptEvaluator(new Random(seed)));
+      if (!cfg.items.noStabs) {
+        // Inner MUST NEVER activate when Outer is false!
+        expect(cfg.enemies.permadeath).toBe(false);
+        outerOff++;
+      } else if (cfg.enemies.permadeath) {
+        bothOn++;
+      } else {
+        outerOnInnerOff++;
+      }
+    }
+    expect(outerOff).toBeGreaterThan(0);
+    expect(outerOnInnerOff).toBeGreaterThan(0);
+    expect(bothOn).toBeGreaterThan(0);
+  });
+
+  it('isolates script variables per module instantiation so modules cannot clobber each other', () => {
+    const base = new ConfigGenerator();
+
+    const modA = new ConfigGenerator();
+    modA.scripts = ['x = true'];
+    modA.items = new Config.ItemsGenerator();
+    modA.items.noStabs = new Script('x');
+
+    const modB = new ConfigGenerator();
+    modB.scripts = ['x = false'];
+    modB.enemies = new Config.EnemiesGenerator();
+    modB.enemies.permadeath = new Script('x');
+
+    const res = mergePresetLayers([
+      {id: 'b', name: 'Base', gen: base, hidden: false, hash: '0', isBase: true},
+      {id: 'a', name: 'Mod A', gen: modA, hidden: false, hash: '1'},
+      {id: 'c', name: 'Mod B', gen: modB, hidden: false, hash: '2'},
+    ]);
+
+    const cfg = res.merged.generate(new ScriptEvaluator(new Random(1)));
+    // Mod A's x=true must not be overwritten by Mod B's x=false!
+    expect(cfg.items.noStabs).toBe(true);
+    expect(cfg.enemies.permadeath).toBe(false);
+  });
+
+  it('applies blanket hidden semantics for nested hidden submodules with selective local reveal', () => {
+    const base = new ConfigGenerator();
+    base.items = new Config.ItemsGenerator();
+    base.items.noStabs = false;
+
+    const secretCfg = new ConfigGenerator();
+    secretCfg.hideConfig = true;
+    secretCfg.enemies = new Config.EnemiesGenerator();
+    secretCfg.enemies.permadeath = true;
+
+    const secretMod = new ModuleGenerator();
+    secretMod.title = 'Secret Sub';
+    secretMod.config = secretCfg;
+
+    const outerCfg = new ConfigGenerator();
+    outerCfg.modules = [secretMod];
+
+    const local = new ConfigGenerator();
+    local.items = new Config.ItemsGenerator();
+    local.items.noStabs = true;
+
+    const res = mergePresetLayers(
+      [
+        {id: 'b', name: 'Base', gen: base, hidden: false, hash: '0', isBase: true},
+        {id: 'o', name: 'Outer', gen: outerCfg, hidden: false, hash: '1'},
+      ],
+      local,
+    );
+
+    expect(res.hasHiddenLayer).toBe(true);
+    // Unrelated seed fields AND secret module's fields are both hidden (no leakage of which fields were touched)
+    expect(res.hiddenFields.has('enemies.permadeath')).toBe(true);
+    expect(res.hiddenFields.has('maps.addEastCave')).toBe(true);
+    // Local override on top reveals ONLY the field it explicitly sets
+    expect(res.hiddenFields.has('items.noStabs')).toBe(false);
+  });
 });

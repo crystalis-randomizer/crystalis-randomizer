@@ -117,20 +117,47 @@ function makeModuleVarName(name: string, used: Set<string>): string {
   return unique;
 }
 
+function extractAssignedVars(scripts: readonly string[]): string[] {
+  const vars: string[] = [];
+  for (const line of scripts) {
+    const m = /^\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=(?!=)/.exec(line);
+    if (m) vars.push(m[1]);
+  }
+  return vars;
+}
+
+/**
+ * Replaces identifier occurrences matching `renameMap` in an expression/script line,
+ * skipping string literals and member accesses (`.prop`).
+ */
+function renameVarsInExpr(expr: string, renameMap: ReadonlyMap<string, string>): string {
+  if (renameMap.size === 0) return expr;
+  return expr.replace(
+      /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\.)?([a-zA-Z_$][a-zA-Z0-9_$]*)/g,
+      (full, str: string | undefined, dot: string | undefined, ident: string | undefined) => {
+        if (str) return str;
+        if (dot || !ident) return full;
+        return renameMap.get(ident) ?? ident;
+      },
+  );
+}
+
 /**
  * Merges an ordered stack of partial preset/module layers plus local overrides
  * on top. Later layers override only the fields they explicitly set, leaving
  * unset fields untouched.
  *
- * If a layer has a `condition` expression (e.g. `"?"`, `"33%"`, `"chaos"`),
- * a single coupled script variable `mod_<name> = (<expr>)` is emitted into
- * `merged.scripts`, and every field set by that module references that shared
- * variable so all fields in the module roll together.
- *
- * Hidden semantics: when a layer with `hidden: true` is applied, all
- * seed-affecting fields become hidden/mystery. Any non-hidden layer stacked
- * after it (or `localOverrides` on top) reveals ONLY the specific fields it
- * explicitly sets.
+ * Supports:
+ * - Recursive nested submodules (`src.modules`), applying each container's
+ *   presets & own fields first, then its child `modules` in order.
+ * - Per-instantiation variable scoping (`_m<n>_<var>`) for module-local scripts
+ *   so independent modules never collide, while parent modules may pass their
+ *   own variables into child module conditions.
+ * - Compound parent/child conditions (`parentCondVar && (childCond)`), coupling
+ *   all fields of a conditional module (and its descendants) to shared script vars.
+ * - Blanket hidden semantics: when any layer or nested module is hidden, all
+ *   seed-affecting fields become hidden mysteries; later non-hidden layers or
+ *   local overrides reveal only the specific fields they explicitly set.
  */
 export function mergePresetLayers(
   layers: readonly PresetLayer[],
@@ -140,6 +167,7 @@ export function mergePresetLayers(
   const hiddenFields = new Set<string>();
   const fieldSource = new Map<string, string>();
   const usedVarNames = new Set<string>();
+  let moduleInstanceCounter = 0;
   let hasHiddenLayer = false;
   let baseFlags = '@Standard';
 
@@ -147,15 +175,33 @@ export function mergePresetLayers(
     src: ConfigGenerator,
     sourceName: string,
     isHiddenLayer: boolean,
-    condition?: string,
+    opts: {
+      condition?: string;
+      parentCondVar?: string;
+      parentRenameMap?: ReadonlyMap<string, string>;
+      scopeScripts: boolean;
+      depth: number;
+    },
   ) => {
-    const rawCond = (condition ?? '').trim().replace(/^=/, '').trim();
-    let condVar = '';
+    if (opts.depth > 16) return;
+
+    // Resolve this module's condition in the parent's variable scope,
+    // and compound with parentCondVar if nested inside a conditional module.
+    const rawCond = (opts.condition ?? '').trim().replace(/^=/, '').trim();
+    let effectiveCondVar = opts.parentCondVar || '';
     if (rawCond) {
-      const condExpr = rawCond === '?' ? '50%' : rawCond;
-      condVar = makeModuleVarName(sourceName, usedVarNames);
-      merged.scripts = [...(merged.scripts || []), `${condVar} = (${condExpr})`];
+      const baseExpr = rawCond === '?' ? '50%' : rawCond;
+      const rewrittenCond = opts.parentRenameMap
+        ? renameVarsInExpr(baseExpr, opts.parentRenameMap)
+        : baseExpr;
+      const condVar = makeModuleVarName(sourceName, usedVarNames);
+      const fullExpr = opts.parentCondVar
+        ? `(${opts.parentCondVar}) ? (${rewrittenCond}) : false`
+        : `(${rewrittenCond})`;
+      merged.scripts = [...(merged.scripts || []), `${condVar} = ${fullExpr}`];
+      effectiveCondVar = condVar;
     }
+
     if (isHiddenLayer) {
       hasHiddenLayer = true;
       for (const k of getAllSeedFieldKeys()) {
@@ -167,11 +213,72 @@ export function mergePresetLayers(
     if (src.race !== undefined) merged.race = src.race;
     if (src.seed !== undefined) merged.seed = src.seed;
     if (src.hideConfig) merged.hideConfig = true;
+
+    // Build per-instantiation variable rename map for module-local scripts
+    // so two modules (or a hidden module and local scripts) never collide.
+    const localRenameMap = new Map<string, string>();
+    if (opts.scopeScripts && src.scripts?.length) {
+      const instPrefix = `_m${++moduleInstanceCounter}_`;
+      for (const v of extractAssignedVars(src.scripts)) {
+        localRenameMap.set(v, `${instPrefix}${v}`);
+      }
+    }
+
+    if (src.scripts?.length) {
+      const rewrittenScripts = localRenameMap.size > 0
+        ? src.scripts.map(line => renameVarsInExpr(line, localRenameMap))
+        : [...src.scripts];
+      merged.scripts = [...(merged.scripts || []), ...rewrittenScripts];
+    }
+
+    const applyFieldValue = (
+      dstObj: Record<string, unknown>,
+      sf: FieldInfo<any, any>,
+      rawVal: unknown,
+      key: string,
+      isSeedSection: boolean,
+    ) => {
+      const val = (rawVal instanceof Script && localRenameMap.size > 0)
+        ? new Script(renameVarsInExpr(rawVal.script, localRenameMap))
+        : rawVal;
+
+      if (effectiveCondVar && isSeedSection && sf.isScriptable() && !sf.isRepeated() && !sf.isMap()) {
+        const prevVal = dstObj[sf.name];
+        const modExpr = valueToScriptExpr(sf, val);
+        const prevExpr = valueToScriptExpr(sf, prevVal);
+        if (modExpr && prevExpr) {
+          if (modExpr === 'true' && prevExpr === 'false') {
+            dstObj[sf.name] = new Script(effectiveCondVar);
+          } else if (modExpr === 'false' && prevExpr === 'true') {
+            dstObj[sf.name] = new Script(`!${effectiveCondVar}`);
+          } else {
+            dstObj[sf.name] = new Script(`${effectiveCondVar} ? ${modExpr} : ${prevExpr}`);
+          }
+        } else {
+          dstObj[sf.name] = val;
+        }
+      } else if (sf.isRepeated() && Array.isArray(val)) {
+        dstObj[sf.name] = [...val];
+      } else if (sf.isMap() && val instanceof Map) {
+        const prev = dstObj[sf.name];
+        const nextMap = prev instanceof Map ? new Map(prev) : new Map();
+        for (const [mk, mv] of val.entries()) nextMap.set(mk, mv);
+        dstObj[sf.name] = nextMap;
+      } else {
+        dstObj[sf.name] = val;
+      }
+      fieldSource.set(key, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
+      if (isSeedSection && !isHiddenLayer) {
+        hiddenFields.delete(key);
+      }
+    };
+
+    const dstRec = merged as unknown as Record<string, Record<string, unknown> | undefined>;
+
     if (src.presets?.length) {
       merged.presets = [...(merged.presets || []), ...src.presets];
       // Expand proto-level (preset.<name>) defaults so UI, Summary, and badges
       // reflect presets like VANILLA before applying explicit field overrides.
-      const dstRec = merged as unknown as Record<string, Record<string, unknown> | undefined>;
       for (const rawPreset of src.presets) {
         if (typeof rawPreset !== 'string') continue;
         const keyName = rawPreset.toLowerCase().replace(/_([a-z])/g, (_: string, c: string) => c.toUpperCase());
@@ -182,10 +289,7 @@ export function mergePresetLayers(
             const pval = (sf.preset as Record<string, unknown>)[keyName];
             if (pval === undefined) continue;
             if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
-            dstRec[sec]![sf.name] = pval;
-            const k = `${sec}.${sf.name}`;
-            fieldSource.set(k, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
-            if (!isHiddenLayer) hiddenFields.delete(k);
+            applyFieldValue(dstRec[sec]!, sf, pval, `${sec}.${sf.name}`, true);
           }
         }
         for (const sec of OPTION_SECTION_NAMES) {
@@ -197,19 +301,14 @@ export function mergePresetLayers(
             if (!merged.options) merged.options = new Config.OptionsGenerator();
             const dOpt = merged.options as unknown as Record<string, Record<string, unknown> | undefined>;
             if (!dOpt[sec]) dOpt[sec] = new secField.type.generatorCtor();
-            dOpt[sec]![sf.name] = pval;
-            fieldSource.set(`${sec}.${sf.name}`, sourceName);
+            applyFieldValue(dOpt[sec]!, sf, pval, `${sec}.${sf.name}`, false);
           }
         }
       }
     }
-    if (src.scripts?.length) {
-      merged.scripts = [...(merged.scripts || []), ...src.scripts];
-    }
 
     // Merge seed-affecting submessages field-by-field
     const srcRec = src as unknown as Record<string, Record<string, unknown> | undefined>;
-    const dstRec = merged as unknown as Record<string, Record<string, unknown> | undefined>;
     for (const sec of SEED_SECTION_NAMES) {
       const sObj = srcRec[sec];
       if (!sObj) continue;
@@ -221,36 +320,7 @@ export function mergePresetLayers(
         if (sf.isRepeated() && Array.isArray(val) && val.length === 0) continue;
         if (sf.isMap() && val instanceof Map && val.size === 0) continue;
         if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
-        if (condVar && sf.isScriptable() && !sf.isRepeated() && !sf.isMap()) {
-          const prevVal = dstRec[sec]![sf.name];
-          const modExpr = valueToScriptExpr(sf, val);
-          const prevExpr = valueToScriptExpr(sf, prevVal);
-          if (modExpr && prevExpr) {
-            if (modExpr === 'true' && prevExpr === 'false') {
-              dstRec[sec]![sf.name] = new Script(condVar);
-            } else if (modExpr === 'false' && prevExpr === 'true') {
-              dstRec[sec]![sf.name] = new Script(`!${condVar}`);
-            } else {
-              dstRec[sec]![sf.name] = new Script(`${condVar} ? ${modExpr} : ${prevExpr}`);
-            }
-          } else {
-            dstRec[sec]![sf.name] = val;
-          }
-        } else if (sf.isRepeated() && Array.isArray(val)) {
-          dstRec[sec]![sf.name] = [...val];
-        } else if (sf.isMap() && val instanceof Map) {
-          const prev = dstRec[sec]![sf.name];
-          const nextMap = prev instanceof Map ? new Map(prev) : new Map();
-          for (const [mk, mv] of val.entries()) nextMap.set(mk, mv);
-          dstRec[sec]![sf.name] = nextMap;
-        } else {
-          dstRec[sec]![sf.name] = val;
-        }
-        const key = `${sec}.${sf.name}`;
-        fieldSource.set(key, rawCond ? `${sourceName} (if ${rawCond})` : sourceName);
-        if (!isHiddenLayer) {
-          hiddenFields.delete(key);
-        }
+        applyFieldValue(dstRec[sec]!, sf, val, `${sec}.${sf.name}`, true);
       }
     }
 
@@ -268,9 +338,24 @@ export function mergePresetLayers(
           if (!merged.options) merged.options = new Config.OptionsGenerator();
           const dOpt = merged.options as unknown as Record<string, Record<string, unknown> | undefined>;
           if (!dOpt[sec]) dOpt[sec] = new secField.type.generatorCtor();
-          dOpt[sec]![sf.name] = val;
-          fieldSource.set(`${sec}.${sf.name}`, sourceName);
+          applyFieldValue(dOpt[sec]!, sf, val, `${sec}.${sf.name}`, false);
         }
+      }
+    }
+
+    // Recursively expand nested submodules (`src.modules`) in order.
+    if (src.modules?.length) {
+      for (const sub of src.modules) {
+        if (!sub?.config) continue;
+        const subName = sub.title || `${sourceName} (sub)`;
+        const subHidden = isHiddenLayer || Boolean(sub.config.hideConfig);
+        applyOne(sub.config, subName, subHidden, {
+          condition: sub.condition || undefined,
+          parentCondVar: effectiveCondVar || undefined,
+          parentRenameMap: localRenameMap.size > 0 ? localRenameMap : undefined,
+          scopeScripts: true,
+          depth: opts.depth + 1,
+        });
       }
     }
   };
@@ -279,10 +364,17 @@ export function mergePresetLayers(
     if (layer.baseFlags) baseFlags = layer.baseFlags;
     // Creator-owned hidden layers remain visible to the creator (while still exporting hideConfig=true).
     const redact = !layer.createdByMe && (layer.hidden || Boolean(layer.gen.hideConfig));
-    applyOne(layer.gen, layer.name, redact, layer.condition);
+    applyOne(layer.gen, layer.name, redact, {
+      condition: layer.condition,
+      scopeScripts: !layer.isBase,
+      depth: 0,
+    });
   }
   if (localOverrides) {
-    applyOne(localOverrides, 'Local', false);
+    applyOne(localOverrides, 'Local', false, {
+      scopeScripts: false,
+      depth: 0,
+    });
   }
 
   return {merged, hasHiddenLayer, hiddenFields, fieldSource, baseFlags};

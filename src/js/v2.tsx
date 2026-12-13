@@ -2386,8 +2386,6 @@ function App() {
           )}
         </p>
         <p class="muted">
-          Inspired by Crystalis's in-game name-entry computer, Final Fantasy Randomizer, and Super Metroid VARIA.
-          <br />
           <a href="index.html" style="color:#68b4ff;">Classic UI (index.html)</a> ·{' '}
           <a href="help.html" style="color:#68b4ff;">Help</a> ·{' '}
           <a href="https://discord.gg/ktyz5E6" style="color:#68b4ff;">Discord</a>

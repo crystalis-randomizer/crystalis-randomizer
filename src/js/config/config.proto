@@ -920,8 +920,7 @@ message Config {
        // NOTE: This adds a softlock risk in the logic if the warp point
        // isn't granted correctly. We could potentially add some other way
        // to warp back to this location in that case?
-       (preset.vanilla) = SHYRON__TEMPLE,
-       (unimplemented) = true];
+       (preset.vanilla) = SHYRON__TEMPLE];
     // How to randomize the item that triggers the thunder sword warp.
     optional ThunderSwordWarpItem thunder_sword_warp_item = 16
       [(default) = FIXED,

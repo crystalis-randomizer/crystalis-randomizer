@@ -1,4 +1,4 @@
-import {useState} from 'preact/hooks';
+import {useEffect, useState} from 'preact/hooks';
 import {EnumType, FieldInfo, Script} from '../config/runtime';
 import {formatEnumName, formatFieldName} from './presets';
 
@@ -535,6 +535,48 @@ function MapFieldControl(props: {
   );
 }
 
+/** Controlled script expression input that preserves in-progress edits across parent re-renders. */
+function ExprInput(props: {
+  displayValue: string;
+  disabled?: boolean;
+  onCommit: (raw: string) => void;
+}) {
+  const {displayValue, disabled, onCommit} = props;
+  const [draft, setDraft] = useState(displayValue);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(displayValue);
+  }, [displayValue, focused]);
+
+  return (
+    <input
+      type="text"
+      class="expr-input"
+      disabled={disabled}
+      value={focused ? draft : displayValue}
+      onFocus={() => {
+        setDraft(displayValue);
+        setFocused(true);
+      }}
+      onInput={(e: any) => setDraft(String(e.currentTarget.value))}
+      onBlur={() => {
+        setFocused(false);
+        if (draft !== displayValue) onCommit(draft.trim());
+      }}
+      onKeyDown={(e: any) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(displayValue);
+          setFocused(false);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 export function FieldControl(props: {
   field: FieldInfo<any, any>;
   value: unknown;
@@ -646,13 +688,10 @@ export function FieldControl(props: {
 
     if (isScript) {
       return (
-        <input
-          type="text"
-          class="expr-input"
+        <ExprInput
+          displayValue={'=' + formatScriptForDisplay((value as Script).script)}
           disabled={disabled}
-          value={'=' + formatScriptForDisplay((value as Script).script)}
-          onChange={(e: any) => {
-            const raw = String(e.currentTarget.value).trim();
+          onCommit={raw => {
             if (!raw) {
               onChange(hasLocalOverride ? undefined : concreteDefVal);
             } else {

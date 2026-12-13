@@ -2310,7 +2310,8 @@ function App() {
         </div>
       );
     }
-    const scriptsText = (localOverrides.scripts || gen.scripts || []).join('\n');
+    const baseScripts = baseMerged.merged.scripts || [];
+    const localScriptsText = (localOverrides.scripts || []).join('\n');
     let previewJson = '';
     let previewErr = '';
     try {
@@ -2325,21 +2326,31 @@ function App() {
           <span>Coupled Scripts & Expression Tester</span>
           <span class="muted">jsep expressions</span>
         </h2>
+        {baseScripts.length > 0 && (
+          <div style="margin-bottom: 10px;">
+            <h3>From Active Preset & Conditional Modules (read-only)</h3>
+            <p class="muted" style="margin: 2px 0 4px;">
+              Edit module conditions directly on each module chip's <code>[?]</code> box.
+            </p>
+            <pre class="code-box" style="max-height: 140px;">{baseScripts.join('\n')}</pre>
+          </div>
+        )}
+        <h3>Local Scripts</h3>
         <p class="muted">
-          Define shared variables here (one per line, e.g. <code>chaos = rand() &lt; 0.5</code>),
+          Define shared local variables here (one per line, e.g. <code>chaos = 50%</code>),
           then reference them in any field with <code>=chaos</code>.
         </p>
         <textarea
-          rows={6}
+          rows={5}
           style="width:100%;"
-          placeholder="myRoll = rand() < 0.5"
-          value={scriptsText}
+          placeholder="myRoll = 50%"
+          value={localScriptsText}
           onChange={(e: any) => {
             const lines = String(e.currentTarget.value)
                 .split('\n')
                 .map(s => s.trim())
                 .filter(Boolean);
-            updateLocal(d => { d.scripts = lines; });
+            updateLocal(d => { d.scripts = lines.length ? lines : undefined; });
           }}
         />
         <h3>Live Roll Preview</h3>

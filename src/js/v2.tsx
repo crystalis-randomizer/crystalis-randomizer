@@ -2088,7 +2088,7 @@ function App() {
             sectionId: s.id, section: s.label, fieldName: f.name,
             field: formatFieldName(f.name), val: formatted, kind: 'changed-rand', source: src, isUnimpl,
           });
-        } else if (f.isRepeated() || f.isMap() || v !== getFieldDefault(f) || isHidden) {
+        } else if (f.isRepeated() || f.isMap() || v !== getFieldDefault(f) || isHidden || src === 'Local') {
           diffs.push({
             sectionId: s.id,
             section: s.label,

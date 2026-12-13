@@ -1182,6 +1182,7 @@ export class FlagSet {
     // MONSTERS
     set(Monsters.RandomizeWeaknesses, x => enemies().enemyWeaknesses = x, {
       '?': Config.Enemies.enemyWeaknesses.preset.mystery,
+      false: Randomization.VANILLA,
       true: Randomization.SHUFFLE,
     });
     set(Monsters.OopsAllMimics, x => enemies().itemsFromMimics = x, {
@@ -1190,15 +1191,19 @@ export class FlagSet {
     });
     set(Monsters.TowerRobots, x => enemies().robotsOutsideTower = x, {
       '?': Config.Enemies.robotsOutsideTower.preset.mystery,
+      false: 0,
       true: 0.08,
     });
 
     // EASY MODE
     set(EasyMode.NoShuffleMimics, x => placement().mimics = x, {
       '?': new Script('rand(2)'), // vanilla or shuffle
-      false: Randomization.VANILLA,
+      true: Randomization.VANILLA,
     });
-    set(EasyMode.PreserveUniqueChecks, x => placement().shuffleMimicsWithKeyItems = x, {
+    set(EasyMode.PreserveUniqueChecks, x => {
+      placement().shuffleMimicsWithKeyItems = x;
+      placement().shuffleConsumablesWithKeyItems = x;
+    }, {
       '?': any,
       true: false,
     });
@@ -1220,15 +1225,13 @@ export class FlagSet {
     });
     set(EasyMode.NoCommunityJokes, x => fun(options()).communityJokes = x, {
       '?': any,
-      false: 0,
-      true: Config.Fun.communityJokes.default,
+      true: 0,
     });
 
     // NO GUARANTEES
     set(NoGuarantees.BattleMagic, x => placement().ensureMinimumSwordLevelBeforeTetrarchs = x, {
       '?': new Script('1+2*rand(1)'),
-      true: 3,
-      false: 1,
+      true: 1,
     });
     set(NoGuarantees.MatchingSword, x => enemies().tinkMode = x, {
       '?': new Script('rand()*2'), // FORBID or ALLOW, don't require.
@@ -1236,11 +1239,11 @@ export class FlagSet {
     });
     set(NoGuarantees.Barrier, x => placement().ensureBarrierBeforeStatues = x, {
       '?': Config.Placement.ensureBarrierBeforeStatues.preset.mystery,
-      true: true,
+      true: false,
     });
     set(NoGuarantees.GasMask, x => placement().ensureGasMaskBeforeSwamp = x, {
       '?': Config.Placement.ensureGasMaskBeforeSwamp.preset.mystery,
-      true: true,
+      true: false,
     });
 
     // HARD MODE
@@ -1275,7 +1278,7 @@ export class FlagSet {
     // VANILLA
     set(Vanilla.Dyna, x => enemies().buffDyna = x, {
       '?': Config.Enemies.buffDyna.preset.mystery,
-      false: true,
+      true: false,
     });
     set(Vanilla.BonusItems, x => items().vanillaBonusItems = x, {
       // TODO - add_speed_boots, hazmat_suit, adjust_tornado_speed, rabbit_boots_charge_while_walking

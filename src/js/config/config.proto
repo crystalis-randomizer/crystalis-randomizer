@@ -795,8 +795,7 @@ message Config {
     // but has been split out into a separate option.
     optional bool draygon2_requires_all_swords = 9
       [(default) = false,
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
     // If this is set, Draygon 2 will _not_ spawn unless the player has
     // defeated all other major bosses first (specifically, both forms of
@@ -809,8 +808,7 @@ message Config {
        (preset.casual) = false,
        (preset.classic) = false,
        (preset.tournament_2023) = "=?",
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
     // If this is set, Draygon 2 will spawn in his final form immediately
     // upon entering his screen.  The Bow of Truth becomes a no-use item.
@@ -890,13 +888,11 @@ message Config {
     optional bool add_east_cave_northeast_exit = 4
       [(default) = true,
        (preset.vanilla) = false,
-       (preset.mystery) = "=rand()<.7",
-       (unimplemented) = true];
+       (preset.mystery) = "=rand()<.7"];
     optional bool add_east_cave_southwest_exit = 5
       [(default) = true,
        (preset.vanilla) = false,
-       (preset.mystery) = "=rand()<.7",
-       (unimplemented) = true];
+       (preset.mystery) = "=rand()<.7"];
 
     // Connects Lime Tree Valley directly to Valley of Wind (when East Cave is disabled).
     optional bool add_wind_lime_passage = 6
@@ -907,8 +903,7 @@ message Config {
 
     optional bool reversible_swan_gate = 7
       [(default) = true,
-       (preset.vanilla) = false,
-       (unimplemented) = true];
+       (preset.vanilla) = false];
     // Turns caves, dungeons, and palaces pitch black (except sprites and HUD).
     optional bool blackout = 8
       [(default) = false,
@@ -1025,8 +1020,7 @@ message Config {
     // Only applies when "shuffle_goa_floor_connections" is enabled.
     optional bool reverse_goa_floor_directions = 21
       [(default) = true,
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
       // optional float mirror_caves = 10
       //   [(type) = "u8/128",

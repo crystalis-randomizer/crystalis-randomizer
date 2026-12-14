@@ -61,7 +61,8 @@ function flip(e: Exit2, random: Random) {
   e[3] = undefined;
 }
 
-export function shuffleGoa(rom: Rom, random: Random, predetermined?: ShuffleData) {
+export function shuffleGoa(
+    rom: Rom, random: Random, predetermined?: ShuffleData, allowReverse = true) {
   const $ = rom.locations;
   let floors = [0, 1, 2, 3];
   if (predetermined?.goaFloors.length) {
@@ -92,7 +93,7 @@ export function shuffleGoa(rom: Rom, random: Random, predetermined?: ShuffleData
 
   for (const f of floors) {
     const flexible = up || entrances[f][3] || a[a.length - 1][3];
-    let reverse = flexible ? random.pick([false, true]) : true;
+    let reverse = allowReverse && flexible ? random.pick([false, true]) : !flexible;
     if (predetermined?.goaFloors.length) {
       reverse = predetermined.goaFloors[a.length - 1][1];
     }

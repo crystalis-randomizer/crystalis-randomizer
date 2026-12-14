@@ -17,6 +17,7 @@ interface EastCaveOptions {
 interface Options {
   eastCave?: EastCaveOptions;
   classicLimeTreeToLeaf?: boolean;
+  reversibleSwanGate?: boolean;
 }
 
 export function standardMapEdits(rom: Rom, opts: Options) {
@@ -26,7 +27,9 @@ export function standardMapEdits(rom: Rom, opts: Options) {
     connectLimeTreeToLeaf(rom);
   }
   addTowerExit(rom);
-  reversibleSwanGate(rom);
+  if (opts.reversibleSwanGate) {
+    reversibleSwanGate(rom);
+  }
   shrinkMado2(rom);
   removeUnusedGoaKensuExits(rom);
   adjustAbductionTrigger(rom);
@@ -38,17 +41,29 @@ export function standardMapEdits(rom: Rom, opts: Options) {
 
 export namespace standardMapEdits {
   export function generateOptions(flags: FlagSet, random: Random, predetermined?: ShuffleData): Options {
-    const options: Options = {};
+    const options: Options = {
+      reversibleSwanGate: flags.config.maps.reversibleSwanGate,
+    };
     if (flags.config.maps.addEastCave) {
       options.eastCave = {};
       const exits: EastCaveExit[] = ['cordel', 'lime', 'goa', 'desert'];
       if (predetermined?.gbcCaveExits.length) {
-        options.eastCave.exit1 = exits[predetermined.gbcCaveExits[0]];
-        options.eastCave.exit2 = exits[predetermined.gbcCaveExits[1]];
+        if (flags.config.maps.addEastCaveNortheastExit) {
+          options.eastCave.exit1 = exits[predetermined.gbcCaveExits[0]];
+        }
+        if (flags.config.maps.addEastCaveSouthwestExit) {
+          options.eastCave.exit2 = exits[predetermined.gbcCaveExits[1]];
+        }
       } else {
         let i = random.nextInt(4);
-        [options.eastCave.exit1] = exits.splice(i, 1);
-        options.eastCave.exit2 = random.pick(exits);
+        const [exit1] = exits.splice(i, 1);
+        const exit2 = random.pick(exits);
+        if (flags.config.maps.addEastCaveNortheastExit) {
+          options.eastCave.exit1 = exit1;
+        }
+        if (flags.config.maps.addEastCaveSouthwestExit) {
+          options.eastCave.exit2 = exit2;
+        }
       }
     } else if (flags.config.maps.addWindLimePassage) {
       options.classicLimeTreeToLeaf = true;

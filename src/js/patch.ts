@@ -319,7 +319,9 @@ async function shuffleInternal(rom: Uint8Array,
     shuffleShops(parsed, flags, random, predetermined);
   }
 
-  if (config.maps.shuffleGoaFloorConnections) shuffleGoa(parsed, random, predetermined); // NOTE: must be before shuffleMazes!
+  if (config.maps.shuffleGoaFloorConnections) {
+    shuffleGoa(parsed, random, predetermined, config.maps.reverseGoaFloorDirections); // NOTE: must be before shuffleMazes!
+  }
   updateWalls(s);
   crumblingPlatforms(parsed, random);
 

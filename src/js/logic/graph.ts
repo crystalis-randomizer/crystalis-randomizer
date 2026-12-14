@@ -373,7 +373,7 @@ ATTEMPT:
         let weight = weights.slots.get(i) || 0;
         if (areaDistribution) {
           const slotInfo = this.slotInfoFromIndex(i);
-          if (slotInfo) weight += areaCounts.count(slotInfo.area) * areaDistribution;
+          if (slotInfo) weight -= areaCounts.count(slotInfo.area) * areaDistribution;
         }
         return [weight, i] as [number, SlotIndex];
       });
@@ -405,7 +405,6 @@ ATTEMPT:
           checked.add(slot);
           const slotInfo = this.slotInfoFromIndex(slot);
           if (!slotInfo || !this.fits(slotInfo, itemInfo, flagset)) continue;
-          areaCounts.delete(slotInfo.area);
           const previousItem = fill.replace(slot, bit) ?? die();
           has = Bits.with(has, previousItem);
           items.push(previousItem);

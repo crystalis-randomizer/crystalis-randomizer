@@ -82,6 +82,53 @@ LoadFromExtendedTable:
   sta $16
 .assert * = $829d
 
+;; Metasprite data now has a per-frame pointer table after the header
+;; [size, frameMask, frame0 lo, frame0 hi, frame1 lo, frame1 hi, ...]
+;; so the frame is a table lookup instead of multiplying frame * size * 4.
+;; This replaces the old multiply code.
+.org $82b9
+DrawMetaspriteLookupFrame:
+  ; A = sprite count, y = 0
+  sta $17
+  iny
+  lda ObjectAnimationCounter,x ; step counter picks the animation frame
+  lsr
+  lsr
+  lsr
+  and ($15),y ; frameMask
+  asl
+  tay
+  iny
+  iny
+  lda ($15),y
+  sta $18 ; temp, overwritten below with $380,x << 1
+  iny
+  lda ($15),y
+  sta $16
+  lda $18
+  sta $15
+  ; Replaces the vanilla setup at $8301 to shave off some more cycles
+  ; $18 = $380,x << 1
+  ; $19 = behind bg bit
+  lda ObjectOnScreen,x
+  asl
+  sta $18
+  and #$20
+  sta $19
+  ; $1a = $320,x + ($380,x:20 << 1)
+  ; Vanilla added in $1a, which was always 0 and read $380,x again
+  ; even though $18 already has that bit at $40.
+  lda $18
+  and #$40
+  clc
+  adc ObjectDeathChain,x
+  sta $1a
+  ; Vanilla stored a knockback flag in $1d here, but nothing ever reads it.
+  ldx $10 ; next OAM slot
+  ldy #$00 ; ($15) points directly at the frame's sprites now
+  jmp $832d
+FREE_UNTIL $832d
+
 ; This is a bit of a hack, normally we would make this a reloc function, but it needs
 ; to be placed in 1c, and the linker places chunks from largest to smallest. So
 ; by the time it gets to this chunk, its already filled all of 1c and throws an error

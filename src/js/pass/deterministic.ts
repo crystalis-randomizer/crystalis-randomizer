@@ -162,6 +162,7 @@ export function deterministic(s: Shuffle): void {
   fixCrystalis(s);
   if (config.quality.fixOpelStatue) fixOpelStatue(rom);
   if (config.enemies.fixCoinSprites) fixCoinSprites(rom);
+  moveRageGraphics(rom);
   fixChests(rom);
   preventBossSoftlocks(rom);
 
@@ -499,6 +500,28 @@ function fixCoinSprites(rom: Rom): void {
     }
   }
   rom.objects[0x0c].metasprite = 0xa9;
+}
+
+/**
+ * Rage uses 32 tiles in the NPC banks; move him out to two unused tile chunks
+ * to free space for other NPCs in NPC shuffle.
+ */
+function moveRageGraphics(rom: Rom): void {
+  const [bank] = rom.locations.LimeTreeLake.spritePatterns;
+  for (let i = 0; i < 0x10; i++) {
+    rom.patterns.set(0x2f << 6, 0x20 | i,
+                     rom.patterns.get(bank << 6, 0x20 | i).pixels);
+    rom.patterns.set(0x73 << 6, 0x10 | i,
+                     rom.patterns.get(bank << 6, 0x30 | i).pixels);
+  }
+  rom.locations.LimeTreeLake.spritePatterns = [0x2f, 0x73];
+  for (const id of [0xb0, 0xb1, 0xba, 0xbb]) {
+    for (const frame of rom.metasprites[id].sprites) {
+      for (const sprite of frame) {
+        if (sprite[0] !== 0x80 && sprite[3] >= 0xb0) sprite[3] += 0x20;
+      }
+    }
+  }
 }
 
 /**

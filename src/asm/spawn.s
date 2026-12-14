@@ -425,13 +425,17 @@ ComputeEnemyStats:
   and #$f8
   cmp #$58
   bne +
-   ;; Zero out exp and gold
+   ;; Zero out gold (and exp if _NO_EXP_IN_TOWER) in Tower ($58..$5f)
    lda ObjectGold,x
    and #$0f
    sta ObjectGold,x
+.ifdef _NO_EXP_IN_TOWER
    lda #$00
    sta ObjectExp,x
    beq @RescaleDone ; unconditional
+.else
+   jmp @RescaleExp
+.endif
    ;; ------------
 + lda ObjectGold,x
   and #$f0

@@ -1198,6 +1198,11 @@ message Config {
        (preset.hardcore) = true,
        (preset.full_stupid) = true];
 
+    // Whether enemies inside the Tower ($58-$5f) grant no EXP (vanilla behavior).
+    optional bool no_exp_in_tower = 22
+      [(default) = true,
+       (preset.casual) = false];
+
     // TODO - make this enum, and then we only spawn the given enemies anywhere
     // (i.e. "oops all robots", "oops all flail guys", etc)
     // repeated EnemyName only_spawn = 16;

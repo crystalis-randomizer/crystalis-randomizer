@@ -158,6 +158,11 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v === Config.Maps.WildWarp.FIXED,
       hint: 'if Wild Warp = Fixed',
     },
+    wildWarpInLogic: {
+      parent: 'wildWarp',
+      when: v => v !== Config.Maps.WildWarp.MEZAME,
+      hint: 'if Wild Warp ≠ Mezame',
+    },
     addEastCaveNortheastExit: {
       parent: 'addEastCave',
       when: v => v === true,

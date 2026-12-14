@@ -279,8 +279,9 @@ message Config {
     // separated during the check sort.  The checks will be shuffled
     // and successive checks after the first in each area will be
     // penalized by this amount, in units of progression item count.
+    // A negative value encourages clumping progression items into fewer areas.
     optional float check_distribution_weight = 4
-      [(type) = "f8:0.3.1.1",  // 0.2.3.-1 ?
+      [(type) = "f8:1.3.1.4",
        (min) = -10, (max) = 10,
        (default) = 2];
 

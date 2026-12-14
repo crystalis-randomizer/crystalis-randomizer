@@ -483,17 +483,37 @@ ATTEMPT:
 
     for (const [itemId, info] of this.itemInfos) {
       if (fill.hasValue(itemId)) continue;
-      if (randomizeConsumables && info.consumable) {
+      if (info.consumable) {
         consumablePool.push([itemId, info]);
-        continue;
+        if (randomizeConsumables) continue;
       }
       let index = 2;
       if (info.losable && info.preventLoss) index = 1;
       if (flagset.preserveUniqueChecks() && info.unique) index = 0;
       itemPasses[index].push([itemId, info]);
     }
+    for (const [slotId, info] of this.slotInfos) {
+      if (fill.has(slotId)) continue;
+      const index = info.lossy && info.preventLoss ? 0 : 1;
+      slotPasses[index].push(slotId);
+    }
+
+    const sc = iters.count(iters.concat(...slotPasses));
     if (randomizeConsumables && consumablePool.length) {
-      for (let i = 0; i < consumablePool.length; i++) {
+      const needed = sc - iters.count(iters.concat(...itemPasses));
+      for (let i = 0; i < needed; i++) {
+        const [pickedId, pickedInfo] = random.pick(consumablePool);
+        const worldBits = pickedId & ~0xffffff;
+        const itemId = ((pickedInfo.baseItemId ?? (pickedId & 0xffffff)) | worldBits) as ItemId;
+        const index = pickedInfo.losable && pickedInfo.preventLoss ? 1 : 2;
+        itemPasses[index].push([itemId, pickedInfo]);
+      }
+    } else if (consumablePool.length) {
+      // If mimic_count was reduced below vanilla, extra chests were turned into
+      // consumables (sharing base ItemGet IDs), leaving sc > ic. Top up with
+      // random consumables from the pool so every slot gets filled.
+      const extra = sc - iters.count(iters.concat(...itemPasses));
+      for (let i = 0; i < extra; i++) {
         const [pickedId, pickedInfo] = random.pick(consumablePool);
         const worldBits = pickedId & ~0xffffff;
         const itemId = ((pickedInfo.baseItemId ?? (pickedId & 0xffffff)) | worldBits) as ItemId;
@@ -501,17 +521,11 @@ ATTEMPT:
         itemPasses[index].push([itemId, pickedInfo]);
       }
     }
-    for (const [slotId, info] of this.slotInfos) {
-      if (fill.has(slotId)) continue;
-      const index = info.lossy && info.preventLoss ? 0 : 1;
-      slotPasses[index].push(slotId);
-    }
     for (const pass of [...itemPasses, ...slotPasses]) {
       random.shuffle(pass);
     }
 
     const n = (si: number) => this.checkName(si);
-    const sc = iters.count(iters.concat(...slotPasses));
     const ic = iters.count(iters.concat(...itemPasses));
     if (ic > sc) {
       console.log(`Slots ${sc}:\n  ${[...iters.concat(...slotPasses)].map(n).join('\n  ')}`);

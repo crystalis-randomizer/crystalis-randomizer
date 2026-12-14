@@ -131,4 +131,42 @@ describe('Placement.consumables and allow_lost_opel', () => {
       expect(count).toBe(1);
     }
   });
+
+  test('mimic_count controls exact mimic count for SHUFFLE (0, 5, 15) and biases RANDOM', async () => {
+    const patch = await import(path.join(ROOT, 'target/debug/js/patch.js'));
+    const countMimics = (rom: any) => {
+      let n = 0;
+      for (const loc of rom.locations) {
+        if (!loc.used) continue;
+        for (const spawn of loc.spawns) {
+          if (spawn.isChest() && rom.slots[spawn.id] >= 0x70) n++;
+        }
+      }
+      return n;
+    };
+
+    for (const target of [0, 5, 15]) {
+      const g = ConfigGenerator.fromJson({
+        presets: [Config.Preset.STANDARD],
+        placement: {
+          mimics: Config.Randomization.SHUFFLE,
+          mimicCount: target,
+        },
+      });
+      await patch.shuffle(VANILLA_ROM.slice(), 2000 + target, FlagSet.fromConfig(g));
+      const rom = (globalThis as any).rom;
+      expect(countMimics(rom)).toBe(target);
+    }
+
+    // RANDOM with mimicCount = 0 should yield 0 mimics.
+    const gZero = ConfigGenerator.fromJson({
+      presets: [Config.Preset.STANDARD],
+      placement: {
+        mimics: Config.Randomization.RANDOM,
+        mimicCount: 0,
+      },
+    });
+    await patch.shuffle(VANILLA_ROM.slice(), 3000, FlagSet.fromConfig(gZero));
+    expect(countMimics((globalThis as any).rom)).toBe(0);
+  });
 });

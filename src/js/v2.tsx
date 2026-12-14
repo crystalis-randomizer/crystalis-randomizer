@@ -246,6 +246,150 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
   },
 };
 
+const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; fields: readonly string[]}>>> = {
+  placement: [
+    {
+      title: 'Algorithm & Weighting',
+      fields: ['algorithm', 'checkBeta', 'itemBeta', 'checkDistributionWeight', 'allReachable'],
+    },
+    {
+      title: 'Mimics & Consumables',
+      fields: [
+        'mimics', 'mimicCount', 'shuffleMimicsWithKeyItems',
+        'consumables', 'shuffleConsumablesWithKeyItems', 'allowLostOpel',
+      ],
+    },
+    {
+      title: 'Logic Guarantees',
+      fields: [
+        'earlySword',
+        'ensureGasMaskBeforeSwamp', 'ensureGasMaskBeforeInsect',
+        'ensureBarrierBeforeStatues', 'ensureRefreshBeforeBosses',
+        'ensureMinimumSwordLevelBeforeTetrarchs', 'ensureOffensiveUpgradeBeforeTetrarchs',
+      ],
+    },
+  ],
+  items: [
+    {
+      title: 'Swords & Charging',
+      fields: [
+        'swordLevelForWalls', 'noStabs',
+        'chargeSpeed', 'chargeWhileWalkingSpeed', 'chargeWithItemSpeed', 'chargeWhileWalkingWithItemSpeed',
+        'warriorRingTurret', 'warriorRingTurretDelay', 'warriorRingTurretFreeShotFrequency',
+      ],
+    },
+    {
+      title: 'Consumables & Recovery',
+      fields: [
+        'medicalHerbHeal', 'fruitOfPowerMp', 'magicRingMp',
+        'deosPendantMpRestoreSpeed', 'deosPendantMpRestoreWhileWalkingSpeed',
+        'psychoArmorHealSpeed', 'psychoArmorHealWhileWalkingSpeed',
+      ],
+    },
+    {
+      title: 'Armor, Shields & Equipment',
+      fields: [
+        'hazmatSuit', 'addSpeedBoots', 'rabbitBootsChargeWhileWalking',
+        'ceramicShieldPreventsParalysis', 'sacredShieldPreventsCurse',
+        'balancedArmorDefense', 'capArmorDefenseByLevel', 'armorDefense',
+      ],
+    },
+    {
+      title: 'Magic & Misc',
+      fields: ['unidentifiedItems', 'adjustTornadoSpeed', 'nerfFlightStab'],
+    },
+  ],
+  maps: [
+    {
+      title: 'Shuffling & Connections',
+      fields: [
+        'shuffleHouseEntrances', 'shuffleTowerMesia',
+        'shuffleAreaConnections', 'dungeonMaps',
+        'shuffleGoaFloorConnections', 'reverseGoaFloorDirections',
+        'wallElements',
+      ],
+    },
+    {
+      title: 'Map Edits & Shortcuts',
+      fields: [
+        'mezameChests',
+        'addEastCave', 'addEastCaveNortheastExit', 'addEastCaveSouthwestExit',
+        'addWindLimePassage', 'reversibleSwanGate', 'blackout',
+      ],
+    },
+    {
+      title: 'Wild Warp',
+      fields: ['wildWarp', 'wildWarpCount', 'wildWarpLocations', 'wildWarpInLogic'],
+    },
+  ],
+  triggers: [
+    {
+      title: 'Endgame & Draygon 2',
+      fields: [
+        'draygon2RequiresAllSwords', 'draygon2RequiresAllBosses',
+        'draygon2SpawnsWithoutBowOfTruth', 'draygon2PortalAtStart',
+      ],
+    },
+    {
+      title: 'Ocean, Dolphin & Story',
+      fields: [
+        'whirlpoolItemRequiresCalmSea', 'rideDolphin', 'spawnFisherman',
+        'spawnBeachKensu', 'beachKensuGivesItem', 'deoRequiresTelepathy',
+      ],
+    },
+    {
+      title: 'Thunder Sword Warp',
+      fields: ['thunderSwordWarp', 'thunderSwordWarpLocation'],
+    },
+  ],
+  enemies: [
+    {
+      title: 'Spawns & Placement',
+      fields: ['randomizeEnemies', 'robotsOutsideTower', 'randomizeFlyerSpawns', 'paletteSwap', 'itemsFromMimics'],
+    },
+    {
+      title: 'Stats, Scaling & Weaknesses',
+      fields: [
+        'randomizeStats', 'randomizeBossStats', 'rewardVariance',
+        'enemyWeaknesses', 'changeWeaknessCount', 'allowDraygonImmunity', 'allowRobotImmunity',
+        'tetrarchWeaknesses', 'tinkMode', 'removeLevelMinimums',
+        'expScalingFactor', 'initialEnemyDamageScalingFactor',
+      ],
+    },
+    {
+      title: 'Tower & Bosses',
+      fields: ['noExpInTower', 'maxScalingInTower', 'buffDyna', 'nerfMado2'],
+    },
+    {
+      title: 'Challenge',
+      fields: ['permadeath'],
+    },
+  ],
+  towns: [
+    {
+      title: 'Shops & Economy',
+      fields: ['shopContents', 'rescalePrices', 'priceVariation', 'initialMoney', 'initialMoneySource'],
+    },
+    {
+      title: 'NPCs, Trades & Warping',
+      fields: ['shuffleTrades', 'shuffleNpcs', 'warpFromAnywhere', 'zombieWarp'],
+    },
+  ],
+  quality: [
+    {
+      title: 'Controls & HUD',
+      fields: [
+        'autoEquipBracelet', 'quickSwapSword', 'quickWildWarp',
+        'colorSwordByElement', 'updateHud', 'enemyHpInHud', 'statTracking',
+      ],
+    },
+    {
+      title: 'Bugfixes',
+      fields: ['fixScreenShake', 'fixBlizzardDespawn', 'fixOpelStatue', 'fixSwordMagicMp', 'fixVampireSpeed'],
+    },
+  ],
+};
+
 function evaluateFieldDep(
   section: SectionKey,
   fieldName: string,
@@ -1321,9 +1465,42 @@ function App() {
             })}
           </div>
         )}
-        <div class="field-list">
-          {renderGroupedFields(implFields)}
-        </div>
+        {(() => {
+          const groups = SECTION_GROUPS[key];
+          if (!groups) {
+            return (
+              <div class="field-list">
+                {renderGroupedFields(implFields)}
+              </div>
+            );
+          }
+          const byName = new Map(implFields.map(f => [f.name, f]));
+          const used = new Set<string>();
+          const sections: Array<{title: string; fields: FieldInfo<any, any>[]}> = [];
+          for (const g of groups) {
+            const list: FieldInfo<any, any>[] = [];
+            for (const name of g.fields) {
+              const f = byName.get(name);
+              if (f && !used.has(name)) {
+                used.add(name);
+                list.push(f);
+              }
+            }
+            if (list.length > 0) sections.push({title: g.title, fields: list});
+          }
+          const remaining = implFields.filter(f => !used.has(f.name));
+          if (remaining.length > 0) {
+            sections.push({title: 'Other', fields: remaining});
+          }
+          return sections.map(sec => (
+            <div class="field-subgroup" key={sec.title}>
+              <h4 class="subgroup-title">{sec.title}</h4>
+              <div class="field-list">
+                {renderGroupedFields(sec.fields)}
+              </div>
+            </div>
+          ));
+        })()}
         {key === 'fun' && (
           <div style="margin-top: 16px;">
             <h3>Player Sprite</h3>

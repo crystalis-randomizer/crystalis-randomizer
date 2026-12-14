@@ -111,9 +111,11 @@ describe.skipIf(!existsSync(ROM_PATH))('rescaleMonsters randomizeStats', () => {
     expect(mimic[17]).toBeGreaterThanOrEqual(16);
     expect(mimic[17]).toBeLessThanOrEqual(110);
 
-    // Giant Red Slime ($69) and Kelbesque ($68) untouched
+    // Giant Red Slime ($69) and Dyna ($a4) untouched; Kelbesque ($68) randomized with bosses
     expect(rom.objects[0x69].data[6]).toBe(40);
-    expect(rom.objects[0x68].data[6]).toBe(12);
+    expect(rom.objects[0xa4].data[6]).toBe(32);
+    expect(rom.objects[0x68].data[6]).toBeGreaterThanOrEqual(8);
+    expect(rom.objects[0x68].data[6]).toBeLessThanOrEqual(28);
   });
 
   it('supports SHUFFLE mode cleanly across seeds', () => {

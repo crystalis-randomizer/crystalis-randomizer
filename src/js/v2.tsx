@@ -80,6 +80,7 @@ function listEditableFields(desc: MessageType<any, any>, includeUnimplemented = 
   for (const f of desc.fieldsById.values()) {
     if (f.type instanceof MessageType) continue;
     if (f.name === 'scripts' || f.name === 'presets') continue;
+    if (f.options.hidden) continue;
     if (!includeUnimplemented && f.options.unimplemented) continue;
     out.push(f);
   }
@@ -215,10 +216,8 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
     },
     rewardVariance: {
       parent: 'randomizeStats',
-      when: (v, getVal) =>
-        v !== Config.Randomization.VANILLA ||
-        getVal('randomizeBossStats') !== Config.Randomization.VANILLA,
-      hint: 'if Randomize Stats or Randomize Boss Stats ≠ Vanilla',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Randomize Stats ≠ Vanilla',
     },
   },
   towns: {

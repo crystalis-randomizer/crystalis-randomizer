@@ -1201,7 +1201,10 @@ message Config {
     // SHUFFLE permutes existing stat blocks across monsters; RANDOM rolls fresh
     // stats within normal empirical bounds.
     optional Randomization randomize_stats = 23
-      [(default) = VANILLA,
+      [(default) = RANDOM,
+       (preset.vanilla) = VANILLA,
+       (preset.casual) = VANILLA,
+       (preset.classic) = VANILLA,
        (preset.mystery) = "=?"];
 
     // Randomize boss combat stats (HP/hits, attack, defense) and recompute
@@ -1210,12 +1213,12 @@ message Config {
     // within boss empirical bounds.
     optional Randomization randomize_boss_stats = 25
       [(default) = VANILLA,
-       (preset.mystery) = "=?"];
+       (hidden) = true];
 
-    // Controls how much enemy/boss EXP and gold rewards deviate from the
-    // difficulty-based target when randomize_stats or randomize_boss_stats is
-    // enabled: 0 = strictly difficulty-scaled, small values = bell-curve
-    // variation around target, 1 = completely uniform and uncorrelated.
+    // Controls how much enemy EXP and gold rewards deviate from the
+    // difficulty-based target when randomize_stats is enabled: 0 = strictly
+    // difficulty-scaled, small values = bell-curve variation around target,
+    // 1 = completely uniform and uncorrelated.
     optional float reward_variance = 24
       [(min) = 0, (max) = 1,
        (default) = 0.25];

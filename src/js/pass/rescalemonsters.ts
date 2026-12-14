@@ -175,8 +175,13 @@ export function rescaleMonsters(s: Shuffle) {
   if (config.enemies.randomizeStats !== Config.Randomization.VANILLA) {
     randomizeMonsterStats(s);
   }
-  if (config.enemies.randomizeBossStats !== Config.Randomization.VANILLA) {
-    randomizeBossStats(s);
+  // Boss stat randomization is currently coupled to randomizeStats in the UI
+  // (randomizeBossStats is hidden), while keeping its own override hook in code.
+  const bossStatMode = config.enemies.randomizeBossStats !== Config.Randomization.VANILLA
+      ? config.enemies.randomizeBossStats
+      : config.enemies.randomizeStats;
+  if (bossStatMode !== Config.Randomization.VANILLA) {
+    randomizeBossStats(s, bossStatMode);
   }
 
   // rom.writeObjectData();
@@ -351,9 +356,8 @@ const BOSS_STAT_EXCLUDED = new Set([
   0xb4, // dyna pod (controlled by buff_dyna)
 ]);
 
-function randomizeBossStats(s: Shuffle): void {
+function randomizeBossStats(s: Shuffle, mode: number): void {
   const {config, random, rom} = s;
-  const mode = config.enemies.randomizeBossStats;
   const variance = config.enemies.rewardVariance;
 
   const eligible: Array<[number, MonsterData]> = [];

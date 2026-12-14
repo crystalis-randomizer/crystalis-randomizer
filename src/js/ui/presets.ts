@@ -401,6 +401,7 @@ const PINNED_KEY = 'crystalis-v2-pinned-presets';
 const PINNED_MODS_KEY = 'crystalis-v2-pinned-modules';
 export const DEFAULT_PINNED_PRESETS = [
   'builtin:Casual',
+  'builtin:Basic',
   'builtin:Standard',
   'builtin:Advanced',
   'builtin:Mystery',
@@ -678,12 +679,30 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
   for (const p of LegacyPreset.all()) {
     // No Bow Mode is exposed as a stackable triggers module rather than a base preset.
     if (p.name.toLowerCase() === 'no bow mode') continue;
+    const isStandard = p.name.toLowerCase() === 'standard';
+    if (isStandard) {
+      out.push({
+        id: 'Basic',
+        name: 'Basic',
+        description: 'Approachable randomization with a guaranteed starting sword, no glitches, and no Goa floor or major map shuffles.',
+        flagString: p.flagString,
+        makeGenerator: () => {
+          const g = new ConfigGenerator();
+          g.presets = ['BASIC'];
+          return g;
+        },
+      });
+    }
     out.push({
       id: p.name.replace(/\s+/g, ''),
       name: p.name,
-      description: p.description,
+      description: isStandard
+        ? 'Well-balanced standard race flags with Goa floor shuffle, statue glitch, and randomized enemy stats.'
+        : p.description,
       flagString: p.flagString,
-      makeGenerator: () => cloneGenerator(new FlagSet(p.flagString).configGen),
+      makeGenerator: isStandard
+        ? () => new ConfigGenerator()
+        : () => cloneGenerator(new FlagSet(p.flagString).configGen),
     });
   }
   // Also expose pure-proto Vanilla preset if not already listed.

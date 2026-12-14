@@ -161,6 +161,10 @@ message Config {
     // Ds Ecdrstux Rt Vds!mw
     CASUAL = 2;
 
+    // Approachable randomization without glitches, Goa floor shuffle, or major
+    // map shuffles, with a guaranteed starting sword.
+    BASIC = 6;
+
     // Provides a relatively quick playthough with a reasonable amount of
     // challenge. Similar to older versions of the randomizer.
     // Ds Ecs Gs R!t V!m
@@ -382,6 +386,7 @@ message Config {
     optional bool early_sword = 13
       [(default) = false,
        (preset.casual) = true,
+       (preset.basic) = true,
        (preset.classic) = true,
        (preset.tournament_2022_early) = true,
        (preset.tournament_2022_mid) = true];
@@ -409,6 +414,8 @@ message Config {
     optional bool ensure_gas_mask_before_swamp = 14
       [(default) = true,
        (preset.advanced) = false,
+       (preset.hardcore) = false,
+       (preset.full_stupid) = false,
        (preset.mystery) = "=?"];
 
     // Ensures the logic provides the gas mask (or hazmat suit, as
@@ -796,6 +803,7 @@ message Config {
       [(default) = true,
        (preset.vanilla) = false,
        (preset.casual) = false,
+       (preset.basic) = false,
        (preset.classic) = false,
        (preset.tournament_2023) = "=?",
        (preset.mystery) = "=?"];
@@ -1011,9 +1019,11 @@ message Config {
     // Whether to shuffle the connections between floors in Draygonia
     // Fortress.
     optional bool shuffle_goa_floor_connections = 20
-      [(default) = false,
-       (preset.hardcore) = true,
-       (preset.full_stupid) = true,
+      [(default) = true,
+       (preset.vanilla) = false,
+       (preset.casual) = false,
+       (preset.basic) = false,
+       (preset.classic) = false,
        (preset.mystery) = "=?"];
 
     // Whether the direction of Draygonia Fortress floors may be reversed.
@@ -1131,7 +1141,9 @@ message Config {
       [(type) = "u8/128",
        (min) = 0, (max) = 1,
        (default) = 0.05,
+       (preset.vanilla) = 0,
        (preset.casual) = 0,
+       (preset.basic) = 0,
        (preset.classic) = 0,
        (preset.mystery) = "=randn()/15"]; // 50% for _any_ robots, usually ~10% or less
     // Whether to use max scaling for all damage calculations while in the tower
@@ -1150,6 +1162,7 @@ message Config {
       [(default) = true,
        (preset.vanilla) = false,
        (preset.casual) = false,
+       (preset.basic) = false,
        (preset.mystery) = "=rand()<.7"];
     // Controls whether non-matching swords can deal 1 damage ("tink") to
     // immune bosses/enemies, and whether logic may expect it.
@@ -1312,7 +1325,9 @@ message Config {
        (preset.full_vanilla) = false];
     // Whether to shuffle NPCs across town/dungeon NPC slots (expands CHR ROM).
     optional bool shuffle_npcs = 9
-      [(default) = false];
+      [(default) = false,
+       (preset.full_stupid) = true,
+       (preset.mystery) = "=rand()<.3"];
   }
 
   message Glitches {
@@ -1329,8 +1344,10 @@ message Config {
     // Allows despawning blocking statues (e.g. Sabera's palace / Goa) by
     // scrolling them off-screen or using statue glitch techniques.
     optional GlitchMode statue_glitch = 2
-      [(default) = FORBID,
+      [(default) = REQUIRE,
        (preset.vanilla) = ALLOW,
+       (preset.casual) = FORBID,
+       (preset.basic) = FORBID,
        (preset.classic) = REQUIRE,
        (preset.advanced) = REQUIRE,
        (preset.tournament_2023) = REQUIRE,

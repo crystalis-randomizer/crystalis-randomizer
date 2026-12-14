@@ -28,8 +28,8 @@ const ID_TRANSFORMER: NumberTransformer = {
 };
 
 const LOG_FIELDS: Record<string, {min: number; max: number; step: number; xf: NumberTransformer}> = {
-  checkBeta: {min: -2, max: 4, step: 0.1, xf: logTransformer(2)},
-  itemBeta: {min: -2, max: 4, step: 0.1, xf: logTransformer(2)},
+  checkBeta: {min: -1, max: 2, step: 0.1, xf: logTransformer(1)},
+  itemBeta: {min: -1, max: 2, step: 0.1, xf: logTransformer(1)},
   checkDistributionWeight: {min: -1, max: 2, step: 0.1, xf: logTransformer(1)},
 };
 

@@ -265,7 +265,9 @@ export class Graph {
     const weights = this.computeWeights(random, 1); // 1000);
     // const itemWeights = new Map(weights.items.map((w, i) => [i, w] as [ItemIndex, number]));
     // const slotWeights = new Map(weights.slots.map((w, i) => [i, w] as [SlotIndex, number]));
-    const itemBeta = flagset.config.placement.itemBeta;
+    // Normalized so itemBeta = 1 gives ~75% ordered swap probability on typical
+    // nonzero pairwise item-weight deltas (median ~= 3, mean ~= 5.5).
+    const itemBeta = flagset.config.placement.itemBeta * 0.2;
 ATTEMPT:
     for (let attempt = 0; attempt < attempts; attempt++) {
       this.lastFailure = '';
@@ -378,7 +380,9 @@ ATTEMPT:
                        backsteps: number): boolean {
     const fixed = new Set(fill.keys());
     const areaCounts = new Multiset<unknown>();
-    const areaDistribution = flagset.config.placement.checkDistributionWeight;
+    // Scaled by typical nonzero slot-weight delta (12) so 1.0 shifts a repeated-area
+    // check by one full typical pairwise depth difference.
+    const areaDistribution = flagset.config.placement.checkDistributionWeight * 12;
     for (let bit: ItemIndex | undefined = items.pop(); bit != null; bit = items.pop()) {
       if (!Bits.has(has, bit)) continue; // item already placed: skip
       const itemInfo = this.itemInfoFromIndex(bit);
@@ -408,7 +412,9 @@ ATTEMPT:
 
       let found = false;
       const checked = new Set(fill.keys());
-      const slotBeta = flagset.config.placement.checkBeta;
+      // Normalized so checkBeta = 1 gives ~75% ordered swap probability on typical
+      // nonzero pairwise slot-weight deltas (median ~= 12, mean ~= 13.7).
+      const slotBeta = flagset.config.placement.checkBeta * 0.0625;
       // Increase the temperature with more backsteps
       for (const slot of random.ishuffleMetropolis(reachable, slotBeta / (1 + backsteps))) {
         if (checked.has(slot)) continue;

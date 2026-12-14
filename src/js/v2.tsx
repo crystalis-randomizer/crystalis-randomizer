@@ -215,8 +215,10 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
     },
     rewardVariance: {
       parent: 'randomizeStats',
-      when: v => v !== Config.Randomization.VANILLA,
-      hint: 'if Randomize Stats ≠ Vanilla',
+      when: (v, getVal) =>
+        v !== Config.Randomization.VANILLA ||
+        getVal('randomizeBossStats') !== Config.Randomization.VANILLA,
+      hint: 'if Randomize Stats or Randomize Boss Stats ≠ Vanilla',
     },
   },
   towns: {

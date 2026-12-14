@@ -128,4 +128,43 @@ describe.skipIf(!existsSync(ROM_PATH))('rescaleMonsters randomizeStats', () => {
       expect(h).toBeLessThanOrEqual(12);
     }
   });
+
+  it('randomizes boss stats independently via randomizeBossStats (leaving Dyna untouched)', () => {
+    const bytes = expandRom(new Uint8Array(readFileSync(ROM_PATH)), false);
+    deterministicPreParse(bytes.subarray(0x10));
+    const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
+      presets: [Config.Preset.STANDARD],
+      enemies: {
+        randomizeStats: Config.Randomization.VANILLA,
+        randomizeBossStats: Config.Randomization.RANDOM,
+        rewardVariance: 0.25,
+      },
+    })).filterRandom(new Random(11));
+    const rom = new Rom(bytes);
+    rescaleMonsters({rom, config: flags.config, random: new Random(11)});
+
+    // Normal monsters stay vanilla (Blue Slime = 1 hit, Tomb Guardian = 60 hits)
+    expect(rom.objects[0x50].data[6]).toBe(1);
+    expect(rom.objects[0x9a].data[6]).toBe(60);
+
+    // Bosses randomized within [8..28] hits, [12..42] satk, [80..150] sexp, swrd preserved
+    for (const [id, swrd] of [[0x57, 0], [0x68, 6], [0x7d, 7], [0x88, 8], [0x9b, 6]] as const) {
+      const d = rom.objects[id].data;
+      expect(d[6]).toBeGreaterThanOrEqual(8);
+      expect(d[6]).toBeLessThanOrEqual(28);
+      expect(d[7]).toBeGreaterThanOrEqual(12);
+      expect(d[7]).toBeLessThanOrEqual(42);
+      expect(d[8] >>> 4).toBe(swrd);
+      expect(d[17]).toBeGreaterThanOrEqual(80);
+      expect(d[17]).toBeLessThanOrEqual(150);
+    }
+
+    // Draygon 2 ($9e) keeps sexp = 0 and swrd = 6
+    expect(rom.objects[0x9e].data[17]).toBe(0);
+    expect(rom.objects[0x9e].data[8] >>> 4).toBe(6);
+
+    // Dyna ($a4) and Dyna Pod ($b4) untouched
+    expect(rom.objects[0xa4].data[6]).toBe(32);
+    expect(rom.objects[0xb4].data[6]).toBe(48);
+  });
 });

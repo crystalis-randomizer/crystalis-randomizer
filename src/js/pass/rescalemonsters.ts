@@ -175,6 +175,9 @@ export function rescaleMonsters(s: Shuffle) {
   if (config.enemies.randomizeStats !== Config.Randomization.VANILLA) {
     randomizeMonsterStats(s);
   }
+  if (config.enemies.randomizeBossStats !== Config.Randomization.VANILLA) {
+    randomizeBossStats(s);
+  }
 
   // rom.writeObjectData();
 }
@@ -339,6 +342,72 @@ function randomizeMonsterStats(s: Shuffle): void {
     o[7] = satk;
     o[8] = sdef | (data.swrd << 4);
     o[16] = (o[16] & 0x0f) | (dgld << 4);
+    o[17] = sexp;
+  }
+}
+
+const BOSS_STAT_EXCLUDED = new Set([
+  0xa4, // Dyna (controlled by buff_dyna, special multi-part core)
+  0xb4, // dyna pod (controlled by buff_dyna)
+]);
+
+function randomizeBossStats(s: Shuffle): void {
+  const {config, random, rom} = s;
+  const mode = config.enemies.randomizeBossStats;
+  const variance = config.enemies.rewardVariance;
+
+  const eligible: Array<[number, MonsterData]> = [];
+  for (const [id, data] of SCALED_MONSTERS) {
+    if (data.type !== 'b') continue;
+    if (BOSS_STAT_EXCLUDED.has(id)) continue;
+    if (!(rom.objects[id] instanceof Monster)) continue;
+    eligible.push([id, data]);
+  }
+
+  const statPool = mode === Config.Randomization.SHUFFLE
+      ? random.shuffle(eligible.map(([, d]) => ({
+          hits: d.hits || 10,
+          satk: d.satk || 24,
+          sdef: d.sdef || 3,
+        })))
+      : undefined;
+
+  for (const [id, data] of eligible) {
+    const obj = rom.objects[id] as Monster;
+    const o = obj.data;
+
+    let hits: number;
+    let satk: number;
+    let sdef: number;
+    if (statPool) {
+      ({hits, satk, sdef} = statPool.pop()!);
+    } else {
+      // Empirical boss bounds: hits 8..28 (triangular med ~18),
+      // satk 12..42 (triangular med ~27), sdef 0..7.
+      hits = clamp(8, 28, Math.round(8 + (random.next() + random.next()) * 10));
+      satk = clamp(12, 42, Math.round(12 + (random.next() + random.next()) * 15));
+      sdef = clamp(0, 7, Math.floor(random.next() * 8));
+    }
+
+    let sexp = data.sexp;
+    if (sexp > 0) {
+      // Score boss combat difficulty (hits, satk, sdef, immunities) onto [0, 1]
+      // and map to boss EXP range [80, 150] via Beta-interpolated variance.
+      let immunities = 0;
+      for (let b = obj.elements & 0x0f; b; b >>>= 1) immunities += b & 1;
+      const rawScore =
+          22 * Math.log(hits + 1) +
+          1.2 * satk +
+          3.0 * sdef +
+          5.0 * immunities;
+      const mu = clamp(0, 1, (rawScore - 70) / (155 - 70));
+      const u = sampleBetaInterpolated(random, mu, variance);
+      sexp = clamp(80, 150, Math.round(80 + u * (150 - 80)));
+    }
+
+    o[6] = hits;
+    o[7] = satk;
+    o[8] = sdef | (data.swrd << 4);
     o[17] = sexp;
   }
 }

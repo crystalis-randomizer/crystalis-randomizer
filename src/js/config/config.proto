@@ -1211,10 +1211,18 @@ message Config {
       [(default) = VANILLA,
        (preset.mystery) = "=?"];
 
-    // Controls how much enemy EXP/gold rewards deviate from the difficulty-based
-    // target when randomize_stats is enabled: 0 = strictly difficulty-scaled,
-    // small values = bell-curve variation around target, 1 = completely uniform
-    // and uncorrelated with difficulty.
+    // Randomize boss combat stats (HP/hits, attack, defense) and recompute
+    // boss EXP rewards based on difficulty.  Excludes Dyna and Dyna Pod.
+    // SHUFFLE permutes existing boss stat blocks; RANDOM rolls fresh stats
+    // within boss empirical bounds.
+    optional Randomization randomize_boss_stats = 25
+      [(default) = VANILLA,
+       (preset.mystery) = "=?"];
+
+    // Controls how much enemy/boss EXP and gold rewards deviate from the
+    // difficulty-based target when randomize_stats or randomize_boss_stats is
+    // enabled: 0 = strictly difficulty-scaled, small values = bell-curve
+    // variation around target, 1 = completely uniform and uncorrelated.
     optional float reward_variance = 24
       [(min) = 0, (max) = 1,
        (default) = 0.25];

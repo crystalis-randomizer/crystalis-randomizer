@@ -150,7 +150,7 @@ export function deterministic(s: Shuffle): void {
   // NOTE: do this very early to make sure refs to warp point flags are
   // updated to reflect shifts (probably not an issue anymore now that
   // we track flag moves separately).
-  addZombieWarp(rom);
+  if (config.towns.zombieWarp) addZombieWarp(rom);
 
   removeWarpTriggers(rom);
   consolidateItemGrants(rom);
@@ -160,8 +160,8 @@ export function deterministic(s: Shuffle): void {
   fixFlyableWalls(rom);
   fixMonsterTerrain(rom);
   fixCrystalis(s);
-  fixOpelStatue(rom);
-  fixCoinSprites(rom);
+  if (config.quality.fixOpelStatue) fixOpelStatue(rom);
+  if (config.enemies.fixCoinSprites) fixCoinSprites(rom);
   fixChests(rom);
   preventBossSoftlocks(rom);
 

@@ -105,12 +105,12 @@ function defines(config: Config,
   const defines: Record<string, boolean|number|null> = {
     _ALLOW_TELEPORT_OUT_OF_BOSS: config.enemies.permadeath &&
                                  config.enemies.tetrarchWeaknesses !== Config.Randomization.VANILLA,
-    _ALLOW_TELEPORT_OUT_OF_TOWER: true,
+    _ALLOW_TELEPORT_OUT_OF_TOWER: config.towns.warpFromAnywhere,
     _ARCHIPELAGO: predetermined?.fromArchipelago === true,
     _AUDIBLE_WALLS: pass === 'late' && config.options.accessibility.audibleWallCues || false,
     _AUTO_EQUIP_BRACELET: pass === 'late' && config.quality.autoEquipBracelet || false,
     _BUFF_DYNA: config.enemies.buffDyna, // true,
-    _CHECK_FLAG0: true,
+    _CHECK_FLAG0: config.debug.checkFlag0,
     // NOTE: Quick-swap sword disables ctrl2 entirely, so if we turn off wild warp,
     //       then we're going to have a bad time.  We should make this an error if
     //       wild-warp is required in logic but it's impossible due to no ctrl2.
@@ -125,12 +125,12 @@ function defines(config: Config,
     _DISABLE_WILD_WARP: false,
     _EXTRA_EXTENDED_SCREENS: true,
     _EXTRA_PITY_MP: true,  // TODO: allow disabling this
-    _FIX_BLIZZARD_SPAWN: true,
-    _FIX_COIN_SPRITES: true,
-    _FIX_OPEL_STATUE: true,
-    _FIX_SHAKING: true,
-    _FIX_SWORD_MANA_CHECK: true,
-    _FIX_VAMPIRE: true,
+    _FIX_BLIZZARD_SPAWN: config.quality.fixBlizzardDespawn,
+    _FIX_COIN_SPRITES: config.enemies.fixCoinSprites,
+    _FIX_OPEL_STATUE: config.quality.fixOpelStatue,
+    _FIX_SHAKING: config.quality.fixScreenShake,
+    _FIX_SWORD_MANA_CHECK: config.quality.fixSwordMagicMp,
+    _FIX_VAMPIRE: config.quality.fixVampireSpeed,
     _HAZMAT_SUIT: config.items.hazmatSuit,
     _LEATHER_BOOTS_GIVE_SPEED: config.items.addSpeedBoots,
     _MAX_SCALING_IN_TOWER: config.enemies.maxScalingInTower,
@@ -143,7 +143,7 @@ function defines(config: Config,
     _PITY_HP_AND_MP: true,
     _PROGRESSIVE_BRACELET: true,
     _RABBIT_BOOTS_CHARGE_WHILE_WALKING: Boolean(config.items.rabbitBootsChargeWhileWalking),
-    _RANDOM_FLYER_SPAWNS: true,
+    _RANDOM_FLYER_SPAWNS: config.enemies.randomizeFlyerSpawns,
     // TODO: this could be cleaned up if we had access to the rom itself.
     _RANDOM_WILD_WARP_COUNT:
       config.maps.wildWarp === Config.Maps.WildWarp.RANDOM ?
@@ -158,7 +158,7 @@ function defines(config: Config,
     _STATS_TRACKING: config.quality.statTracking,
     _TINK_MODE: config.enemies.tinkMode !== Config.GlitchMode.FORBID,
     _TRAINER: config.debug.trainer,
-    _TWELFTH_WARP_POINT: true, // zombie town warp
+    _TWELFTH_WARP_POINT: config.towns.zombieWarp, // zombie town warp
     _UNIDENTIFIED_ITEMS: config.items.unidentifiedItems,
     _UPDATE_SHIELD_EFFECTS: true,
     _ENEMY_HP: config.quality.enemyHpInHud,

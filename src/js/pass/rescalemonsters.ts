@@ -125,7 +125,7 @@ export function rescaleMonsters(s: Shuffle) {
     const changeNumber =
       draygon ? config.enemies.allowDraygonImmunity :
       robot ? config.enemies.allowRobotImmunity :
-      config.enemies.enemyWeaknesses === Config.Randomization.RANDOM;
+      config.enemies.changeWeaknessCount;
     const changeWeaknesses =
       tetrarch ? config.enemies.tetrarchWeaknesses !== Config.Randomization.VANILLA :
       !SLIMES.has(id) && config.enemies.enemyWeaknesses !== Config.Randomization.VANILLA;

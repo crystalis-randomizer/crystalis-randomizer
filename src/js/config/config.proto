@@ -698,28 +698,23 @@ message Config {
     // Fixes the screen-shake effect from missed IRQ timing
     optional bool fix_screen_shake = 7
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // Despawns blizzard shots before trying to shoot new ones
     optional bool fix_blizzard_despawn = 8
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // Fix opel statues to work even if not equipped
     optional bool fix_opel_statue = 9
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // Allow using sword magic even if it would drop MP to exactly zero
     optional bool fix_sword_magic_mp = 10
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // Fix Vampire 2's teleport speed to not blow up at very low HP
     optional bool fix_vampire_speed = 11
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // // Simplify invisible chest logic to be more generalizable (required for
     // // most randomization).
     // optional bool simplify_invisible_chests = 7
@@ -1113,8 +1108,7 @@ message Config {
     // false then any given enemy will have the same number of weaknesses.  If
     // it's true, then the number of weaknesses may change.
     bool change_weakness_count = 19
-      [(default) = false,
-       (unimplemented) = true];
+      [(default) = false];
 
     // Whether to allow Draygon1 and Draygon2 to have any immunities.
     bool allow_draygon_immunity = 20
@@ -1199,8 +1193,7 @@ message Config {
     // then it might be very difficult to pull off the skip.
     optional bool randomize_flyer_spawns = 17
       [(default) = true,
-       (preset.vanilla) = false,
-       (unimplemented) = true];
+       (preset.vanilla) = false];
 
     // Death is permanent. Save/load/continue are all disabled.
     optional bool permadeath = 18
@@ -1220,8 +1213,7 @@ message Config {
     // needed for something else.
     optional bool fix_coin_sprites = 32
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
   }
 
   // Options corresponding to towns.
@@ -1294,13 +1286,11 @@ message Config {
     //        unconditionally, so we just need to flag it.
     optional bool warp_from_anywhere = 7
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // Whether to add a town warp point for Zombie Town.
     optional bool zombie_warp = 8
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
   }
 
   message Glitches {
@@ -1439,8 +1429,7 @@ message Config {
     optional bool never_die = 2
       [(default) = false];
     optional bool check_flag0 = 3
-      [(default) = true,
-       (unimplemented) = true];
+      [(default) = true];
 
     // Disables checks that the game is completable.  This allows the
     // seed to roll even if the logic doesnt think it's possible.

@@ -324,6 +324,7 @@ export class World {
     // Stom skip (only required for charge-shots only)
     if (this.config.items.noStabs) {
       for (const location of this.rom.townWarp.locations) {
+        if (location === 0xff) continue;
         const loc = this.rom.locations[location];
         const entrance = loc.entrances[0];
         // Check if the entrance is above y<$58, which is the requirement

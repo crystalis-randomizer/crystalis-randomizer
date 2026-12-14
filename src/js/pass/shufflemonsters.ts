@@ -215,7 +215,7 @@ class MonsterPool {
             .push('$' + location.id.toString(16));
         const slot = slots[eligible];
         const spawn = location.spawns[slot - 0x0d];
-        if (flyer) {
+        if (flyer && this.flags.config.enemies.randomizeFlyerSpawns) {
           // Spawn in a random location
           spawn.data[0] = 0xfd; // spawn.y = 0xfd0;
           spawn.data[1] = 0xff; // spawn.x = 0x7f0;

@@ -129,8 +129,13 @@ export class Random {
    * weight or not.  We opt to not sort and to maybe not swap (though this
    * potentially scales the temperature by a factor of 2 one direction or
    * the other).
+   *
+   * @param beta the inverse-temperature for the metropolis algorithm.
+   *     beta == 0 makes everything equally likely, independent of weights.
+   *     beta >> 0 sorts the highest weights first.
+   *     beta << 0 sorts the lowest weights first.
    */
-  * ishuffleMetropolis<T>(arr: Array<[number, T]>, temp: number):
+  * ishuffleMetropolis<T>(arr: Array<[number, T]>, beta: number):
   IterableIterator<T> {
     const a = [...arr]; // .sort((a, b) => a[0] - b[0]);
     for (let i = a.length - 1; i >= 0; i--) {
@@ -141,8 +146,8 @@ export class Random {
         const delta = a[i][0] - a[i - k][0];
         // If delta < 0 then definitely swap, otherwise use a boltzman factor
         //const swap = delta < 0 || this.next() < Math.exp(-delta / temp);
-        const swap = delta < 0 ? 2 * this.next() > Math.exp(delta / temp) :
-                                 2 * this.next() < Math.exp(-delta / temp);
+        const swap = delta < 0 ? 2 * this.next() > Math.exp(delta * beta) :
+                                 2 * this.next() < Math.exp(-delta * beta);
         if (swap) {
           const tmp = a[i];
           a[i] = a[i - k];

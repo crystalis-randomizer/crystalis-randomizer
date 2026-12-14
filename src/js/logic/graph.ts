@@ -6,9 +6,6 @@ import {hex} from '../rom/util';
 import {Keyed, ArrayMap, MutableArrayBiMap, iters, spread} from '../util';
 import {die} from '../assert';
 
-const SLOT_TEMPERATURE = 2;
-const ITEM_TEMPERATURE = 2;
-
 /** Input for the graph. */
 export interface LocationList {
   worldName: string;
@@ -252,6 +249,7 @@ export class Graph {
     const weights = this.computeWeights(random, 1); // 1000);
     // const itemWeights = new Map(weights.items.map((w, i) => [i, w] as [ItemIndex, number]));
     // const slotWeights = new Map(weights.slots.map((w, i) => [i, w] as [SlotIndex, number]));
+    const itemBeta = flagset.config.placement.itemBeta;
 ATTEMPT:
     for (let attempt = 0; attempt < attempts; attempt++) {
       this.lastFailure = '';
@@ -262,7 +260,7 @@ ATTEMPT:
       const fill = new MutableArrayBiMap<SlotId, ItemId>();
       this.prefill(fill, random);
       const indexFill = this.compressFill(fill);
-      const items = [...random.ishuffleMetropolis(this.itemPool(indexFill.values(), weights), ITEM_TEMPERATURE)].reverse();
+      const items = [...random.ishuffleMetropolis(this.itemPool(indexFill.values(), weights), itemBeta)].reverse();
       let has = Bits.from(new Set(items));
       const backtracks = Math.floor(attempt / 5);
       if (!this.fillInternal(indexFill, items, has, random, weights, flagset, backtracks)) {
@@ -371,8 +369,9 @@ ATTEMPT:
 
       let found = false;
       const checked = new Set(fill.keys());
+      const slotBeta = flagset.config.placement.checkBeta;
       // Increase the temperature with more backsteps
-      for (const slot of random.ishuffleMetropolis(reachable, (SLOT_TEMPERATURE + backsteps) * (backsteps + 1))) {
+      for (const slot of random.ishuffleMetropolis(reachable, slotBeta / (1 + backsteps))) {
         if (checked.has(slot)) continue;
         checked.add(slot);
         const slotInfo = this.slotInfoFromIndex(slot);

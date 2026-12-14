@@ -95,6 +95,7 @@ interface FieldDep {
   hint: string;
 }
 
+// TODO - refactor this into an IIFE so we can reuse common parents more easily.
 const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
   placement: {
     mimicCount: {
@@ -106,6 +107,16 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       parent: 'mimics',
       when: v => v !== Config.Randomization.VANILLA,
       hint: 'if Mimics ≠ Vanilla',
+    },
+    checkBeta: {
+      parent: 'algorithm',
+      when: v => v === Config.Placement.Algorithm.ASSUMED_FILL,
+      hint: 'if Algorithm = Assumed Fill',
+    },
+    itemBeta: {
+      parent: 'algorithm',
+      when: v => v === Config.Placement.Algorithm.ASSUMED_FILL,
+      hint: 'if Algorithm = Assumed Fill',
     },
   },
   items: {

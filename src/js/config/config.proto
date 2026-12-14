@@ -259,8 +259,7 @@ message Config {
     optional float check_beta = 2
       [(type) = "f8:1.3.1.4", // ?? or 1.4.3? or i8/32?
        (min) = -10, (max) = 10,
-       (default) = 0.25,
-       (unimplemented) = true];
+       (default) = 0.25];
 
     // The "inverse temperature" to use when pre-sorting the list of
     // progression items.  If this is zero, then the items won't be
@@ -274,8 +273,7 @@ message Config {
     optional float item_beta = 3
       [(type) = "f8:1.3.1.4",
        (min) = -10, (max) = 10,
-       (default) = 0.25,
-       (unimplemented) = true];
+       (default) = 0.25];
 
     // If nonzero, then multiple checks in the same area will be
     // separated during the check sort.  The checks will be shuffled

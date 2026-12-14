@@ -358,6 +358,8 @@ ATTEMPT:
                        flagset: FlagSet,
                        backsteps: number): boolean {
     const fixed = new Set(fill.keys());
+    const areaCounts = new Multiset<unknown>();
+    const areaDistribution = flagset.config.placement.checkDistributionWeight;
     for (let bit: ItemIndex | undefined = items.pop(); bit != null; bit = items.pop()) {
       if (!Bits.has(has, bit)) continue; // item already placed: skip
       const itemInfo = this.itemInfoFromIndex(bit);
@@ -367,7 +369,14 @@ ATTEMPT:
       //                          flagset);
       // arr.sort((a, b) => b[0] - a[0]);
       // random.shuffle(reachable);
-      const reachable = [...this.traverse(i => fill.get(i), has)].map(i => [weights.slots.get(i) || 0, i] as [number, SlotIndex]);
+      const reachable = [...this.traverse(i => fill.get(i), has)].map(i => {
+        let weight = weights.slots.get(i) || 0;
+        if (areaDistribution) {
+          const slotInfo = this.slotInfoFromIndex(i) || {};
+          if (slotInfo) weight += areaCounts.count(slotInfo.area) * areaDistribution;
+        }
+        return [weight, i] as [number, SlotIndex];
+      });
 
       let found = false;
       const checked = new Set(fill.keys());
@@ -383,6 +392,7 @@ ATTEMPT:
           continue;
         }
         fill.set(slot, bit);
+        areaCounts.add(slotInfo.area);
         found = true;
         break;
       }
@@ -395,6 +405,7 @@ ATTEMPT:
           checked.add(slot);
           const slotInfo = this.slotInfoFromIndex(slot);
           if (!slotInfo || !this.fits(slotInfo, itemInfo, flagset)) continue;
+          areaCounts.delete(slotInfo.area);
           const previousItem = fill.replace(slot, bit) ?? die();
           has = Bits.with(has, previousItem);
           items.push(previousItem);

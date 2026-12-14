@@ -282,8 +282,7 @@ message Config {
     optional float check_distribution_weight = 4
       [(type) = "f8:0.3.1.1",  // 0.2.3.-1 ?
        (min) = -10, (max) = 10,
-       (default) = 2,
-       (unimplemented) = true];
+       (default) = 2];
 
     // How to deal with mimics.  If VANILLA, then mimics will be left where
     // they are.  If SHUFFLE, then they'll be swapped with other chests, but
@@ -662,17 +661,6 @@ message Config {
     // Specify specific defense values for each armor/shield.
     map<uint32, uint32> armor_defense = 48
       [(key) = "ItemName"];
-
-    // is this an item property (i.e. teleport/warp boots) or a map property?
-    // - move to "rules"?  next to pity mp, etc?
-    optional bool warp_from_anywhere = 30
-      [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
-    optional bool zombie_warp = 31
-      [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
   }
 
 
@@ -1299,6 +1287,20 @@ message Config {
     // Where the initial money comes from.
     optional InitialMoneySource initial_money_source = 6
       [(default) = STUDENT];
+
+    // is this an item property (i.e. teleport/warp boots) or a map property?
+    // - move to "rules"?  next to pity mp, etc?
+    // TODO - this is an assembly patch that's currently installed
+    //        unconditionally, so we just need to flag it.
+    optional bool warp_from_anywhere = 7
+      [(default) = true,
+       (preset.full_vanilla) = false,
+       (unimplemented) = true];
+    // Whether to add a town warp point for Zombie Town.
+    optional bool zombie_warp = 8
+      [(default) = true,
+       (preset.full_vanilla) = false,
+       (unimplemented) = true];
   }
 
   message Glitches {

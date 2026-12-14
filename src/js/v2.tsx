@@ -118,6 +118,11 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v === Config.Placement.Algorithm.ASSUMED_FILL,
       hint: 'if Algorithm = Assumed Fill',
     },
+    checkDistributionWeight: {
+      parent: 'algorithm',
+      when: v => v === Config.Placement.Algorithm.ASSUMED_FILL,
+      hint: 'if Algorithm = Assumed Fill',
+    },
   },
   items: {
     warriorRingTurretDelay: {

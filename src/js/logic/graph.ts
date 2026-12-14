@@ -52,6 +52,8 @@ export interface SlotInfo {
   weight?: number;
   /** Whether slot is currently broken */
   broken?: boolean;
+  /** Key for the "area" that a slot is in. */
+  area?: unknown;
 }
 
 export type SlotIndex = number & {__slotIndex__: never};
@@ -444,6 +446,7 @@ ATTEMPT:
     return true;
   }
 
+  // Fills in all the remaining items (i.e. consumables and non-logic items).
   fillNonProgression(fill: MutableArrayBiMap<SlotId, ItemId>,
                      flagset: FlagSet,
                      random: Random): Map<SlotId, ItemId>|null {
@@ -454,6 +457,9 @@ ATTEMPT:
     // prevent placement in a lossy slot, (3) other items is everything else.
     const itemPasses: ItemId[][] = [[], [], []];
     // Slots are broken into two passes: (1) restricted and (2) unrestricted.
+    // Restricted slots are lossy slots when preventLoss is on, otherwise
+    // everything else is unrestricted.  We fill restricted slots first to
+    // ensure we don't paint ourselves into a corner.
     const slotPasses: SlotId[][] = [[], []];
 
     for (const [itemId, info] of this.itemInfos) {
@@ -640,6 +646,9 @@ ATTEMPT:
     return result;
   }
 
+  // Expands the fill from essential progression items to also include space
+  // for nonprogression items (consumables, luxury, etc), but does not fill it
+  // yet.
   expandFill(indexFill: MutableArrayBiMap<SlotIndex, ItemIndex>,
              fill: MutableArrayBiMap<SlotId, ItemId>) {
     for (const [slotIndex, itemIndex] of indexFill) {

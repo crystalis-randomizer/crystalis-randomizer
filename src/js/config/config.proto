@@ -355,7 +355,13 @@ message Config {
     // Positive indicates minimum requires sphere, negative is upper bound
     // e.g. -1 means must be in zero-sphere
     // TODO - how to implement beside just checking and retrying??
-    //   - remove from assumed-fill pool and place later?
+    //   - maybe remove from assumed-fill pool and place later?  but this
+    //     would break for anything that's logically required?
+    //   - what if we adjust the weights to push buried items to be placed
+    //     first and early items to be placed last?  or we could look at the
+    //     depth of the slot and modify the choice based on that?  Place the
+    //     constrained items first in weighted slots?  Still just a retry
+    //     situation, but might at least improve the odds.
     // NOTE: map<enum, prim> should just be a single bitset...?
     //       - we could try two encodings to compare, depending on size
     //       - single element -> build into owning bitset as u8.u8
@@ -471,15 +477,6 @@ message Config {
        (preset.tournament_2023) = false,
        (preset.tournament_2022_mid) = "=?",
        (preset.tournament_2022_finals) = false];
-
-    // Disables logical safety checks.  This allows the seed to roll
-    // even if the logic doesnt think it's possible.  Unfortunately,
-    // there's not really an in-between where it tries to at least
-    // minimize the breakage.  This is mostly useful for testing and
-    // should probably not be enabled if you like completing seeds.
-    optional bool disable_safety_checks = 20
-      [(default) = false,
-       (unimplemented) = true];
   }
   
   message Items {
@@ -1441,6 +1438,16 @@ message Config {
       [(default) = false];
     optional bool check_flag0 = 3
       [(default) = true,
+       (unimplemented) = true];
+
+    // Disables checks that the game is completable.  This allows the
+    // seed to roll even if the logic doesnt think it's possible.
+    // Unfortunately, there's not really an in-between where it tries
+    // to at least minimize the breakage.  This is mostly useful for
+    // testing and should probably not be enabled if you like
+    // completing seeds.
+    optional bool allow_broken_seeds = 4
+      [(default) = false,
        (unimplemented) = true];
   }
 

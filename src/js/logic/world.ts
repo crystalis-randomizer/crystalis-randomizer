@@ -1205,8 +1205,10 @@ export class World {
 
   addItemCheck(hitbox: Hitbox, requirement: Requirement,
                check: number, slot: SlotInfo) {
+    hitbox = [...hitbox];
+    const area = this.rom.locations[hitbox[0] >>> 16].data.area;
     this.addCheck(hitbox, requirement, [check]);
-    this.slots.set(check, slot);
+    this.slots.set(check, {...slot, area});
     // also add corresponding ItemInfo to keep them in parity.
     const itemget = this.rom.itemGets[this.rom.slots[check & 0xff]];
     const item = this.rom.items[itemget.itemId];

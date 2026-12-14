@@ -1,12 +1,16 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "src/js",
-    "module": "nodenext",
-    "target": "es2020",
-    "noEmit": true,
+    "target": "es2022",
+    "noEmit": true
   },
   "include": [
-    "src/js/**/*.ts"
+    "src/js/**/*.ts",
+    "src/js/**/*.tsx"
   ],
+  "exclude": [
+    "node_modules",
+    "src/js/unused/**",
+    "src/js/asm/**"
+  ]
 }

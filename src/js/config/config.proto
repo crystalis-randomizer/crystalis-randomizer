@@ -1232,13 +1232,7 @@ message Config {
 
     // TODO - enemy stats
 
-    // Replace all coin sprites with the same one (TODO: different per page?)
-    // NOTE: Disabling this with enemies shuffled will lead to glitched graphics,
-    // and may also prevent other changes if the freed-up metasprite slot is
-    // needed for something else.
-    optional bool fix_coin_sprites = 32
-      [(default) = true,
-       (preset.full_vanilla) = false];
+    // Field 32 (fix_coin_sprites) removed; now tied statically to randomize_enemies != VANILLA.
   }
 
   // Options corresponding to towns.

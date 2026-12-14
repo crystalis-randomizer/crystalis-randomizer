@@ -130,7 +130,7 @@ function defines(config: Config,
     _EXTRA_EXTENDED_SCREENS: true,
     _EXTRA_PITY_MP: true,  // TODO: allow disabling this
     _FIX_BLIZZARD_SPAWN: config.quality.fixBlizzardDespawn,
-    _FIX_COIN_SPRITES: config.enemies.fixCoinSprites,
+    _FIX_COIN_SPRITES: config.enemies.randomizeEnemies !== Config.Randomization.VANILLA,
     _FIX_OPEL_STATUE: config.quality.fixOpelStatue,
     _FIX_SHAKING: config.quality.fixScreenShake,
     _FIX_SWORD_MANA_CHECK: config.quality.fixSwordMagicMp,

@@ -161,7 +161,7 @@ export function deterministic(s: Shuffle): void {
   fixMonsterTerrain(rom);
   fixCrystalis(s);
   if (config.quality.fixOpelStatue) fixOpelStatue(rom);
-  if (config.enemies.fixCoinSprites) fixCoinSprites(rom);
+  if (config.enemies.randomizeEnemies !== Config.Randomization.VANILLA) fixCoinSprites(rom);
   moveRageGraphics(rom);
   fixChests(rom);
   preventBossSoftlocks(rom);

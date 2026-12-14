@@ -804,6 +804,25 @@ button.icon-btn:hover:not(:disabled) {
   min-width: 0;
 }
 
+.field-subgroup {
+  margin-top: 14px;
+}
+
+.field-subgroup:first-of-type {
+  margin-top: 4px;
+}
+
+.subgroup-title {
+  margin: 0 0 8px 0;
+  padding-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted, #9aa4b2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .summary-row {
   cursor: pointer;
 }

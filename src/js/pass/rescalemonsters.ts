@@ -174,14 +174,9 @@ export function rescaleMonsters(s: Shuffle) {
 
   if (config.enemies.randomizeStats !== Config.Randomization.VANILLA) {
     randomizeMonsterStats(s);
-  }
-  // Boss stat randomization is currently coupled to randomizeStats in the UI
-  // (randomizeBossStats is hidden), while keeping its own override hook in code.
-  const bossStatMode = config.enemies.randomizeBossStats !== Config.Randomization.VANILLA
-      ? config.enemies.randomizeBossStats
-      : config.enemies.randomizeStats;
-  if (bossStatMode !== Config.Randomization.VANILLA) {
-    randomizeBossStats(s, bossStatMode);
+    if (config.enemies.randomizeBossStats !== Config.Randomization.VANILLA) {
+      randomizeBossStats(s, config.enemies.randomizeBossStats);
+    }
   }
 
   // rom.writeObjectData();

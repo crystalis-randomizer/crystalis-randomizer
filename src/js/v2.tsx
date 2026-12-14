@@ -214,6 +214,11 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v !== Config.Randomization.VANILLA,
       hint: 'if Enemy Weaknesses ≠ Vanilla',
     },
+    randomizeBossStats: {
+      parent: 'randomizeStats',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Randomize Stats ≠ Vanilla',
+    },
     rewardVariance: {
       parent: 'randomizeStats',
       when: v => v !== Config.Randomization.VANILLA,

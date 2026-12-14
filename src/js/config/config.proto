@@ -1208,12 +1208,15 @@ message Config {
        (preset.mystery) = "=?"];
 
     // Randomize boss combat stats (HP/hits, attack, defense) and recompute
-    // boss EXP rewards based on difficulty.  Excludes Dyna and Dyna Pod.
-    // SHUFFLE permutes existing boss stat blocks; RANDOM rolls fresh stats
-    // within boss empirical bounds.
+    // boss EXP rewards based on difficulty (when randomize_stats is enabled).
+    // Excludes Dyna and Dyna Pod.  SHUFFLE permutes existing boss stat blocks;
+    // RANDOM rolls fresh stats within boss empirical bounds.
     optional Randomization randomize_boss_stats = 25
-      [(default) = VANILLA,
-       (hidden) = true];
+      [(default) = SHUFFLE,
+       (preset.vanilla) = VANILLA,
+       (preset.casual) = VANILLA,
+       (preset.classic) = VANILLA,
+       (preset.mystery) = "=?"];
 
     // Controls how much enemy EXP and gold rewards deviate from the
     // difficulty-based target when randomize_stats is enabled: 0 = strictly

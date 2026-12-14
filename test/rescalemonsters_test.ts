@@ -131,23 +131,19 @@ describe.skipIf(!existsSync(ROM_PATH))('rescaleMonsters randomizeStats', () => {
     }
   });
 
-  it('randomizes boss stats independently via randomizeBossStats (leaving Dyna untouched)', () => {
+  it('randomizes boss stats via randomizeBossStats when randomizeStats is enabled (leaving Dyna untouched)', () => {
     const bytes = expandRom(new Uint8Array(readFileSync(ROM_PATH)), false);
     deterministicPreParse(bytes.subarray(0x10));
     const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
       presets: [Config.Preset.STANDARD],
       enemies: {
-        randomizeStats: Config.Randomization.VANILLA,
+        randomizeStats: Config.Randomization.RANDOM,
         randomizeBossStats: Config.Randomization.RANDOM,
         rewardVariance: 0.25,
       },
     })).filterRandom(new Random(11));
     const rom = new Rom(bytes);
     rescaleMonsters({rom, config: flags.config, random: new Random(11)});
-
-    // Normal monsters stay vanilla (Blue Slime = 1 hit, Tomb Guardian = 60 hits)
-    expect(rom.objects[0x50].data[6]).toBe(1);
-    expect(rom.objects[0x9a].data[6]).toBe(60);
 
     // Bosses randomized within [8..28] hits, [12..42] satk, [80..150] sexp, swrd preserved
     for (const [id, swrd] of [[0x57, 0], [0x68, 6], [0x7d, 7], [0x88, 8], [0x9b, 6]] as const) {

@@ -30,7 +30,7 @@ const ID_TRANSFORMER: NumberTransformer = {
 const LOG_FIELDS: Record<string, {min: number; max: number; step: number; xf: NumberTransformer}> = {
   checkBeta: {min: -4, max: 4, step: 0.1, xf: logTransformer(2)},
   itemBeta: {min: -4, max: 4, step: 0.1, xf: logTransformer(2)},
-  checkDistributionWeight: {min: 0, max: 2, step: 0.1, xf: logTransformer(1)},
+  checkDistributionWeight: {min: -2, max: 2, step: 0.1, xf: logTransformer(1)},
 };
 
 export function PixelBar(props: {min: number; max: number; value: number}) {

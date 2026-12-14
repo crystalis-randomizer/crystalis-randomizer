@@ -213,6 +213,11 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v !== Config.Randomization.VANILLA,
       hint: 'if Enemy Weaknesses ≠ Vanilla',
     },
+    rewardVariance: {
+      parent: 'randomizeStats',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Randomize Stats ≠ Vanilla',
+    },
   },
   towns: {
     priceVariation: {

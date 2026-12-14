@@ -159,6 +159,7 @@ export class ObjectActions extends EntityArray<ObjectAction> {
   burt = new ObjectAction(this, 0x4e, 'monster', {
     hasChild: true,
     stationary: true,
+    projectile: 4,
   });
   dynaShot = new ObjectAction(this, 0x57, 'projectile', {
   });

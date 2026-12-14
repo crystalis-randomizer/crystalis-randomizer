@@ -1,4 +1,6 @@
 import { Config } from '../config';
+import { Random } from '../random';
+import { Monster } from '../rom/monster';
 import {seq} from '../rom/util';
 import { Shuffle } from '../shuffle';
 
@@ -170,7 +172,175 @@ export function rescaleMonsters(s: Shuffle) {
     }
   }
 
+  if (config.enemies.randomizeStats !== Config.Randomization.VANILLA) {
+    randomizeMonsterStats(s);
+  }
+
   // rom.writeObjectData();
+}
+
+function clamp(lo: number, hi: number, x: number): number {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+/** Standard normal sample via Box-Muller using deterministic Random. */
+function sampleNormal(random: Random): number {
+  const u1 = Math.max(1e-12, random.next());
+  const u2 = random.next();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+/** Marsaglia-Tsang Gamma(shape, 1) sampler for shape >= 1. */
+function sampleGamma(random: Random, shape: number): number {
+  const d = shape - 1 / 3;
+  const c = 1 / Math.sqrt(9 * d);
+  while (true) {
+    let x: number;
+    let v: number;
+    do {
+      x = sampleNormal(random);
+      v = 1 + c * x;
+    } while (v <= 0);
+    v = v * v * v;
+    const u = random.next();
+    if (u < 1 - 0.0331 * (x * x) * (x * x)) return d * v;
+    if (Math.log(Math.max(1e-12, u)) < 0.5 * x * x + d * (1 - v + Math.log(v))) {
+      return d * v;
+    }
+  }
+}
+
+/**
+ * Samples on [0, 1] with smooth interpolation controlled by `variance` in [0, 1]:
+ *   - variance == 0: exact delta at `mu`
+ *   - small variance: Gaussian-like bell curve centered near `mu` (sigma ~ variance)
+ *   - variance == 1: exact Beta(1, 1) = Uniform(0, 1) with zero clipping and
+ *     zero correlation with `mu`.
+ */
+export function sampleBetaInterpolated(
+    random: Random, mu: number, variance: number): number {
+  const m = clamp(0, 1, mu);
+  const v = clamp(0, 1, variance);
+  if (v <= 0) return m;
+  if (v >= 1) return random.next();
+  const kappa = (1 - v) / (4 * v * v);
+  const alpha = 1 + kappa * m;
+  const beta = 1 + kappa * (1 - m);
+  const x = sampleGamma(random, alpha);
+  const y = sampleGamma(random, beta);
+  return x / (x + y);
+}
+
+const STAT_RANDOMIZE_EXCLUDED = new Set([
+  0x69, // Giant Red Slime (special miniboss/joke enemy)
+  0xa2, // Tower Sentinel (stationary 1-hit turret with 0 atk)
+  0xbc, // vamp2 bat (summoned)
+  0xc1, // vamp1 bat (summoned)
+  0xc4, // summoned insect
+]);
+
+const TOWER_ROBOT_IDS = new Set([
+  0xa0, // Ground Sentry (1)
+  0xa1, // Tower Defense Mech (2)
+  0xa3, // Air Sentry
+]);
+
+function randomizeMonsterStats(s: Shuffle): void {
+  const {config, random, rom} = s;
+  const mode = config.enemies.randomizeStats;
+  const variance = config.enemies.rewardVariance;
+
+  const eligible: Array<[number, MonsterData]> = [];
+  for (const [id, data] of SCALED_MONSTERS) {
+    if (data.type !== 'm') continue;
+    if (STAT_RANDOMIZE_EXCLUDED.has(id)) continue;
+    if (!(rom.objects[id] instanceof Monster)) continue;
+    eligible.push([id, data]);
+  }
+
+  // Build shuffled pool for SHUFFLE mode (capping extreme vanilla outliers like
+  // Tomb Guardian's 60 hits so no monster becomes a brick wall).
+  const statPool = mode === Config.Randomization.SHUFFLE
+      ? random.shuffle(eligible.map(([, d]) => ({
+          hits: clamp(1, 12, d.hits || 1),
+          satk: clamp(8, 38, d.satk || 16),
+          sdef: clamp(0, 7, d.sdef || 0),
+        })))
+      : undefined;
+
+  for (const [id, data] of eligible) {
+    const obj = rom.objects[id] as Monster;
+    const o = obj.data;
+
+    let hits: number;
+    let satk: number;
+    let sdef: number;
+    if (statPool) {
+      ({hits, satk, sdef} = statPool.pop()!);
+    } else {
+      // Empirical normal-monster bounds: hits 1..11 (log-uniform, med ~3),
+      // satk 12..36 (triangular around 22), sdef 0..6.
+      hits = clamp(1, 11, Math.round(Math.exp(random.next() * Math.log(11))));
+      satk = clamp(12, 36, Math.round(12 + (random.next() + random.next()) * 12));
+      sdef = clamp(0, 6, Math.floor(random.next() * 7));
+      // Avoid simultaneously maxed hits and maxed defense.
+      if (hits >= 9 && sdef >= 5) sdef = 4;
+    }
+
+    // Compute difficulty-predicted combined reward (SEXP + 4 * DGLD) from the
+    // new combat stats, current elemental immunities, status effects, child
+    // projectile, and $4a0 action AI difficulty.
+    let immunities = 0;
+    for (let b = obj.elements & 0x0f; b; b >>>= 1) immunities += b & 1;
+    const statusDiff = obj.statusDifficulty();
+    const hasChild = obj.spawnedChild() ? 1 : 0;
+    const actData = rom.objectActions[obj.action]?.data;
+    const actDiff = (actData?.movement || 0) + (actData?.projectile || 0) + (actData?.large ? 1 : 0);
+    const actionBonus = 2.5 * (actDiff - 3.5);
+
+    const rawScore =
+        14.7 +
+        10.8 * Math.log(hits + 1) +
+        0.90 * satk +
+        1.0 * sdef +
+        6.0 * immunities +
+        3.6 * statusDiff +
+        12.0 * hasChild +
+        actionBonus;
+
+    // Normalize onto [0, 1] using empirical normal-monster budget range [45, 130],
+    // then apply Beta-interpolated variance (delta at 0, bell curve for small v,
+    // exact Uniform(0, 1) at 1).
+    const mu = clamp(0, 1, (rawScore - 45) / (130 - 45));
+    const u = sampleBetaInterpolated(random, mu, variance);
+    const budget = 45 + u * (130 - 45);
+
+    let sexp: number;
+    let dgld: number;
+    if (TOWER_ROBOT_IDS.has(id)) {
+      // Tower robots never drop gold; put their reward budget into EXP.
+      dgld = 0;
+      sexp = clamp(24, 110, Math.round(budget * 0.8));
+    } else {
+      // Randomize gold share (wealth): 10% pure EXP training mobs, otherwise
+      // spread across EXP-heavy, balanced, and gold-heavy enemies.
+      const wealth = random.next() < 0.10 ? 0 : random.next() * 0.55;
+      sexp = clamp(16, 110, Math.round(budget * (1 - wealth)));
+      dgld = wealth === 0 ? 0 : clamp(1, 14, Math.round((budget * wealth) / 4));
+      // Mimic is treated as a normal enemy above so its EXP stays commensurate
+      // with other enemies, then gets a gold bump so it's always worth killing
+      // for gold (with seed-to-seed variation).
+      if (id === rom.objects.mimic.id) {
+        dgld = clamp(8, 15, dgld + 5 + random.nextInt(4));
+      }
+    }
+
+    o[6] = hits;
+    o[7] = satk;
+    o[8] = sdef | (data.swrd << 4);
+    o[16] = (o[16] & 0x0f) | (dgld << 4);
+    o[17] = sexp;
+  }
 }
 
 interface MonsterData {

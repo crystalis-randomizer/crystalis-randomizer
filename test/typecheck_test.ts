@@ -5,7 +5,7 @@ describe('TypeScript typecheck', () => {
   test('tsc --noEmit passes with zero errors', () => {
     const root = path.resolve(import.meta.dir, '..');
     const tsc = path.join(root, 'node_modules', '.bin', 'tsc');
-    const result = Bun.spawnSync([tsc, '--noEmit'], {
+    const result = Bun.spawnSync([process.execPath, tsc, '--noEmit'], {
       cwd: root,
       stdout: 'pipe',
       stderr: 'pipe',

@@ -1,4 +1,5 @@
 import {Bits} from '../bits';
+import {Config} from '../config';
 import {FlagSet} from '../flagset';
 import {Random} from '../random';
 import {Spoiler} from '../rom/spoiler';
@@ -35,6 +36,10 @@ export interface ItemInfo {
    * to make it less likely that they always end up in early spheres.
    */
   weight?: number;
+  /** Whether this item is a consumable (eligible for Placement.consumables). */
+  consumable?: boolean;
+  /** Base ItemGet ID (0x200 | itemId) for randomized consumable copies. */
+  baseItemId?: number;
 }
 
 export interface SlotInfo {
@@ -329,7 +334,7 @@ ATTEMPT:
         progress.addCompleted(Math.floor((attempts - attempt) / 100));
       }
       if (spoiler) {
-        for (const [slot, item] of fill) {
+        for (const [slot, item] of out) {
           // TODO - clean this up.
           const name = this.checkName(slot).replace(/^[0-9a-f]{3} /, '');
           spoiler.addSlot(slot, name, item);
@@ -465,19 +470,36 @@ ATTEMPT:
     // uniques that need to go into unique slots (i.e. only if `Eu` is
     // set), (2) early items is anything that needs special treatment to
     // prevent placement in a lossy slot, (3) other items is everything else.
-    const itemPasses: ItemId[][] = [[], [], []];
+    const itemPasses: Array<Array<[ItemId, ItemInfo]>> = [[], [], []];
     // Slots are broken into two passes: (1) restricted and (2) unrestricted.
     // Restricted slots are lossy slots when preventLoss is on, otherwise
     // everything else is unrestricted.  We fill restricted slots first to
     // ensure we don't paint ourselves into a corner.
     const slotPasses: SlotId[][] = [[], []];
 
+    const randomizeConsumables =
+        flagset.config.placement.consumables === Config.Randomization.RANDOM;
+    const consumablePool: Array<[ItemId, ItemInfo]> = [];
+
     for (const [itemId, info] of this.itemInfos) {
       if (fill.hasValue(itemId)) continue;
+      if (randomizeConsumables && info.consumable) {
+        consumablePool.push([itemId, info]);
+        continue;
+      }
       let index = 2;
       if (info.losable && info.preventLoss) index = 1;
       if (flagset.preserveUniqueChecks() && info.unique) index = 0;
-      itemPasses[index].push(itemId);
+      itemPasses[index].push([itemId, info]);
+    }
+    if (randomizeConsumables && consumablePool.length) {
+      for (let i = 0; i < consumablePool.length; i++) {
+        const [pickedId, pickedInfo] = random.pick(consumablePool);
+        const worldBits = pickedId & ~0xffffff;
+        const itemId = ((pickedInfo.baseItemId ?? (pickedId & 0xffffff)) | worldBits) as ItemId;
+        const index = pickedInfo.losable && pickedInfo.preventLoss ? 1 : 2;
+        itemPasses[index].push([itemId, pickedInfo]);
+      }
     }
     for (const [slotId, info] of this.slotInfos) {
       if (fill.has(slotId)) continue;
@@ -493,10 +515,11 @@ ATTEMPT:
     const ic = iters.count(iters.concat(...itemPasses));
     if (ic > sc) {
       console.log(`Slots ${sc}:\n  ${[...iters.concat(...slotPasses)].map(n).join('\n  ')}`);
-      console.log(`Items ${ic}:\n  ${[...iters.concat(...itemPasses)].map(n).join('\n  ')}`);
+      console.log(`Items ${ic}:\n  ${[...iters.concat(...itemPasses)].map(([id]) => n(id)).join('\n  ')}`);
       throw new Error(`Too many items`);
     }
-    for (const item of iters.concat(...itemPasses)) {
+    const out = new Map<SlotId, ItemId>(fill);
+    for (const [item, info] of iters.concat(...itemPasses)) {
       // Try to place the item, starting with earlies first.
       // Mimics come before consumables because there's fewer places they can go.
       // Since key slots are allowed to contain consumables (even in full shuffle),
@@ -505,9 +528,8 @@ ATTEMPT:
       for (const slots of [...slotPasses]) {
         if (found) break;
         for (let i = 0; i < slots.length; i++) {
-          if (this.fits(this.slotInfos.get(slots[i])!,
-                        this.itemInfos.get(item)!, flagset)) {
-            fill.set(slots[i], item);
+          if (this.fits(this.slotInfos.get(slots[i])!, info, flagset)) {
+            out.set(slots[i], item);
             found = true;
             slots.splice(i, 1);
             break;
@@ -523,7 +545,7 @@ ATTEMPT:
         return null;
       }
     }
-    return new Map(fill);
+    return out;
   }
 
   // NOTE: for an IndexFill, this is just get(), but for

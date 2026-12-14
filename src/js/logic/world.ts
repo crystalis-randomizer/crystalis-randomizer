@@ -1208,21 +1208,33 @@ export class World {
     const tiles = [...hitbox];
     const area = this.rom.locations[tiles[0] >>> 16].data.area;
     this.addCheck(tiles, requirement, [check]);
-    this.slots.set(check, {...slot, area});
-    // also add corresponding ItemInfo to keep them in parity.
     const itemget = this.rom.itemGets[this.rom.slots[check & 0xff]];
     const item = this.rom.items[itemget.itemId];
+    const consumable = Boolean(
+        item && ((item.id >= 0x1d && item.id <= 0x24) || item === this.rom.items.OpelStatue));
+    if (consumable && this.config.placement.consumables === Config.Randomization.VANILLA) {
+      return;
+    }
+    this.slots.set(check, {...slot, area});
+    // also add corresponding ItemInfo to keep them in parity.
     const unique = item?.unique;
     const losable = itemget.isLosable();
     // TODO - refactor to just "can't be bought"?
-    const preventLoss = unique || item === this.rom.items.OpelStatue;
+    const preventLoss =
+        unique || (!this.config.placement.allowLostOpel && item === this.rom.items.OpelStatue);
     // let weight = 1;
     // if (item === this.rom.items.SwordOfWind) weight = 5;
     // if (item === this.rom.items.SwordOfFire) weight = 5;
     // if (item === this.rom.items.SwordOfWater) weight = 10;
     // if (item === this.rom.items.SwordOfThunder) weight = 15;
     // if (item === this.rom.items.Flight) weight = 15;
-    this.items.set(0x200 | itemget.id, {unique, losable, preventLoss});
+    this.items.set(0x200 | itemget.id, {
+      unique,
+      losable,
+      preventLoss,
+      consumable,
+      baseItemId: consumable ? (0x200 | item.id) : undefined,
+    });
   }
 
   addCheckFromFlags(hitbox: Hitbox, requirement: Requirement, flags: number[]) {

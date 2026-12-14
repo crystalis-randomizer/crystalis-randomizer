@@ -320,8 +320,7 @@ message Config {
     optional Randomization consumables = 8
       [(default) = SHUFFLE,
        (preset.vanilla) = VANILLA,
-       (preset.mystery) = "=?",
-       (unimplemented) = true];
+       (preset.mystery) = "=?"];
 
     // Whether consumables and key items are shuffled together into the same
     // pool.  If this is false, then key item will only be found from key
@@ -336,12 +335,12 @@ message Config {
     // optional bool random_armors = 10 // TODO
     //   [(default) = false];
 
-    // // Whether to protect opel statues from being lost.  Some checks (mainly
-    // // trade-ins) can be lost if they contain a consumable and there's no
-    // // inventory room when they're given.  This flag controls whether we allow
-    // // opels in those checks.
-    // optional bool allow_lost_opel = 11 // TODO
-    //   [(default) = false];
+    // Whether to allow opel statues to be placed in lossy checks (mainly
+    // trade-ins) where they can be lost if there's no inventory room when
+    // they're given.  When false (default), opel statues are protected from
+    // being placed in lossy checks.
+    optional bool allow_lost_opel = 11
+      [(default) = false];
 
     // // Whether we force all items in the game to be reachable.  If this is
     // // false then it's possible some items/areas may be impossible to reach

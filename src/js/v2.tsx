@@ -108,6 +108,16 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v !== Config.Randomization.VANILLA,
       hint: 'if Mimics ≠ Vanilla',
     },
+    shuffleConsumablesWithKeyItems: {
+      parent: 'consumables',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Consumables ≠ Vanilla',
+    },
+    allowLostOpel: {
+      parent: 'consumables',
+      when: v => v !== Config.Randomization.VANILLA,
+      hint: 'if Consumables ≠ Vanilla',
+    },
     checkBeta: {
       parent: 'algorithm',
       when: v => v === Config.Placement.Algorithm.ASSUMED_FILL,

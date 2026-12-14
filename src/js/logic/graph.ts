@@ -295,7 +295,12 @@ ATTEMPT:
       // }
       // TODO - flags to loosen this requirement (before logging)???
       //      - but it's also a useful diagnostic.
-      if (final.size !== this.slots.length) {
+      const allReachable = flagset.config.placement.allReachable;
+      const winSlot = this.slots.index(0x28d as SlotId);
+      const isComplete = allReachable || winSlot == null
+          ? final.size === this.slots.length
+          : final.has(winSlot);
+      if (!isComplete) {
         const ns = (si: SlotIndex) => `${String(si).padStart(3)} ${
             this.slots.get(si)!.toString(16).padStart(3, '0')} ${
             this.checkName(this.slots.get(si)!)}`;
@@ -374,7 +379,16 @@ ATTEMPT:
       //                          flagset);
       // arr.sort((a, b) => b[0] - a[0]);
       // random.shuffle(reachable);
-      const reachable = [...this.traverse(i => fill.get(i), has)].map(i => {
+      const allReachable = flagset.config.placement.allReachable;
+      const winSlot = allReachable ? undefined : this.slots.index(0x28d as SlotId);
+      const reachableSet = this.traverse(i => fill.get(i), has);
+      // When allReachable is false and the game is still winnable without this item,
+      // allow placing it into any slot (including slots locked behind itself).
+      const candidateIndices: Iterable<SlotIndex> =
+          !allReachable && winSlot != null && reachableSet.has(winSlot)
+              ? [...this.slots].map(([i]) => i)
+              : reachableSet;
+      const reachable = [...candidateIndices].map(i => {
         let weight = weights.slots.get(i) || 0;
         if (areaDistribution) {
           const slotInfo = this.slotInfoFromIndex(i);

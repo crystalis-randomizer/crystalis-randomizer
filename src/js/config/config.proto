@@ -343,13 +343,13 @@ message Config {
     optional bool allow_lost_opel = 11
       [(default) = false];
 
-    // // Whether we force all items in the game to be reachable.  If this is
-    // // false then it's possible some items/areas may be impossible to reach
-    // // (within logic) in some seeds (i.e. Oak Mother has Telepathy).  In
-    // // that case, the seed should always still be winnable (unless other
-    // // options force an unwinnable seed).
-    // optional bool all_reachable = 12 // TODO
-    //   [(default) = true];
+    // Whether we force all items in the game to be reachable.  If this is
+    // false then it's possible some items/areas may be impossible to reach
+    // (within logic) in some seeds (i.e. Oak Mother has Telepathy).  In
+    // that case, the seed should always still be winnable (unless other
+    // options force an unwinnable seed).
+    optional bool all_reachable = 12
+      [(default) = true];
 
     // Positive indicates minimum requires sphere, negative is upper bound
     // e.g. -1 means must be in zero-sphere
@@ -1172,9 +1172,11 @@ message Config {
       [(default) = 1,
        (min) = 0.25, (max) = 4,
        (preset.casual) = 0.33];
-    // // Whether to nerf Mado 2 by decreasing his speed a bit.
-    // optional bool nerf_mado2 = 16 // ???? TODO
-    //   [(default) = false];
+    // Whether to nerf Mado by shortening his cannonball bounce duration
+    // (and preventing overflow at high HP).
+    optional bool nerf_mado2 = 16
+      [(default) = true,
+       (preset.vanilla) = false];
 
     // Whether to randomize where flyers spawn on the map.  This is important
     // for the Rage Skip glitch, which requires damage-boosting off of a flyer

@@ -135,7 +135,7 @@ function defines(config: Config,
     _LEATHER_BOOTS_GIVE_SPEED: config.items.addSpeedBoots,
     _MAX_SCALING_IN_TOWER: config.enemies.maxScalingInTower,
     _NERF_FLIGHT: config.items.nerfFlightStab,
-    _NERF_MADO: true,
+    _NERF_MADO: config.enemies.nerfMado2,
     _NEVER_DIE: config.debug.neverDie,
     _NORMALIZE_SHOP_PRICES: config.towns.rescalePrices,
     // TODO: how to make this fractional???

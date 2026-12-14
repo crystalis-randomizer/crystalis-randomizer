@@ -39,6 +39,7 @@ import {
   SavedPreset,
 } from './ui/presets';
 import {SpoilerData, SpoilerView} from './ui/spoiler';
+import {BuilderConstraints, buildRandomConfig, estimateConfigDifficulty} from './ui/builder';
 import * as version from './version';
 
 type SectionKey =
@@ -596,6 +597,14 @@ function App() {
   const [openCondLayerIds, setOpenCondLayerIds] = useState<Record<string, boolean>>({});
   const [highlightField, setHighlightField] = useState<string | null>(null);
   const [summaryMode, setSummaryMode] = useState<'source' | 'category' | 'alpha'>('source');
+  const [builderConstraints, setBuilderConstraints] = useState<BuilderConstraints>({
+    targetDifficulty: 40,
+    allowMinorGlitches: true,
+    allowMajorGlitches: false,
+    allowMinorMaps: true,
+    allowMajorMaps: false,
+    allowChallenge: false,
+  });
 
   const baseMerged = useMemo(() => mergePresetLayers(layers), [layers]);
   const mergedResult = useMemo(
@@ -2489,11 +2498,18 @@ function App() {
       );
     };
 
+    const diffEstimate = !isHidden ? estimateConfigDifficulty(gen) : null;
+
     return (
       <div>
         <h2>
           <span>Summary of Active Settings</span>
           <span style="display:flex; align-items:center; gap:6px;">
+            {diffEstimate && (
+              <span class="muted" title="Estimated difficulty score (0 = Vanilla/Casual, ~25 = Basic, ~40 = Standard, ~65 = Advanced, ~85+ = Hardcore)">
+                Diff ~{diffEstimate.score} ·
+              </span>
+            )}
             <span class="muted" title={`Verification hash: ${verifyHash}`}>{diffs.length} overrides</span>
             <button
               type="button"
@@ -2529,6 +2545,86 @@ function App() {
           </div>
         )}
         {renderGroupedSummary()}
+        <details class="builder-panel">
+          <summary>🎲 Build Me a Config</summary>
+          <div class="builder-body">
+            <div class="builder-row">
+              <label style="display:flex; align-items:center; gap:8px; flex:1;">
+                <span>Target Difficulty: <strong>{builderConstraints.targetDifficulty}</strong></span>
+                <input
+                  type="range"
+                  min={5}
+                  max={95}
+                  step={5}
+                  value={builderConstraints.targetDifficulty}
+                  onInput={(e: any) => setBuilderConstraints(c => ({...c, targetDifficulty: Number(e.currentTarget.value)}))}
+                  style="flex:1; max-width:260px;"
+                />
+              </label>
+              <button
+                type="button"
+                class="primary mini"
+                onClick={() => {
+                  const {gen: builtGen, score} = buildRandomConfig(builderConstraints);
+                  setLayers([{
+                    id: `built:${Date.now()}`,
+                    name: `Built (~${score})`,
+                    description: `Generated config targeting difficulty ${builderConstraints.targetDifficulty}`,
+                    gen: builtGen,
+                    hidden: false,
+                    hash: configVerificationHash(builtGen),
+                    isBase: true,
+                  }]);
+                  setLocalOverrides(new ConfigGenerator());
+                }}
+              >
+                Roll Config
+              </button>
+            </div>
+            <div class="builder-checks">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={builderConstraints.allowMinorGlitches}
+                  onChange={(e: any) => setBuilderConstraints(c => ({...c, allowMinorGlitches: e.currentTarget.checked}))}
+                />
+                <span>Minor Glitches</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={builderConstraints.allowMajorGlitches}
+                  onChange={(e: any) => setBuilderConstraints(c => ({...c, allowMajorGlitches: e.currentTarget.checked}))}
+                />
+                <span>Major Glitches</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={builderConstraints.allowMinorMaps}
+                  onChange={(e: any) => setBuilderConstraints(c => ({...c, allowMinorMaps: e.currentTarget.checked}))}
+                />
+                <span>Minor Map Shuffles</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={builderConstraints.allowMajorMaps}
+                  onChange={(e: any) => setBuilderConstraints(c => ({...c, allowMajorMaps: e.currentTarget.checked}))}
+                />
+                <span>Major Map Shuffles</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={builderConstraints.allowChallenge}
+                  onChange={(e: any) => setBuilderConstraints(c => ({...c, allowChallenge: e.currentTarget.checked}))}
+                />
+                <span>Challenge Modes</span>
+              </label>
+            </div>
+          </div>
+        </details>
       </div>
     );
   };

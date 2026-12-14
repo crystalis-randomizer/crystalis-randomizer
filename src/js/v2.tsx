@@ -1346,13 +1346,14 @@ function App() {
         const effectiveParentDep = parentDep
           ? {...pDep, isDependent: false, hint: pDep.hint || parentDep.hint}
           : pDep;
-        const kids = (childrenOf.get(parent.name) || [])
+        const declaredKids = childrenOf.get(parent.name) || [];
+        const hasWideChild = declaredKids.some(c => c.isRepeated() || c.isMap());
+        const kids = declaredKids
           .map(c => ({f: c, dep: evaluateFieldDep(key, c.name, obj, desc, hiddenFields)}))
           .filter(x => x.dep.visible);
-        if (kids.length === 0) {
+        if (kids.length === 0 && !hasWideChild) {
           return renderSingleField(parent, effectiveParentDep);
         }
-        const hasWideChild = kids.some(x => x.f.isRepeated() || x.f.isMap());
         return (
           <div key={parent.name} class={hasWideChild ? 'field-group wide-row' : 'field-group'}>
             {renderSingleField(parent, effectiveParentDep)}

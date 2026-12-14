@@ -546,6 +546,15 @@ CollisionJump_00_SwordHitsEnemy:        ; smudge from $350aa to $351fa
         and #$0f
         bne +
          sta $63
+.ifndef _REMOVE_LEVEL_MINIMUMS
++       lda ObjectLevel,y
+        and #$1f
+        cmp PlayerLevel
+        beq +
+        bcc +
+         lda #$00
+         sta $63
+.endif
         ;; Check damage and subtract
 +       stx $10
         sty $11

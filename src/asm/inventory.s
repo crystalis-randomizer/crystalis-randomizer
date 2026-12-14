@@ -217,12 +217,24 @@ ReloadInventoryAfterLoad:
 @ComputeDefense:
   cpy $0716   ; equipped worn item
   php         ; remember whether it was equal or not
+.ifdef _CAP_ARMOR_DEFENSE
+   pha        ; save raw armor/shield defense
+    lda #$00
+    ldy #armorDefenseCapFactor
+-   clc
+    adc $0421 ; add player level armorDefenseCapFactor times
+    dey
+    bne -
+    sta $61   ; $61 <- cap * player level
+   pla        ; restore raw armor/shield defense
+   cmp $61
+   bcc +
+    lda $61   ; cap raw defense at cap * player level
++
+.endif
    clc
    adc $0421  ; add the level
-   cmp $61    ; compare to 4*level
-   bcc +      ; if less then skip
-    lda $61   ; if greater then cap
-+ plp         ; pull the Z flag
+  plp         ; pull the Z flag
   bne +       ; if not wearing correct item then skip
    clc
    adc $62    ; add 2*level
@@ -332,4 +344,27 @@ FREE_UNTIL $db28
     sbc #$1c
     sta EquippedConsumableItem
     rts
+.endif
+
+.ifdef _CUSTOM_MAGIC_RING_MP
+.pushseg "0e"
+.org $851d
+  jmp CustomMagicRingMP
+FREE_UNTIL $8524
+.popseg
+
+.pushseg "0e", "fe", "ff"
+.reloc
+CustomMagicRingMP:
+  clc
+  lda PlayerMP
+  adc #itemValueMagicRing
+  bcc +
+   lda #$ff
++ cmp PlayerMaxMP
+  bcc +
+   lda PlayerMaxMP
++ sta PlayerMP
+  rts
+.popseg
 .endif

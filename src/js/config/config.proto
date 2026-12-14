@@ -560,8 +560,7 @@ message Config {
     // Specifies the magic ring MP recover amount.
     optional uint32 magic_ring_mp = 14
       [(min) = 0, (max) = 255,
-       (default) = 255,
-       (unimplemented) = true];
+       (default) = 255];
 
     // MP restore rate for Deo's Pendant
     // 0: disabled, 1: 4 sec/MP, 2: 2 sec/MP, 3: 1 sec/MP, 4: 2 MP/sec,
@@ -650,8 +649,7 @@ message Config {
     optional uint32 cap_armor_defense_by_level = 29
       [(min) = 0, (max) = 5,
        (default) = 3,
-       (preset.vanilla) = 0,
-       (unimplemented) = true];
+       (preset.vanilla) = 0];
 
     // Specify specific defense values for each armor/shield.
     map<uint32, uint32> armor_defense = 48
@@ -1062,8 +1060,7 @@ message Config {
     // Whether to remove the level minimums required to damage enemies.
     optional bool remove_level_minimums = 3
       [(default) = true,
-       (preset.full_vanilla) = false,
-       (unimplemented) = true];
+       (preset.full_vanilla) = false];
     // Whether to use the scaling level when spawning enemies.  Without
     // this, late-game enemies will be challenging or (with level minimums)
     // impossible to defeat in the early game, and early-game enemies will

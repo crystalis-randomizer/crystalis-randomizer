@@ -110,12 +110,14 @@ function defines(config: Config,
     _AUDIBLE_WALLS: pass === 'late' && config.options.accessibility.audibleWallCues || false,
     _AUTO_EQUIP_BRACELET: pass === 'late' && config.quality.autoEquipBracelet || false,
     _BUFF_DYNA: config.enemies.buffDyna, // true,
+    _CAP_ARMOR_DEFENSE: config.items.capArmorDefenseByLevel > 0,
     _CHECK_FLAG0: config.debug.checkFlag0,
     // NOTE: Quick-swap sword disables ctrl2 entirely, so if we turn off wild warp,
     //       then we're going to have a bad time.  We should make this an error if
     //       wild-warp is required in logic but it's impossible due to no ctrl2.
     _CTRL1_SHORTCUTS: pass === 'late' &&
       (config.quality.quickSwapSword || config.quality.quickWildWarp),
+    _CUSTOM_MAGIC_RING_MP: config.items.magicRingMp < 255,
     _CUSTOM_SHOOTING_WALLS: true,
     _DISABLE_SHOP_GLITCH: config.glitches.shopGlitch === Config.GlitchMode.FORBID,
     _DISABLE_STATUE_GLITCH: config.glitches.statueGlitch === Config.GlitchMode.FORBID,
@@ -151,6 +153,7 @@ function defines(config: Config,
       config.maps.wildWarp === Config.Maps.WildWarp.FIXED ?
       config.maps.wildWarpLocations.length < 16 :
       false,
+    _REMOVE_LEVEL_MINIMUMS: config.enemies.removeLevelMinimums,
     _RESCALE_DAMAGE: true,
     _SIMPLIFY_INVISIBLE_CHESTS: true,
     // skip title when debugging locally
@@ -170,6 +173,8 @@ function defines(config: Config,
   };
 
   const exports = {
+    armorDefenseCapFactor: config.items.capArmorDefenseByLevel,
+    itemValueMagicRing: config.items.magicRingMp,
     warriorRingTurretDelay: config.items.warriorRingTurretDelay,
     warriorRingTurretFreeShotFrequency: config.items.warriorRingTurretFreeShotFrequency,
     swordChargeSpeed_still: speedMask(config.items.chargeSpeed!),

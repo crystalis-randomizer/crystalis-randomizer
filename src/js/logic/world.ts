@@ -245,15 +245,15 @@ export class World {
     const {items: {swordLevelForWalls}} = this.config;
     const joiner = [,, or, and][swordLevelForWalls];
     if (joiner) {
-      let wind2 = or(BallOfWind, TornadoBracelet);
-      let fire2 = or(BallOfFire, FlameBracelet);
-      let water2 = or(BallOfWater, BlizzardBracelet);
-      let thunder2 = or(BallOfThunder, StormBracelet);
+      let wind2 = joiner(BallOfWind, TornadoBracelet);
+      let fire2 = joiner(BallOfFire, FlameBracelet);
+      let water2 = joiner(BallOfWater, BlizzardBracelet);
+      let thunder2 = joiner(BallOfThunder, StormBracelet);
       if (this.config.maps.shuffleHouseEntrances > 0) {
-        wind2 = or(BallOfWind, TornadoBracelet, Crystalis);
-        fire2 = or(BallOfFire, FlameBracelet, Crystalis);
-        water2 = or(BallOfWater, BlizzardBracelet, Crystalis);
-        thunder2 = or(BallOfThunder, StormBracelet, Crystalis);
+        wind2 = Requirement.or(wind2, Crystalis.r);
+        fire2 = Requirement.or(fire2, Crystalis.r);
+        water2 = Requirement.or(water2, Crystalis.r);
+        thunder2 = Requirement.or(thunder2, Crystalis.r);
       }
       breakStone = Requirement.meet(breakStone, wind2);
       breakIce = Requirement.meet(breakIce, fire2);

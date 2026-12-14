@@ -134,7 +134,7 @@ function defines(config: Config,
     _HAZMAT_SUIT: config.items.hazmatSuit,
     _LEATHER_BOOTS_GIVE_SPEED: config.items.addSpeedBoots,
     _MAX_SCALING_IN_TOWER: config.enemies.maxScalingInTower,
-    _NERF_FLIGHT: true,
+    _NERF_FLIGHT: config.items.nerfFlightStab,
     _NERF_MADO: true,
     _NEVER_DIE: config.debug.neverDie,
     _NORMALIZE_SHOP_PRICES: config.towns.rescalePrices,
@@ -160,7 +160,8 @@ function defines(config: Config,
     _TRAINER: config.debug.trainer,
     _TWELFTH_WARP_POINT: config.towns.zombieWarp, // zombie town warp
     _UNIDENTIFIED_ITEMS: config.items.unidentifiedItems,
-    _UPDATE_SHIELD_EFFECTS: true,
+    _CERAMIC_SHIELD_PREVENTS_PARALYSIS: config.items.ceramicShieldPreventsParalysis,
+    _SACRED_SHIELD_PREVENTS_CURSE: config.items.sacredShieldPreventsCurse,
     _ENEMY_HP: config.quality.enemyHpInHud,
     _UPDATE_HUD: config.quality.updateHud,
     _WARP_FLAGS_TABLE: true,
@@ -828,26 +829,22 @@ function updateTablesPreCommit(rom: Rom, flags: FlagSet) {
     ];
   }
 
-  // Update shield and armor defense values.
-  // Some of the "middle" shields are 2 points weaker than the corresponding
-  // armors.  If we instead average the shield/armor values and bump +1 for
-  // the carapace level, we get a pretty decent progression: 3, 6, 9, 13, 18,
-  // which is +3, +3, +3, +4, +5.
-  rom.items.CarapaceShield.defense = rom.items.TannedHide.defense = 3;
-  rom.items.PlatinumShield.defense = rom.items.BronzeArmor.defense = 9;
-  rom.items.MirroredShield.defense = rom.items.PlatinumArmor.defense = 13;
-  // For the high-end armors, we want to balance out the top three a bit
-  // better.  Sacred shield already has lower defense (16) than the previous
-  // one, as does battle armor (20), so we leave them be.  Psychos are
-  // demoted from 32 to 20, and the no-extra-power armors get the 32.
-  rom.items.PsychoArmor.defense = rom.items.PsychoShield.defense = 20;
-  rom.items.CeramicSuit.defense = rom.items.BattleShield.defense = 32;
-
-  // BUT... for now we don't want to make any changes, so fix it back.
-  rom.items.CarapaceShield.defense = rom.items.TannedHide.defense = 2;
-  rom.items.PlatinumShield.defense = rom.items.BronzeArmor.defense = 10;
-  rom.items.MirroredShield.defense = rom.items.PlatinumArmor.defense = 14;
-  rom.items.BattleArmor.defense = 24;
+  if (config.items.balancedArmorDefense) {
+    // Update shield and armor defense values.
+    // Some of the "middle" shields are 2 points weaker than the corresponding
+    // armors.  If we instead average the shield/armor values and bump +1 for
+    // the carapace level, we get a pretty decent progression: 3, 6, 9, 13, 18,
+    // which is +3, +3, +3, +4, +5.
+    rom.items.CarapaceShield.defense = rom.items.TannedHide.defense = 3;
+    rom.items.PlatinumShield.defense = rom.items.BronzeArmor.defense = 9;
+    rom.items.MirroredShield.defense = rom.items.PlatinumArmor.defense = 13;
+    // For the high-end armors, we want to balance out the top three a bit
+    // better.  Sacred shield already has lower defense (16) than the previous
+    // one, as does battle armor (20), so we leave them be.  Psychos are
+    // demoted from 32 to 20, and the no-extra-power armors get the 32.
+    rom.items.PsychoArmor.defense = rom.items.PsychoShield.defense = 20;
+    rom.items.CeramicSuit.defense = rom.items.BattleShield.defense = 32;
+  }
 }
 
 const rescaleShops = (rom: Rom, random?: Random) => {

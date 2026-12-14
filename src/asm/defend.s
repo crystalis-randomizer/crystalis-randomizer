@@ -77,7 +77,7 @@ PlayerHit_CheckParalysis:
         ;; but no damage, so don't return back to damage calculation.
 ApplyParalysisStatus:
         <@352cb EquippedShield@>
-    .ifdef _UPDATE_SHIELD_EFFECTS ; smudge off
+    .ifdef _CERAMIC_SHIELD_PREVENTS_PARALYSIS ; smudge off
         cmp #SHIELD_CERAMIC
     .else                         ; smudge on
         <@352ce SHIELD_SACRED@>
@@ -158,7 +158,7 @@ PlayerHit_CheckMPDrain:
 OVERRIDE
 PlayerHit_Curse:
         ;; If it wasn't one of the above, then it's a curse beam.
-    .ifdef _UPDATE_SHIELD_EFFECTS ; smudge off
+    .ifdef _SACRED_SHIELD_PREVENTS_CURSE ; smudge off
         lda $0714 ; equipped shield
         cmp #SHIELD_SACRED
           beq :<rts

@@ -503,8 +503,7 @@ message Config {
        (preset.casual) = 2,
        (preset.classic) = 2,
        // NOTE: This gives a 50% chance for 1, 33% chance for 2, and 17% chance for 3
-       (preset.mystery) = "=3*rand()",
-       (unimplemented) = true];
+       (preset.mystery) = "=3*rand()"];
 
     // Nerf sword so that stabbing doesn't hit enemies.  This should
     // be turned on with other modifications, like charge while walking.
@@ -612,19 +611,16 @@ message Config {
     // is invincible, it makes flight even more OP).
     optional bool nerf_flight_stab = 23
       [(default) = true,
-       (preset.vanilla) = false,
-       (unimplemented) = true];
+       (preset.vanilla) = false];
 
     // Whether ceramic shield should be buffed to prevent paralysis.
     optional bool ceramic_shield_prevents_paralysis = 24
       [(default) = true,
-       (preset.vanilla) = false,
-       (unimplemented) = true];
+       (preset.vanilla) = false];
     // Whether sacred shield should be buffed to prevent nuper.
     optional bool sacred_shield_prevents_curse = 25
       [(default) = true,
-       (preset.vanilla) = false,
-       (unimplemented) = true];
+       (preset.vanilla) = false];
 
     // HP restore rate for Deo's Pendant
     // 0: none, 1: 4 sec/HP, 2: 2 sec/HP, 3: 1 sec/HP, 4: 2 HP/sec,
@@ -647,8 +643,7 @@ message Config {
     // defense values as their vanilla amounts.
     optional bool balanced_armor_defense = 28
       [(default) = true,
-       (preset.vanilla) = false,
-       (unimplemented) = true];
+       (preset.vanilla) = false];
 
     // If nonzero, cap the maximum armor defense at this multiplier
     // times the player level.

@@ -744,6 +744,10 @@ export class Messages {
     a.export('APItemMessagePart');
     a.assign('APItemMessageId', 0x02);
     a.export('APItemMessageId');
+    a.assign('LevelDownMessagePart', 0x01);
+    a.export('LevelDownMessagePart');
+    a.assign('LevelDownMessageId', 0x02);
+    a.export('LevelDownMessageId');
     free(a, $14,   0x8000, 0x8500);
     free(a, $14,   0x8520, 0x8528);
     free(a, $14,   0x8586, 0x8593);

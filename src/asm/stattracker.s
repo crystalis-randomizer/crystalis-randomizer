@@ -201,7 +201,11 @@ PatchResetWarmBootCheck:
 .ifdef _ARCHIPELAGO
 + jmp ClearArchipelagoFlagsOnColdBoot
 .else
+  .ifdef _CROWD_CONTROL
++ jmp ClearCrowdControlFlagsOnColdBoot
+  .else
 + jmp HandleColdBoot
+  .endif
 .endif
 
 ; .reloc

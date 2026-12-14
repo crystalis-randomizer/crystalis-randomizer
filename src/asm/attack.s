@@ -741,7 +741,7 @@ KillObject:
         ;; Update max hp/mp first, before resetting the exp counter, since
         ;; we need to hold onto carry bit to check for a second level (in
         ;; which case we should already have updated hp/mp).
-        jsr @UpdatePlayerMaxHPAndMPAfterLevelUp
+        jsr UpdatePlayerMaxHPAndMPAfterLevelUp
         lda PlayerLevel
         asl ; note: clears carry
         tay
@@ -759,7 +759,7 @@ KillObject:
           ;; Adding the PlayerExp hi byte will have set carry if we're back to being
           ;; "positive".  If we _didn't_ carry then we need to add a second level.
           bcc @LevelUp
-+       jsr @UpdateDisplayAfterLevelUp
++       jsr UpdateDisplayAfterLevelUp
         jmp @UpdateCurrentEXPAndExit
 
 @UpdateCurrentEXPAndExit:
@@ -786,7 +786,7 @@ KillObject:
       .endif ; _ENEMY_HP
 
 .reloc
-@UpdatePlayerMaxHPAndMPAfterLevelUp: ; smudge from $3518b to $351b6
+UpdatePlayerMaxHPAndMPAfterLevelUp: ; smudge from $3518b to $351b6
         <@3518b PlayerLevel@>
         <@3518e MaxHPByLevel@>
         <@35191 PlayerMaxHP@>
@@ -808,7 +808,7 @@ KillObject:
         rts                     ; smudge off
 
 .reloc
-@UpdateDisplayAfterLevelUp:
+UpdateDisplayAfterLevelUp:
         jsr UpdateHPDisplay ;Internal
         lda #%00011001 ; update displays 0, 3, 4
         jsr UpdateStatusBarDisplays_3c
@@ -821,6 +821,13 @@ KillObject:
         lda #$20
         sta $06e3
         jmp UpdateEquipmentAndStatus
+
+.ifdef _CROWD_CONTROL
+.reloc
+CC_UpdateStatsAfterLevelChange:
+        jsr UpdatePlayerMaxHPAndMPAfterLevelUp
+        jmp UpdateDisplayAfterLevelUp
+.endif
 
     .else ; not _UPDATE_HUD - smudge from $3516a to $351fa
 

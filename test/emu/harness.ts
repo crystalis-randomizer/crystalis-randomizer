@@ -56,7 +56,7 @@ export interface ObjectState {
 }
 
 export interface ShuffleOptions {
-  flags?: string;
+  flags?: string | FlagSet;
   seed?: number;
   romPath?: string;
   predetermined?: ShuffleData;
@@ -83,7 +83,9 @@ export class CrystalisHarness {
     const romPath = opts.romPath ?? DEFAULT_ROM_PATH;
     const orig = new Uint8Array(fs.readFileSync(romPath));
     const rom = orig.slice();
-    const flags = new FlagSet(opts.flags ?? '@Standard');
+    const flags = opts.flags instanceof FlagSet
+        ? opts.flags
+        : new FlagSet(opts.flags ?? '@Standard');
     const seed = opts.seed ?? 1;
 
     const patch = await import(PATCH_BUNDLE_PATH);

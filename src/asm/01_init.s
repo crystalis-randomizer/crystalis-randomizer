@@ -366,6 +366,12 @@ ArchipelagoConsumablesReceivedIdx    = $657d
 ArchipelagoNonConsumablesReceivedIdx = $657e
 .endif ; _ARCHIPELAGO
 
+.ifdef _CROWD_CONTROL
+CrowdControlFlag              = $6220
+CrowdControlQueue             = $6221
+CrowdControlStatusBarUpdate   = $6222
+.endif ; _CROWD_CONTROL
+
 ;;; see http://www.6502.org/tutorials/6502opcodes.html#BIT
 ;;; note: this is dangerous if it would result in a register read
 .define SKIP_TWO_BYTES .byte $2c

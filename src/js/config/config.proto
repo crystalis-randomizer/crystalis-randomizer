@@ -52,8 +52,7 @@ message Config {
 
   optional bool crowd_control = 7
     [(default) = false,
-     (unscriptable) = true,
-     (unimplemented) = true];
+     (unscriptable) = true];
   optional bool coop = 8
     [(default) = false,
      (unscriptable) = true,

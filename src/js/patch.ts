@@ -112,6 +112,7 @@ function defines(config: Config,
     _BUFF_DYNA: config.enemies.buffDyna, // true,
     _CAP_ARMOR_DEFENSE: config.items.capArmorDefenseByLevel > 0,
     _CHECK_FLAG0: config.debug.checkFlag0,
+    _CROWD_CONTROL: config.crowdControl,
     // NOTE: Quick-swap sword disables ctrl2 entirely, so if we turn off wild warp,
     //       then we're going to have a bad time.  We should make this an error if
     //       wild-warp is required in logic but it's impossible due to no ctrl2.
@@ -612,6 +613,9 @@ Here, have this lame
     // Generic Archipelago item pickup message (01:02, referenced by APItemMessagePart/Id).
     rom.messages.parts[1][2].text = `You've found an APItem!`;
     rom.messages.parts[1][2].fixText();
+  } else if (flags.config.crowdControl) {
+    rom.messages.parts[1][2].text =
+        `      Ah shucks.\n Somehow you've done it\nand lost a level. So sad.\n`;
   }
 };
 

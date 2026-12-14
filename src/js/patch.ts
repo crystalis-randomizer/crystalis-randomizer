@@ -317,6 +317,7 @@ async function shuffleInternal(rom: Uint8Array,
   // parsed.moveScreens(parsed.metatilesets.shrine, 4);
   if (typeof globalThis == 'object') (globalThis as any).rom = parsed;
   parsed.spoiler = new Spoiler(parsed);
+  parsed.spoiler.populateConfig(originalFlags.configGen, config);
   if (log) log.spoiler = parsed.spoiler;
   // TODO - print out config
   if (actualFlagString !== originalFlagString) {

@@ -718,7 +718,6 @@ function alarmFluteIsKeyItem(s: Shuffle): void {
   const {config, rom} = s;
   const {
     items: {AlarmFlute},
-    flags: {TalkedToZebuStudent, ZebuStudent},
     locations: {Leaf_StudentHouse, WaterfallCave4},
     npcs: {WindmillGuard},
   } = rom;

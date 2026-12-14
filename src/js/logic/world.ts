@@ -190,7 +190,6 @@ export class World {
         CrossPain, Crystalis, CurrentlyRidingDolphin,
         Flight, FlameBracelet, FormBridge,
         GasMask, GlowingLamp,
-        InjuredDolphin,
         LeadingChild, LeatherBoots,
         Money,
         OpenedCrypt,
@@ -1067,7 +1066,7 @@ export class World {
 
         // TODO - use some other data to determine if _this_ item is a mimic?
         // const swordReq = this.config.enemies.itemsFromMimics ?
-        const swordReq = this.flagset.alwaysMimics ?
+        const swordReq = this.flagset.alwaysMimics() ?
             [[...req, this.rom.flags.Sword.c]] : [req];
         this.addItemCheck(hitbox, swordReq, 0x100 | npc.data[0], info);
         break;
@@ -1205,9 +1204,9 @@ export class World {
 
   addItemCheck(hitbox: Hitbox, requirement: Requirement,
                check: number, slot: SlotInfo) {
-    hitbox = [...hitbox];
-    const area = this.rom.locations[hitbox[0] >>> 16].data.area;
-    this.addCheck(hitbox, requirement, [check]);
+    const tiles = [...hitbox];
+    const area = this.rom.locations[tiles[0] >>> 16].data.area;
+    this.addCheck(tiles, requirement, [check]);
     this.slots.set(check, {...slot, area});
     // also add corresponding ItemInfo to keep them in parity.
     const itemget = this.rom.itemGets[this.rom.slots[check & 0xff]];
@@ -1453,7 +1452,7 @@ export class World {
     const r = level === 1 ? sword.r :
       level === 2 ? powers.map(power => [sword.c, power.c]) : // OR
       level === 3 ? and(sword, ...powers) :
-      (() => {throw new Error(`unknown sword level: ${level}`);});
+      (() => {throw new Error(`unknown sword level: ${level}`);})();
     if (!this.config.placement.ensureOffensiveUpgradeBeforeTetrarchs) return r;
     // Requirement is EITHER level3 (and) OR (r AND power ring) OR (r AND warrior ring)
     const ring = [[this.rom.flags.PowerRing.c], [this.rom.flags.WarriorRing.c]];

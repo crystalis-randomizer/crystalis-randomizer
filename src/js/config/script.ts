@@ -1,6 +1,5 @@
 import jsep from 'jsep';
 import jsepAssignment from '@jsep-plugin/assignment';
-import * as ESTree from 'estree';
 import { FieldInfo, SimplePresetEvaluator, Val } from './runtime';
 import { Config } from './index';
 
@@ -22,7 +21,7 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
     super(Config.Preset.descriptor);
   }
 
-  newEvaluator(): Evaluator {
+  newEvaluator(): ScriptEvaluator {
     return new ScriptEvaluator(this.random.child());
   }
 
@@ -37,10 +36,10 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
       /(^|[^0-9a-zA-Z_)])(\d+(?:\.\d+)?)\s*%(?!\s*[0-9a-zA-Z_(])/g,
       (_, prefix, pct) => `${prefix}(rand()<${Number(pct) / 100})`,
     );
-    return field.type.fromJson(this.evalTree(jsep.parse(normalized), field.name === 'scripts'));
+    return field.type.fromJson(this.evalTree(jsep(normalized), field.name === 'scripts'));
   }
 
-  private evalTree(tree: ESTree.Node, mutable: boolean): Val {
+  private evalTree(tree: any, mutable: boolean): Val {
     switch (tree.type) {
       case 'Literal':
         if (!supportedTypes.has(typeof tree.value)) throw new Error(`unsupported literal type: ${typeof tree.value}`);
@@ -127,7 +126,7 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
           return this.random.nextNormal();
         } else if (isMathFn(callee)) {
           const fn = Math[callee];
-          const args = tree.arguments.map(a => Number(this.evalTree(a, mutable)));
+          const args = tree.arguments.map((a: any) => Number(this.evalTree(a, mutable)));
           return fn.apply(null, args)
         } else {            
           throw new Error(`unknown function: ${callee}`);
@@ -142,7 +141,7 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
           throw new Error(`unknown operator: ${tree.operator}`);
         }
         const value = this.evalTree(tree.right, mutable);
-        this.values.set((tree.left as ESTree.Identifier).name, value);
+        this.values.set(tree.left.name, value);
         return value;
       }
         // TODO - consider supporting member expression for enums?

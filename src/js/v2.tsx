@@ -1,6 +1,6 @@
 import {render} from 'preact';
 import {useEffect, useMemo, useState} from 'preact/hooks';
-import {CharacterSet, parseNssFile, Sprite} from './characters';
+import {CharacterSet, generateThumbnailImage, parseNssFile, Sprite} from './characters';
 import {Config, ConfigGenerator, ModuleGenerator} from './config';
 import {FieldInfo, MessageType, Script} from './config/runtime';
 import {ScriptEvaluator} from './config/script';
@@ -404,10 +404,8 @@ function App() {
   const [shareName, setShareName] = useState<string>('');
   const [shareDesc, setShareDesc] = useState<string>('');
   const [shareHidden, setShareHidden] = useState<boolean>(false);
-  const [sharePartialOnly, setSharePartialOnly] = useState<boolean>(false);
   const [shareOut, setShareOut] = useState<string>('');
   const [importInput, setImportInput] = useState<string>('');
-  const [importName, setImportName] = useState<string>('');
   const [importStatus, setImportStatus] = useState<string>('');
 
   // Script preview & UI help state
@@ -462,9 +460,12 @@ function App() {
       try {
         const set = CharacterSet.get('simea');
         const list: Array<{id: string; name: string; thumb?: string}> = [];
-        for (const id of set.list()) {
-          const sp = await set.get(id);
-          list.push({id, name: sp?.name || id, thumb: sp?.thumbnail});
+        for (const [id, spPromise] of set.entries()) {
+          const sp = await spPromise;
+          const thumb = sp?.nssdata?.rendered?.length
+              ? await generateThumbnailImage(sp.nssdata)
+              : undefined;
+          list.push({id, name: sp?.name || id, thumb});
         }
         if (alive) setSprites(list);
       } catch {
@@ -605,8 +606,11 @@ function App() {
     try {
       const text = await file.text();
       const name = file.name.replace(/\.nss$/i, '');
-      const sp = await Sprite.init(name, 'simea', await parseNssFile(file.name, text), 'Custom upload');
-      setSprites(prev => [...prev.filter(x => x.id !== name), {id: name, name, thumb: sp.thumbnail}]);
+      const sp = await Sprite.init(name, 'simea', parseNssFile(file.name, text), 'Custom upload');
+      const thumb = sp.nssdata.rendered.length
+          ? await generateThumbnailImage(sp.nssdata)
+          : undefined;
+      setSprites(prev => [...prev.filter(x => x.id !== name), {id: name, name, thumb}]);
       setSelectedSprite(name);
       window.localStorage.setItem('simea-replacement', name);
     } catch (e: any) {
@@ -629,7 +633,7 @@ function App() {
       const flags = FlagSet.fromConfig(runGen, baseFlags);
       const effectiveFlags = apPatch ? apPatch.flags : flags;
       const parsedSeed = patch.parseSeed(apPatch ? apPatch.seed : seed);
-      const log: {spoiler?: SpoilerData} = {};
+      const log: {spoiler?: any} = {};
       let spriteList: Sprite[] | undefined;
       try {
         const sp = await CharacterSet.get('simea').get(selectedSprite);
@@ -647,7 +651,7 @@ function App() {
           rom.bytes.slice(), parsedSeed, effectiveFlags, spriteList, log, tracker, apPatch?.data);
       const crcHex = outCrc.toString(16).padStart(8, '0');
       setLastCrc(crcHex);
-      if (!race && !apPatch && log.spoiler) setSpoiler(log.spoiler);
+      if (!race && !apPatch && log.spoiler) setSpoiler(log.spoiler as SpoilerData);
       else setSpoiler(null);
 
       if (downloadRom) {
@@ -666,8 +670,6 @@ function App() {
       setBusy(false);
     }
   };
-
-  const CORE_PRESET_IDS = ['Casual', 'Standard', 'Advanced', 'Mystery'];
 
   const makeBuiltinLayer = (id: string): PresetLayer | null => {
     const b = builtins.find(x => x.id === id);
@@ -880,7 +882,7 @@ function App() {
       const saved: SavedPreset = {
         id,
         name,
-        description: incomingModule.description,
+        description: incomingModule.description ?? undefined,
         section,
         isModule: true,
         binary: bytesToBase64Url(cfg.toBinary()),
@@ -897,9 +899,9 @@ function App() {
         id: `incoming-${hash}-${Date.now()}`,
         moduleId: `saved:${id}`,
         name,
-        description: incomingModule.description,
+        description: incomingModule.description ?? undefined,
         section,
-        condition: incomingModule.condition,
+        condition: incomingModule.condition ?? undefined,
         gen: cfg,
         hidden: Boolean(cfg.hideConfig),
         hash,
@@ -970,7 +972,7 @@ function App() {
       const saved: SavedPreset = {
         id: `${name}-${hash}`,
         name,
-        description: m.description,
+        description: m.description ?? undefined,
         section: m.section || detectSingleSection(m.config),
         isModule: true,
         binary: bytesToBase64Url(m.config.toBinary()),
@@ -1015,9 +1017,9 @@ function App() {
           const m = ModuleGenerator.fromJson(parsed);
           importedGen = m.config ? cloneGenerator(m.config) : new ConfigGenerator();
           detectedName = m.title || '';
-          detectedDesc = m.description;
-          detectedSection = m.section;
-          detectedCond = m.condition;
+          detectedDesc = m.description ?? undefined;
+          detectedSection = m.section ?? undefined;
+          detectedCond = m.condition ?? undefined;
         } else {
           importedGen = ConfigGenerator.fromJson(parsed);
         }
@@ -1030,9 +1032,9 @@ function App() {
         importedGen = dec.gen;
         if (dec.name) detectedName = dec.name;
         if (dec.mod) {
-          detectedDesc = dec.mod.description;
-          detectedSection = dec.mod.section;
-          detectedCond = dec.mod.condition;
+          detectedDesc = dec.mod.description ?? undefined;
+          detectedSection = dec.mod.section ?? undefined;
+          detectedCond = dec.mod.condition ?? undefined;
         }
       }
       const hash = configVerificationHash(importedGen);

@@ -513,7 +513,7 @@ export interface Labeled {
 const INVALIDATED = Symbol('Invalidated');
 const SIZE = Symbol('Size');
 
-class SetMultimapSetView<K, V> implements Set<V> {
+class SetMultimapSetView<K, V> {
   constructor(private readonly ownerMap: Map<K, Set<V>>,
               private readonly ownerKey: K, private currentSet?: Set<V>) {}
   private getCurrentSet() {
@@ -548,16 +548,16 @@ class SetMultimapSetView<K, V> implements Set<V> {
   delete(elem: V): boolean {
     return this.mutateSet(s => s.delete(elem));
   }
-  [Symbol.iterator](): IterableIterator<V> {
+  [Symbol.iterator]() {
     return this.getCurrentSet()[Symbol.iterator]();
   }
-  values(): IterableIterator<V> {
+  values() {
     return this.getCurrentSet().values();
   }
-  keys(): IterableIterator<V> {
+  keys() {
     return this.getCurrentSet().keys();
   }
-  entries(): IterableIterator<[V, V]> {
+  entries() {
     return this.getCurrentSet().entries();
   }
   forEach<T>(callback: (value: V, key: V, set: Set<V>) => void, thisArg?: T): void {
@@ -589,7 +589,7 @@ export class SetMultimap<K, V> {
   }
 
   get(k: K): Set<V> {
-    return new SetMultimapSetView(this.map, k, this.map.get(k));
+    return new SetMultimapSetView(this.map, k, this.map.get(k)) as unknown as Set<V>;
   }
 
   add(k: K, v: V): void {

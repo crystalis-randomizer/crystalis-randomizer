@@ -1,5 +1,4 @@
 import { spritesheets } from './data';
-import { readLittleEndian } from './rom/util';
 
 type OAMSprite = [number, number, number, number];
 type Frame = Map<number, OAMSprite[]>;
@@ -617,7 +616,7 @@ function chunk(str: string, size: number): string[] {
   return str.match(new RegExp('.{1,' + size + '}', 'g')) || [];
 }
 
-function hexstrToBytes(str: string): ArrayBuffer {
+function hexstrToBytes(str: string): Uint8Array {
   const bytes = chunk(str, 2).map(s => parseInt(s, 16));
   return new Uint8Array(bytes);
 }
@@ -743,7 +742,7 @@ export async function parseNssFile(filename: string, data: string): Promise<NssF
   const metasprites = loadMetasprites(nss);
   let rendered: number[] = [];
   if (typeof window !== 'undefined') {
-    const renderedimg = await createImageFromCHR(new Uint8ClampedArray(chrdata), palette);
+    const renderedimg = await createImageFromCHR(new Uint8ClampedArray(chrdata).buffer, palette);
     rendered = Array.from(new Uint8Array(renderedimg.data));
   }
   return new NssFile(filename, chrdata, palette, metasprites, rendered);

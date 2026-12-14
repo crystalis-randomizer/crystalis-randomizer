@@ -3,7 +3,7 @@ import {FlagSet} from '../flagset';
 import {Random} from '../random';
 import {Spoiler} from '../rom/spoiler';
 import {hex} from '../rom/util';
-import {Keyed, ArrayMap, MutableArrayBiMap, iters, spread} from '../util';
+import {Keyed, ArrayMap, MutableArrayBiMap, Multiset, iters, spread} from '../util';
 import {die} from '../assert';
 
 /** Input for the graph. */
@@ -372,7 +372,7 @@ ATTEMPT:
       const reachable = [...this.traverse(i => fill.get(i), has)].map(i => {
         let weight = weights.slots.get(i) || 0;
         if (areaDistribution) {
-          const slotInfo = this.slotInfoFromIndex(i) || {};
+          const slotInfo = this.slotInfoFromIndex(i);
           if (slotInfo) weight += areaCounts.count(slotInfo.area) * areaDistribution;
         }
         return [weight, i] as [number, SlotIndex];

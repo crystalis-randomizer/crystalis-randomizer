@@ -103,7 +103,8 @@ class FieldInfo {
       return `Map<${this.keyType.qualifiedName}, ${t}${script}>`;
     } else if (this.repeated) {
       // repeated Foo bar = 1;  =>  bar: Foo[] = [];
-      return `Array<${t}${script}>`;
+      const itemType = this.type instanceof MessageInfo ? `${t}Generator` : t;
+      return `Array<${itemType}${script}>`;
     } else if (this.type instanceof MessageInfo) {
       // Singular message fields are always present but may be empty.
       return `${t}Generator|null`;
@@ -132,9 +133,7 @@ class FieldInfo {
       // Singular message fields are always present but may be empty.
       return t;
     } else {
-      // NOTE: how to use default?
-      // should we do a get/has/set-type emit here???
-      return `${t}|null`;
+      return this.obj.options?.['(default)'] != null ? t : `${t}|null`;
     }
   }
   

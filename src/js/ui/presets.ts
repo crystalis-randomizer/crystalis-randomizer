@@ -830,19 +830,6 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
         return g;
       },
     },
-    {
-      id: 'mod-trainer',
-      name: 'Trainer + Never Die',
-      description: 'Enables in-game Trainer menu and Never Die for practice/testing.',
-      section: 'debug',
-      makeGenerator: () => {
-        const g = new ConfigGenerator();
-        g.debug = new Config.DebugGenerator();
-        g.debug.trainer = true;
-        g.debug.neverDie = true;
-        return g;
-      },
-    },
   ];
 }
 

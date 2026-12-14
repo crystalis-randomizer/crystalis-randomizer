@@ -172,6 +172,11 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v === true,
       hint: 'if Shuffle Goa Floors',
     },
+    shuffleTowerMesia: {
+      parent: 'shuffleHouseEntrances',
+      when: v => Number(v) > 0,
+      hint: 'if Shuffle House Entrances > 0',
+    },
   },
   triggers: {
     thunderSwordWarpLocation: {

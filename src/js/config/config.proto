@@ -989,6 +989,16 @@ message Config {
        (preset.full_stupid) = 1,
        (preset.mystery) = "=rand() * 3 - 1.5"];
 
+    // Whether Mesia's room at the top of the Tower is included in the house
+    // entrance shuffle pool (making Crystalis obtainable outside the Tower).
+    // Only applies when "shuffle_house_entrances" is nonzero.
+    optional bool shuffle_tower_mesia = 22
+      [(default) = true,
+       (preset.vanilla) = false,
+       (preset.casual) = false,
+       (preset.classic) = false,
+       (preset.mystery) = "=?"];
+
     // Likelihood of randomizing any given connection between areas.
     // A value of 0 means no connections are shuffled, while a value
     // of 1 will shuffle all connections.  In-between values will

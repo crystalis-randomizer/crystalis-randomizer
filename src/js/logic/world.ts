@@ -249,7 +249,8 @@ export class World {
       let fire2 = joiner(BallOfFire, FlameBracelet);
       let water2 = joiner(BallOfWater, BlizzardBracelet);
       let thunder2 = joiner(BallOfThunder, StormBracelet);
-      if (this.config.maps.shuffleHouseEntrances > 0) {
+      if (this.config.maps.shuffleHouseEntrances > 0 &&
+          this.config.maps.shuffleTowerMesia) {
         wind2 = Requirement.or(wind2, Crystalis.r);
         fire2 = Requirement.or(fire2, Crystalis.r);
         water2 = Requirement.or(water2, Crystalis.r);

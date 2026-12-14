@@ -93,7 +93,8 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random, predeter
       loc.data.houseType = 'palace';
     }
   }
-  if (flags.config.maps.shuffleHouseEntrances > 0) {
+  if (flags.config.maps.shuffleHouseEntrances > 0 &&
+      flags.config.maps.shuffleTowerMesia) {
     TowerMesia.data.houseType = 'outside';
   }
 

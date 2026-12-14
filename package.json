@@ -4,6 +4,7 @@
   "main": "target/debug/js/patch.js",
   "scripts": {
     "tsc-watch": "tsc --watch",
+    "typecheck": "tsc --noEmit",
     "flycheck": "elisp/flycheck-tsc-watch",
     "watch": "nodemon -e '*' --watch src/ --exec 'make web-debug'",
     "unit": "bun test",

@@ -1288,6 +1288,9 @@ message Config {
     optional bool zombie_warp = 8
       [(default) = true,
        (preset.full_vanilla) = false];
+    // Whether to shuffle NPCs across town/dungeon NPC slots (expands CHR ROM).
+    optional bool shuffle_npcs = 9
+      [(default) = false];
   }
 
   message Glitches {

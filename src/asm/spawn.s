@@ -141,6 +141,74 @@ RandomizeFlyerSpawnPosition:
 .endif
 
 
+.ifdef _SHUFFLE_NPCS
+.import NpcPlaceholderMetasprite, NpcGonePlaceholderMetasprite
+
+.segment "0e", "0f"
+.org $80d0 ; CheckNpcSpawnCondition when a flag doesn't match
+  jmp NpcSpawnConditionFailed
+
+.reloc
+NpcSpawnConditionFailed:
+  ;; $20 is still nonzero, and :20 is set if the flag was negated.
+  lda $26
+  and #$20
+  ora #$01
+  sta $20
+  rts
+
+.segment "fe", "ff"
+.org $e357 ; LoadPersonObjectData when the spawn condition fails
+  jmp NpcSpawnFailed
+FREE_UNTIL $e35c
+
+.reloc
+NpcSpawnFailed:
+  lda $20
+  and #$20
+  bne @Gone
+  lda $2e
+  and #$08
+  beq @Despawn
+  lda #NpcPlaceholderMetasprite
+  sta $0580,x
+  jmp @Draw
+@Gone:
+  lda $2e
+  and #$10
+  beq @Despawn
+  lda #NpcGonePlaceholderMetasprite
+  sta $0580,x
+@Draw:
+  ;; The statue action never walks, turns, or starts a dialog.
+  lda #$31
+  sta ObjectActionScript,x
+  ;; Draw from the extended metasprite table, at the id in $0580,x. The
+  ;; statue action copies ObjectDirMetaspriteBase into ObjectMetasprite
+  ;; every frame.
+  lda #$ff
+  sta ObjectMetasprite,x
+  sta ObjectDirMetaspriteBase,x
+  lda #$00
+  sta ObjectDeathChain,x ; no pattern offset
+  sta ObjectDirection,x
+  sta ObjectShootMetaspriteBase,x ; not animated
+  lda ObjectHitbox,x
+  and #$0f
+  sta ObjectHitbox,x
+  lda ObjectOnScreen,x
+  and #$dd
+  ora #$01
+  sta ObjectOnScreen,x
+  jmp NpcDataJump_Finish
+@Despawn:
+  lda #$00
+  sta ObjectActionScript,x
+  jmp NpcDataJump_Finish
+
+.endif
+
+
 ;;; ================================================================
 ;;; The following code does all the enemy stats rescaling at spawn time.
 ;;; The stats ar stored in the spawn table as normalized numbers, but

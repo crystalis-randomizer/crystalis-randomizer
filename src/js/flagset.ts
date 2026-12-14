@@ -1549,6 +1549,9 @@ export class FlagSet {
   addEastCave(): boolean {
     return this.check(Vanilla.Maps, false);
   }
+  shuffleNpcs(): boolean {
+    return this.config.towns.shuffleNpcs;
+  }
   zebuStudentGivesItem(): boolean {
     // If he's not guaranteed to be at the start, move check to mezame instead
     return !this.shuffleAreas() && !this.shuffleHouses();

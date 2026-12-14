@@ -44,7 +44,7 @@ interface Check {
 export class World {
 
   /** Builds and caches Terrain objects. */
-  readonly terrainFactory = new Terrains(this.rom);
+  readonly terrainFactory: Terrains;
 
   /** Terrains mapped by TileId. */
   readonly terrains = new Map<TileId, Terrain>();
@@ -118,6 +118,7 @@ export class World {
 
   constructor(readonly rom: Rom, readonly flagset: FlagSet,
               readonly tracker = false) {
+    this.terrainFactory = new Terrains(rom);
     this.config = flagset.config;
     // Set up some initial state
     if (flagset.alwaysMimics()) {
@@ -809,6 +810,7 @@ export class World {
 
   processLocationSpawns(location: Location) {
     for (const spawn of location.spawns) {
+      if (!spawn.used) continue; // skipped by the game, too
       if (spawn.isTrigger()) {
         this.processTrigger(location, spawn);
       } else if (spawn.isNpc()) {

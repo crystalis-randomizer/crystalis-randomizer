@@ -24,6 +24,7 @@ import { shuffleMazes } from './pass/shufflemazes';
 import { shuffleMimics } from './pass/shufflemimics';
 import { shuffleMonsterPositions } from './pass/shufflemonsterpositions';
 import { shuffleMonsters } from './pass/shufflemonsters';
+import { shuffleNpcs } from './pass/shufflenpcs';
 import { shufflePalettes } from './pass/shufflepalettes';
 import { shuffleTrades } from './pass/shuffletrades';
 import { standardMapEdits } from './pass/standardmapedits';
@@ -156,6 +157,7 @@ function defines(config: Config,
       false,
     _REMOVE_LEVEL_MINIMUMS: config.enemies.removeLevelMinimums,
     _RESCALE_DAMAGE: true,
+    _SHUFFLE_NPCS: config.towns.shuffleNpcs,
     _SIMPLIFY_INVISIBLE_CHESTS: true,
     // skip title when debugging locally
     _SKIP_TITLE: globalThis?.location?.hostname === 'localhost',
@@ -213,6 +215,29 @@ function patchGraphics(rom: Uint8Array, sprites: Sprite[]) {
   }
 }
 
+export function expandRom(rom: Uint8Array, expandChr = true): Uint8Array {
+  if (EXPAND_PRG && rom.length < 0x80000) {
+    const newRom = new Uint8Array(rom.length + 0x40000);
+    newRom.subarray(0, 0x40010).set(rom.subarray(0, 0x40010));
+    newRom.subarray(0x80010).set(rom.subarray(0x40010));
+    newRom[4] <<= 1;
+    rom = newRom;
+
+    const prg = rom.subarray(0x10);
+    prg.subarray(0x7c000, 0x80000).set(prg.subarray(0x3c000, 0x40000));
+  }
+  if (expandChr && rom[5] < 32) {
+    const newRom = new Uint8Array(rom.length + (32 - rom[5]) * 0x2000);
+    newRom.set(rom);
+    newRom[5] = 32;
+    rom = newRom;
+    // Locations load bank $ff to mean "not loaded", which used to mirror $7f.
+    const chr = rom.subarray(0x10 + (rom[6] & 4 ? 512 : 0) + (rom[4] << 14));
+    chr.copyWithin(0xff << 10, 0x7f << 10, 0x80 << 10);
+  }
+  return rom;
+}
+
 export async function shuffle(rom: Uint8Array,
                               seed: number,
                               originalFlags: FlagSet,
@@ -226,22 +251,8 @@ export async function shuffle(rom: Uint8Array,
       16 + (rom[6] & 4 ? 512 : 0) + (rom[4] << 14) + (rom[5] << 13);
   if (rom.length > expectedSize) rom = rom.slice(0, expectedSize);
 
-  //rom = watchArray(rom, 0x85fa + 0x10);
-  if (EXPAND_PRG && rom.length < 0x80000) {
-    if (rom.length < 0x80000) {
-        const newRom = new Uint8Array(rom.length + 0x40000);
-        newRom.subarray(0, 0x40010).set(rom.subarray(0, 0x40010));
-        newRom.subarray(0x80010).set(rom.subarray(0x40010));
-        newRom[4] <<= 1;
-        rom = newRom;
-    }
-
-    const prg = rom.subarray(0x10);
-    // const src = smudge(await reader.read('crystalis.s'), Cpu.P02, prg);
-    // const assembled = Linker.assemble(src);
-    // prg.subarray(0, assembled.length).set(assembled);
-    prg.subarray(0x7c000, 0x80000).set(prg.subarray(0x3c000, 0x40000));
-  }
+  // Only expand CHR when NPC shuffle may be enabled so non-NPC-shuffle ROMs stay 640KB.
+  rom = expandRom(rom, Boolean(originalFlags.configGen.towns?.shuffleNpcs));
   const origPrg = rom.slice(0x10); // do this before any mutation
 
   deterministicPreParse(rom.subarray(0x10)); // TODO - trainer...
@@ -356,6 +367,9 @@ async function shuffleInternal(rom: Uint8Array,
   if (config.placement.mimics !== Config.Randomization.VANILLA) shuffleMimics(parsed, flags, random);
   if (config.enemies.randomizeEnemies !== Config.Randomization.VANILLA) {
     shuffleMonsters(parsed, flags, random, predetermined?.fromArchipelago === true);
+  }
+  if (config.towns.shuffleNpcs) {
+    shuffleNpcs(parsed, flags, random);
   }
 
   // This wants to go as late as possible since we need to pick up

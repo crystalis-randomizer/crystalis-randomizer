@@ -23,8 +23,15 @@ function memoize<T>(f: () => T, post: (arg: T) => T = x => x): () => T {
   return () => fn();
 }
 
-const files = memoize(() =>
-    [...untar(decompress(data))].sort(comparing(x => x.filename)));
+const files = memoize(() => {
+  let bytes: Uint8Array = data;
+  if (typeof data === 'string') {
+    const fsMod = 'fs';
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    bytes = new Uint8Array(require(fsMod).readFileSync(data));
+  }
+  return [...untar(decompress(bytes))].sort(comparing(x => x.filename));
+});
 
 function clone<T>(arg: T): T {
   if (Array.isArray(arg)) return arg.map(clone) as T;

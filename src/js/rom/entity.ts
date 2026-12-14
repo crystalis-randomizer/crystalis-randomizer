@@ -25,4 +25,11 @@ export class Entity extends EntityBase {
 // Array subclass that specifically doesn't have map() return itself.
 export class EntityArray<T extends Entity> extends Array<T> {
   static get [Symbol.species]() { return Array; }
+  readonly rom!: Rom;
+  constructor(lengthOrRom?: number | Rom, length = 0) {
+    super(typeof lengthOrRom === 'number' ? lengthOrRom : length);
+    if (lengthOrRom && typeof lengthOrRom !== 'number') {
+      this.rom = lengthOrRom;
+    }
+  }
 }

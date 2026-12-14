@@ -104,6 +104,9 @@ GrantItemInRegisterA:
 .reloc              ; smudge from $3d23f to $3d25a
 OVERRIDE
 DialogAction_06:    ; NOTE: also 0d
+.ifdef _SHUFFLE_NPCS ; smudge off
+  jmp NpcWalkAway
+.else               ; smudge on
   ;; NPC walks away (treasure hunter)?
   <@3d23f@>
   <@3d241@>
@@ -116,6 +119,7 @@ DialogAction_06:    ; NOTE: also 0d
   <@3d254@>
   <@3d256@>
   <@3d259@>
+.endif
 
 ;;; Defrag copy-paste
 .reloc              ; smudge from $3d25a to $3d263
@@ -189,6 +193,12 @@ DialogAction_19:
         ;; Give shield ring then walk out
         <@3d2ae INV_SHIELD_RING@>
         <@3d2b0 GrantItemInRegisterA@> ; hard-code rather than $680,x
+.ifdef _SHUFFLE_NPCS ; smudge off
+        ldx LookingAt
+        lda #$0d   ; movement script
+        sta $0680,x ; ObjectMovementScript
+        jmp NpcWalkAwayX
+.else               ; smudge on
         <@3d2b3@>
         <@3d2b5@>
         <@3d2b8@>
@@ -202,6 +212,7 @@ DialogAction_19:
         <@3d2cd@>
         <@3d2cf@>
         <@3d2d2@>
+.endif
 ;;; --------------------------------
 .reloc             ; smudge from $3d2d3 to $3d2f4
 OVERRIDE
@@ -295,3 +306,42 @@ OVERRIDE
 .import CommonWords, UncommonWords, PersonNames, ItemNames
 OVERRIDE
 .import MessageTableBanks, MessageTableParts
+
+.ifdef _SHUFFLE_NPCS ; smudge off
+.segment "fe", "ff"
+.reloc
+NpcWalkAway:
+  ldx LookingAt
+NpcWalkAwayX:
+  lda #$32
+  sta ObjectActionScript,x
+  lda #$00
+  sta ObjectHitbox,x
+  sta $0620,x ; ObjectMovementScriptPos
+  sta ObjectShooterShooting,x
+  lda #$01
+  sta ObjectAnimationCounter,x
+  lda #$ff
+  sta $0600,x ; ObjectMovementSpeedMask
+  rts
+
+;;; The original game only sets the tavern kensu (soldier form) "has left"
+;;; flag when you walk out the door, not when you reveal him, so we hook that
+;;; here and make him disappear for real.
+.import TavernKensuSlotOffset, KensuGoneFromTavernFlag
+.org $d1c0 ; DialogFollowupActionJump_13, at jsr ReloadNpcDataForCurrentLocation
+  jmp TavernKensuTeleportAway
+FREE_UNTIL $d1ca
+
+.reloc
+TavernKensuTeleportAway:
+  jsr ReloadNpcDataForCurrentLocation
+  lda $6480 + (KensuGoneFromTavernFlag >> 3)
+  ora #(1 << (KensuGoneFromTavernFlag & 7))
+  sta $6480 + (KensuGoneFromTavernFlag >> 3)
+  lda LookingAt
+  clc
+  adc #TavernKensuSlotOffset
+  tay
+  jmp _3d31f
+.endif

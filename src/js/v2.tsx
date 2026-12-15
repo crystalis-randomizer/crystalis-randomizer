@@ -284,6 +284,7 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
         'swordLevelForWalls', 'noStabs',
         'chargeSpeed', 'chargeWhileWalkingSpeed', 'chargeWithItemSpeed', 'chargeWhileWalkingWithItemSpeed',
         'warriorRingTurret', 'warriorRingTurretDelay', 'warriorRingTurretFreeShotFrequency',
+        'adjustTornadoSpeed',
       ],
     },
     {
@@ -305,7 +306,7 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
     {
       title: 'Magic & Misc',
       fields: [
-        'unidentifiedItems', 'adjustTornadoSpeed', 'nerfFlightStab',
+        'unidentifiedItems', 'nerfFlightStab',
         'pityHp', 'pityMp', 'pityMpWithSword',
       ],
     },

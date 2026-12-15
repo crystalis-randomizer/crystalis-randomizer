@@ -1,4 +1,131 @@
-35f34 - checked terrain, spending 1 MP
-  - consider also checking whether we can actually fly or not and bailing out
-    in some other way?
-359ba - treat certain tiles as impassible.
+Ghetto Flight & Terrain-Trap Softlocks — 6502 Root-Cause Analysis
+=================================================================
+
+Key RAM Addresses (player is object X = 0):
+  $0710  PlayerStatus                 bit $40 = riding dolphin, bit $80 = changed
+  $0460  ObjectTerrainSusceptibility  #$32 = walking on land (bit $02 blocks water/walls)
+                                      #$34 = dolphin / flight (bit $02 clear -> water passable;
+                                             bit $04 blocks waterfalls/impassable walls)
+  $0620  PlayerJumpDisplacement       0 = on ground, $20..$01 = airborne (counts down 1/frame)
+  $0640  ObjectShooterShooting        jump/flight movement direction ($ff = stopped)
+  $06e0  ObjectShootMetaspriteBase    saved Ctrl1CurrentDirection (used for flight steering)
+  $0561  (lower) / $20 (current)      terrain flags under player; bit $02 = water/pit
+
+
+1. Ghetto Flight (Exact Frame-by-Frame Cause)
+---------------------------------------------
+Ghetto Flight is caused by a 1-frame stale value of ObjectTerrainSusceptibility
+($0460) left behind when dismounting the dolphin, combined with the Flight
+water-safety hover loop at $35f09.
+
+Frame N (riding dolphin onto shore):
+  - ObjectActionJump_03 ($35e85):
+      bit PlayerStatus ($0710)
+      bvc +
+        lda #$34
+        sta ObjectTerrainSusceptibility ($0460)   ; water is passable!
+  - Later in the frame, at $35b87..$35b96 (dismount check when $0561|$0641 & $06 == 0):
+      lda PlayerStatus
+      and #$bf                                    ; clear dolphin bit $40
+      sta PlayerStatus                            ; (hooked by UpdatePlayerStatusAndDolphinFlag)
+    BUG: $0460 is NOT reset from #$34 back to #$32!
+
+Frame N+1 (player presses B with Rabbit Boots equipped):
+  - ObjectActionJump_03 ($35dbd): $0620 is 0 (no decrement).
+  - $35ddf: jsr _36022 -> UseMagicJump_09 ($36143, Rabbit Boots Jump):
+      bit PlayerStatus       ; bit $40 is now 0 (dismounted), so jump is allowed!
+      bvs rts
+      lda $0620,x            ; 0 -> allowed
+      bne rts
+      lda #$20               ; ($3614d)
+      sta $0620,x            ; PlayerJumpDisplacement = #$20
+      lda Ctrl1CurrentDirection
+      sta $0640,x            ; jump direction
+      lda #SFX_JUMP
+      jmp StartAudioTrack
+    NOTE: Unlike Flight ($36112, which explicitly writes #$34 to $0460 at $3612c),
+    Rabbit Boots Jump does NOT write $0460!
+  - $35e62 / $35e74 (terrain susceptibility reset):
+      lda PlayerJumpDisplacement,x
+      bne +                  ; <-- $0620 is now #$20, so it SKIPS resetting $0460 to #$32!
+        lda #$32
+        sta ObjectTerrainSusceptibility,x
+  - Result: the player jumps with $0460 = #$34 (water passable!).
+
+Frames N+2 .. N+17 (mid-air over water):
+  - Because $0460 == #$34, CheckDirectionAgainstTerrain ($359cc) tests:
+      lda #$06; and $20; and $0460   -> only bit $04 blocks; water (bit $02) is passable!
+  - Player moves out over water while $0620 counts down $20 -> $1f -> ... -> $10 -> $0f.
+
+Frame N+18+ (water-safety hover loop at $35f09):
+  - Once $0620 reaches $0f ($0620 & #$f0 == 0), $35f09 executes:
+      lda PlayerJumpDisplacement,x
+      and #$f0
+      bne +                  ; now $0620 is in 1..$0f -> ENTER!
+       lda $0561
+       ora $20
+       and #$02              ; bit $02 = over water? YES!
+       beq +
+        lda ObjectShootMetaspriteBase,x
+        sta ObjectShooterShooting,x   ; copies d-pad -> full steering control!
+        lda PlayerJumpDisplacement
+        beq +
+         inc PlayerJumpDisplacement   ; cancels frame's dec -> hovers at $0f forever!
+         lda PlayerMP
+         beq +                        ; if 0 MP, STILL hovers without spending MP!
+          lda $08
+          and #$0f
+          bne +
+           lda #$01
+           jsr SpendMPOrDoubleReturn  ; drains 1 MP every 16 frames if MP > 0
+  - SNK wrote $35f09 so releasing Flight (or running out of MP) over water lets
+    the player steer back to shore instead of drowning. Because Rabbit Boots
+    inherited $0460 = #$34 from the dolphin, the player enters this exact loop
+    without owning or casting Flight!
+
+Clean Fix (_DISABLE_GHETTO_FLIGHT):
+  - In UpdatePlayerStatusAndDolphinFlag (src/asm/movement.s, called at $9b96 and
+    $e7b3 when clearing bit $40 of PlayerStatus), reset $0460 to #$32:
+      lda #$32
+      sta ObjectTerrainSusceptibility
+  - 4 bytes of ASM. Real Flight ($36112) explicitly writes #$34 to $0460 at
+    $3612c on takeoff, so Flight is completely unaffected.
+
+
+2. Related Forced-Reset Softlocks
+---------------------------------
+Both softlocks share the same trap mechanism in CheckDirectionAgainstTerrain
+($3597d..$359d3, src/asm/movement.s):
+
+  When walking ($0460 = #$32), CheckDirectionAgainstTerrain tests:
+    lda #$06
+    and $20
+    and ObjectTerrainSusceptibility,x   ; #$06 & #$32 = #$02
+    beq @DirLoop                        ; 0 = passable, continue checking corners
+    rts                                 ; nonzero = BLOCKED (carry set)
+
+  @DirLoop checks 2–3 hitbox corners from FallbackDirectionsTable ($35907).
+  If the player ever ends up standing on a tile with ($20 & #$02) != 0 while
+  $0620 == 0 and $0460 == #$32, EVERY movement direction immediately hits a
+  corner with ($20 & #$02) != 0 and returns blocked -> permanent freeze.
+
+Case A — Knockback into water while jumping:
+  - When an enemy hits the player mid-jump, $353d2 writes lda #$ff; sta $0640
+    (stopping jump steering) and sets knockback in $0340.
+  - If knockback pushes the player onto a water tile and $0620 hits 0 (so
+    $35f1f `lda $0620; beq +` skips the hover loop), $35e62 sets $0460 = #$32
+    and the player is trapped on the water tile.
+
+Case B — Trigger/statue push onto a mountain:
+  - HandleStatueCollision ($35535, src/asm/movement.s) runs 4 frames of forced
+    movement (under _DISABLE_STATUE_GLITCH, hardcoded `lda #$04` = DOWN).
+  - Because FallbackDirectionsTable only checks 2–3 leading corners per step,
+    pushing into a corner/mountain edge can wedge the player's hitbox onto an
+    impassable mountain tile ($20 & #$02 != 0), permanently freezing movement.
+
+Potential Anti-Softlock Fix:
+  - In CheckDirectionAgainstTerrain (when x == 0 and not on dolphin): if the
+    player's CURRENT tile is already blocked by ($20 & $0460 & #$06), relax the
+    corner check to allow stepping onto any passable destination tile so the
+    player can always walk back out onto solid ground without resetting or
+    wild warping.

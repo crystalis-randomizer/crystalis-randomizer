@@ -19,6 +19,8 @@ import {
   configVerificationHash,
   countGeneratorFields,
   decodeGeneratorFromHash,
+  DEFAULT_PINNED_MODULES,
+  DEFAULT_PINNED_PRESETS,
   deleteCommunityPreset,
   detectSingleSection,
   encodeGeneratorUrl,
@@ -1026,6 +1028,22 @@ function App() {
     setPinnedModules(prev => savePinnedModules(prev.filter(x => x !== key)));
   };
 
+  const resetPinnedPresets = () => {
+    setPinnedPresets(savePinnedPresets([...DEFAULT_PINNED_PRESETS]));
+  };
+
+  const resetPinnedModules = () => {
+    setPinnedModules(savePinnedModules([...DEFAULT_PINNED_MODULES]));
+  };
+
+  const isDefaultPinnedPresets =
+    pinnedPresets.length === DEFAULT_PINNED_PRESETS.length &&
+    pinnedPresets.every((k, i) => k === DEFAULT_PINNED_PRESETS[i]);
+
+  const isDefaultPinnedModules =
+    pinnedModules.length === DEFAULT_PINNED_MODULES.length &&
+    pinnedModules.every((k, i) => k === DEFAULT_PINNED_MODULES[i]);
+
   const saveCurrentLocally = (asModule: boolean) => {
     const targetGen = asModule
       ? mergePresetLayers(layers.filter(l => !l.isBase), localOverrides).merged
@@ -1772,7 +1790,19 @@ function App() {
       <div>
         <h2>
           <span>Presets</span>
-          <span class="muted" title={`Verification hash: ${verifyHash}`}>{headerLabel}</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            {!isDefaultPinnedPresets && (
+              <button
+                type="button"
+                class="mini"
+                title="Restore default pinned presets (Casual, Basic, Standard, Advanced, Mystery)"
+                onClick={resetPinnedPresets}
+              >
+                ↺ Reset Pins
+              </button>
+            )}
+            <span class="muted" title={`Verification hash: ${verifyHash}`}>{headerLabel}</span>
+          </span>
         </h2>
 
         <div class="preset-row-4">
@@ -2167,7 +2197,19 @@ function App() {
 
           return (
             <>
-              <h3>Pinned Modules (click to toggle)</h3>
+              <h3 style="display:flex;align-items:center;justify-content:space-between;">
+                <span>Pinned Modules (click to toggle)</span>
+                {!isDefaultPinnedModules && (
+                  <button
+                    type="button"
+                    class="mini"
+                    title="Restore default pinned modules"
+                    onClick={resetPinnedModules}
+                  >
+                    ↺ Reset Pins
+                  </button>
+                )}
+              </h3>
               {pinnedModCards.length > 0 && (
                 <div class="preset-row-4">
                   {pinnedModCards.map(c => (

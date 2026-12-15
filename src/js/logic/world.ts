@@ -118,8 +118,8 @@ export class World {
 
   constructor(readonly rom: Rom, readonly flagset: FlagSet,
               readonly tracker = false) {
-    this.terrainFactory = new Terrains(rom);
     this.config = flagset.config;
+    this.terrainFactory = new Terrains(rom, this.config.triggers.triggersPushSouth);
     // Set up some initial state
     if (flagset.alwaysMimics()) {
       const swords = [rom.flags.SwordOfWind, rom.flags.SwordOfFire, rom.flags.SwordOfWater, rom.flags.SwordOfThunder];

@@ -29,7 +29,18 @@ ObjectActionJump_02:
 OVERRIDE
 ObjectActionJump_03:
         ;; NOTE: This runs on X=0
-+       <@35d9a PlayerStatus@>
++ .ifndef _TRIGGERS_PUSH_SOUTH  ; smudge off
+        ;; Stash pre-movement coordinates for non-directional trigger/statue pushback.
+        lda PlayerXLo
+        sta PlayerPrevXLo
+        lda PlayerXHi
+        sta PlayerPrevXHi
+        lda PlayerYLo
+        sta PlayerPrevYLo
+        lda PlayerYHi
+        sta PlayerPrevYHi
+  .endif                        ; smudge on
+        <@35d9a PlayerStatus@>
           <@35d9d +@> ; skip if changed
         <@35d9f STATUS_MASK@>
         <@35da1 STATUS_CURSED@>

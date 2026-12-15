@@ -341,6 +341,7 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
       fields: [
         'whirlpoolItemRequiresCalmSea', 'rideDolphin', 'spawnFisherman',
         'spawnBeachKensu', 'beachKensuGivesItem', 'deoRequiresTelepathy',
+        'triggersPushSouth',
       ],
     },
     {

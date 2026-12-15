@@ -204,6 +204,33 @@ FixTriggerSkip_CheckLatch:
   .word (DestroyStatue)           ; 13 use bow of moon
   .word (DestroyStatue)           ; 14 use bow of sun
 
+.ifndef _TRIGGERS_PUSH_SOUTH
+.org $d595                        ; ItemOrTriggerActionJumpTable + 2*$19
+  .word (RestorePlayerPrevPosition)
+
+.reloc
+RestorePlayerPrevPosition:
+  ;; Restore player (slot 0) and player sprite (slot 1) to their pre-movement
+  ;; coordinates from the start of ObjectActionJump_03, preserving any active
+  ;; jump/flight displacement ($0620). Preserves X and Y.
+  lda PlayerPrevXLo
+  sta PlayerXLo
+  sta PlayerXLo+1
+  lda PlayerPrevXHi
+  sta PlayerXHi
+  sta PlayerXHi+1
+  lda PlayerPrevYLo
+  sta PlayerYLo
+  sec
+  sbc PlayerJumpDisplacement
+  sta PlayerYLo+1
+  lda PlayerPrevYHi
+  sta PlayerYHi
+  sbc #$00
+  sta PlayerYHi+1
+  rts
+.endif
+
 .reloc
 GrantItemThenDisappear:  ; Used by Kensu in granting change (item action 0c)
   jsr GrantItemFromTable

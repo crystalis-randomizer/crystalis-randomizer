@@ -242,7 +242,24 @@ HandleStatueCollision:
           <@35567@>
           ;; ----
         ;; Move the player back in response to touching a statue.
-+        <@35568@>
++ .ifndef _TRIGGERS_PUSH_SOUTH  ; smudge off
+    .ifdef _DISABLE_STATUE_GLITCH
+         txa
+         pha
+         jsr RestorePlayerPrevPosition
+         jsr DrawAllObjectSprites
+         pla
+         tax
+         lda #$00
+         sta $0603
+         lda PlayerJumpDisplacement
+         beq @ret
+           lda #$ff
+           sta $0640
+@ret:    rts
+    .endif
+  .endif                        ; smudge on
+         <@35568@>
          <@3556b@>
          <@3556d +@>
          <@3556f@>

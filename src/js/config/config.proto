@@ -863,6 +863,15 @@ message Config {
       [(default) = SWORD_OF_THUNDER,
        (unimplemented) = true];
 
+    // If true, blocking triggers and statues push the player south (vanilla
+    // behavior), making them one-way south-only barriers in logic.  If false,
+    // they restore the player to their previous-frame position (preventing
+    // softlocks like being pushed into mountains) and are treated as
+    // completely impassable in logic.
+    optional bool triggers_push_south = 18
+      [(default) = false,
+       (preset.vanilla) = true];
+
     // TODO - random sabre N entrance requirement?
     // TODO - move to random transition????
 

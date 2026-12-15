@@ -209,6 +209,10 @@ ObjectExp = $520
 ; and count down.
 PlayerMaxExp = $706 ; unused
 
+PlayerPrevXLo = $61f7           ; added in rando (previous-frame player position)
+PlayerPrevXHi = $61f8           ; added in rando
+PlayerPrevYLo = $61f9           ; added in rando
+PlayerPrevYHi = $61fa           ; added in rando
 WarriorRingStabCounter = $61fb  ; added in rando
 PlayerStandingTimer = $61fc     ; added in rando
 InvSwords = $6430

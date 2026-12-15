@@ -25,7 +25,7 @@ export class Terrains {
       new DefaultMap<Terrain, Terrain>((t: Terrain) => new SeamlessTerrain(t));
   private rage: RageTerrain|undefined;
 
-  constructor(readonly rom: Rom) {}
+  constructor(readonly rom: Rom, readonly triggersPushSouth: boolean = false) {}
 
   tile(effects: number): Terrain|undefined {
     return effects & 0x04 ? undefined : this.tiles.get(effects);
@@ -42,8 +42,13 @@ export class Terrains {
   statue(req: Requirement.Frozen): Terrain {
     const label = Requirement.label(req);
     let terrain = this.statues.get(label);
-    if (!terrain) this.statues.set(label, terrain = new StatueTerrain(req));
-    return terrain!;
+    if (!terrain) {
+      terrain = this.triggersPushSouth
+          ? new StatueTerrain(req)
+          : new BlockingTerrain(req);
+      this.statues.set(label, terrain);
+    }
+    return terrain;
   }
 
   flag(base: Terrain|undefined, flag: number, alt: Terrain): Terrain {
@@ -221,6 +226,16 @@ class StatueTerrain extends SouthTerrain {
   }
 
   get kind() { return 'Statue'; }
+}
+
+// Completely impassable in all 4 directions without _req (used when
+// triggers_push_south is false).
+class BlockingTerrain extends SimpleTerrain {
+  constructor(readonly _req: Requirement.Frozen) {
+    super(Requirement.OPEN, _req);
+  }
+
+  get kind() { return 'Blocking'; }
 }
 
 // Rage can be always be exited south, but can also be exited north

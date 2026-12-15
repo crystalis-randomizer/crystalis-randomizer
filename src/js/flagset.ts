@@ -1318,13 +1318,13 @@ export class FlagSet {
     switch (this.get(Vanilla.Shops)) {
       case '?':
         scripts().push('vanillaShops=rand(2)');
-        glitches().shopGlitch = new Script('vanillaShops*2'); // forbid=0, allow=2
+        glitches().shopGlitch = new Script('!!vanillaShops');
         towns().shopContents = new Script('1-vanillaShops'); // vanilla=0, shuffle=1
         towns().rescalePrices = new Script('!vanillaShops');
         towns().priceVariation = new Script('.5-vanillaShops/2'); // vanilla=0, shuffled=0.5
         break;
       case true:
-        glitches().shopGlitch = Config.GlitchMode.ALLOW;
+        glitches().shopGlitch = true;
         towns().shopContents = Config.Randomization.VANILLA;
         towns().rescalePrices = false;
         towns().priceVariation = 0;

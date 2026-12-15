@@ -121,7 +121,7 @@ function defines(config: Config,
       (config.quality.quickSwapSword || config.quality.quickWildWarp),
     _CUSTOM_MAGIC_RING_MP: config.items.magicRingMp < 255,
     _CUSTOM_SHOOTING_WALLS: true,
-    _DISABLE_SHOP_GLITCH: config.glitches.shopGlitch === Config.GlitchMode.FORBID,
+    _DISABLE_SHOP_GLITCH: !config.glitches.shopGlitch,
     _DISABLE_STATUE_GLITCH: config.glitches.statueGlitch === Config.GlitchMode.FORBID,
     _DISABLE_GHETTO_FLIGHT: config.glitches.ghettoFlight === Config.GlitchMode.FORBID,
     _DISABLE_SWORD_CHARGE_GLITCH: config.glitches.swordChargeGlitch === Config.GlitchMode.FORBID,
@@ -842,7 +842,7 @@ function updateTablesPreCommit(rom: Rom, flags: FlagSet) {
 
   // Update the coin drop buckets (goes with enemy stat recomputations
   // in postshuffle.s)
-  if (config.glitches.shopGlitch === Config.GlitchMode.FORBID) {
+  if (!config.glitches.shopGlitch) {
     // bigger gold drops if no shop glitch, particularly at the start
     // - starts out fibonacci, then goes linear at 600
     rom.coinDrops.values = [

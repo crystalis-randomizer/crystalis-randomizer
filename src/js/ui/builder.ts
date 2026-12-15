@@ -62,10 +62,10 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
   },
   {
     section: 'glitches', field: 'shopGlitch', label: 'Shop Glitch',
-    category: 'minorGlitch', neutral: GlitchMode.FORBID,
+    category: 'minorGlitch', neutral: false,
     choices: [
-      {value: GlitchMode.FORBID, delta: 0},
-      {value: GlitchMode.REQUIRE, delta: 3},
+      {value: false, delta: 0},
+      {value: true, delta: -2},
     ],
   },
 

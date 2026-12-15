@@ -1332,15 +1332,13 @@ message Config {
 
   message Glitches {
     // Whether to allow players to "steal" items from shops by buffering a
-    // purchase immediately after a left/right input, which allows to buy
-    // an item for the price of its neighbor (which may be free if there is
-    // no neighbor).  Requiring this glitch in-logic doesn't have a large
-    // effect, but could lead to logic that expects the player to steal healing
-    // items in order to make a "hell-run" through the swamp.
-    optional GlitchMode shop_glitch = 1
-      [(default) = FORBID,
-       (preset.vanilla) = ALLOW,
-       (preset.mystery) = "=rand()<.2?'ALLOW':'FORBID'"];
+    // purchase immediately after a left/right input, which allows buying an
+    // item for the price of its neighbor (which may be free if there is no
+    // neighbor).  When disabled, enemy gold drops are also buffed to compensate.
+    optional bool shop_glitch = 1
+      [(default) = false,
+       (preset.vanilla) = true,
+       (preset.mystery) = "=rand()<.2"];
     // Allows despawning blocking statues (e.g. Sabera's palace / Goa) by
     // scrolling them off-screen or using statue glitch techniques.
     optional GlitchMode statue_glitch = 2

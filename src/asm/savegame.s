@@ -17,36 +17,33 @@
 ;;; unless the player is swordless, in which case 20 MP are given (since
 ;;; it may be impossible to stay at an inn or buy magic-restoring items).
 ;;; This is entered by a patched call at $2fd82.
-.ifdef _PITY_HP_AND_MP
-.org $bd82 ; normally "sta $03c1"
+.org $bd82 ; normally "sta PlayerHP"
   jsr CheckForLowHpMp
 
 .reloc
 CheckForLowHpMp:
-    cmp #PITY_HP_AMOUNT
+    cmp #_PITY_HP
     bcs +
-     lda #PITY_HP_AMOUNT
+     lda #_PITY_HP
 +   sta PlayerHP
-.ifdef _ARCHIPELAGO
-    ;; OATS: always restore to at least 21 MP (enough for Teleport)
-    lda #21
-.else
+.ifdef _PITY_MP_WITH_SWORD
     ;; Check if we've ever found any swords
     lda ItemFlagsStart
     and #$0f
     ;; If this is zero then we have no swords and should give 34 MP.
     ;; Note that we can ignore the swordless check via a flag.
     beq +
-     lda #$01
+     lda #_PITY_MP_WITH_SWORD
     .byte $2c             ; skip next instruction
-+    lda #PITY_MP_AMOUNT
-.endif ; _ARCHIPELAGO
++    lda #_PITY_MP
+.else ; !_PITY_MP_WITH_SWORD
+    lda #_PITY_MP
+.endif ; _PITY_MP_WITH_SWORD
     ;; Now compare with MP - if it's less, set the minimum.
     cmp PlayerMP
     bcc +
      sta PlayerMP
 +   rts
-.endif ; _PITY_HP_AND_MP
 
 
 ;;; This glitch works because the game sets three separate checkpoints

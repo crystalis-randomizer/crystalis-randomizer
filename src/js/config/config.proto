@@ -650,6 +650,24 @@ message Config {
        (default) = 3,
        (preset.vanilla) = 0];
 
+    // Minimum HP when loading a save.  Prevents softlock from saving
+    // in the middle of damage terrain.
+    optional uint32 pity_hp = 30
+      [(min) = 0, (max) = 24,
+       (default) = 5];
+
+    // Minimum MP when loading a save.  Prevents softlock from running out
+    // of MP and being unable to use a logically-required Change or Teleport.
+    optional uint32 pity_mp = 31
+      [(min) = 0, (max) = 34,
+       (default) = 21];
+
+    // Minimum MP when loading a save.  Prevents softlock from running out
+    // of MP and being unable to use a logically-required Change or Teleport.
+    optional uint32 pity_mp_with_sword = 32
+      [(min) = 0, (max) = 34,
+       (default) = 21];
+
     // Specify specific defense values for each armor/shield.
     map<uint32, uint32> armor_defense = 48
       [(key) = "ItemName"];

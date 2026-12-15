@@ -272,14 +272,6 @@ DISPLAY_NUMBER_LEVEL2   = $0e ; Level in Menu replaces Unused
 DISPLAY_NUMBER_ENEMYMAX = $0f ; Replaces Unused
 DISPLAY_NUMBER_DEF2     = $10
 
-.ifdef _EXTRA_PITY_MP
-PITY_MP_AMOUNT    = 34
-.else
-PITY_MP_AMOUNT    = 2
-.endif        
-
-PITY_HP_AMOUNT    = 5
-
 SHOP_COUNT        = 11
 SCALING_LEVELS    = 48
 

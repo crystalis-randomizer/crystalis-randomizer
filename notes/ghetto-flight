@@ -28,7 +28,12 @@ Frame N (riding dolphin onto shore):
       lda PlayerStatus
       and #$bf                                    ; clear dolphin bit $40
       sta PlayerStatus                            ; (hooked by UpdatePlayerStatusAndDolphinFlag)
-    BUG: $0460 is NOT reset from #$34 back to #$32!
+    BUG (vanilla): $0460 is NOT reset from #$34 back to #$32!
+    NOTE: When the Dolphin NPC is spawned via Shell Flute, it also triggers the
+    "Take care!" dialog (GameMode = GAME_MODE_DIALOG) upon dismount. While the
+    dialog is open, ObjectActionJump_03 does not run, so $0460 stays frozen at
+    #$34 across the entire dialog box — making it easy for a human to buffer A
+    on dismissal and trigger Ghetto Flight!
 
 Frame N+1 (player presses B with Rabbit Boots equipped):
   - ObjectActionJump_03 ($35dbd): $0620 is 0 (no decrement).
@@ -116,16 +121,34 @@ Case A — Knockback into water while jumping:
     $35f1f `lda $0620; beq +` skips the hover loop), $35e62 sets $0460 = #$32
     and the player is trapped on the water tile.
 
-Case B — Trigger/statue push onto a mountain:
-  - HandleStatueCollision ($35535, src/asm/movement.s) runs 4 frames of forced
-    movement (under _DISABLE_STATUE_GLITCH, hardcoded `lda #$04` = DOWN).
-  - Because FallbackDirectionsTable only checks 2–3 leading corners per step,
-    pushing into a corner/mountain edge can wedge the player's hitbox onto an
-    impassable mountain tile ($20 & #$02 != 0), permanently freezing movement.
+Case B — Blocking trigger push onto a mountain (ItemOrTriggerActionJump_19):
+  - Blocking triggers (e.g. the Sabre North rabbit check) run
+    ItemOrTriggerActionJump_19 at $3d7b7:
+      lda $b0      ; ObjYLo[0]
+      clc
+      adc #$08     ; blindly adds +8 pixels south (no terrain or direction check!)
+      sta $b0
+      bcc +
+       inc $b0     ; VANILLA BUG: increments $b0 instead of ObjYHi[0] ($d0)!
+    + lda $b1      ; ObjYLo[1]
+      clc
+      adc #$08
+      sta $b1
+      bcc +
+       inc $b1     ; VANILLA BUG: increments $b1 instead of ObjYHi[1] ($d1)!
+    + rts
+  - When a player walks SOUTH (reverse) through a blocking trigger (e.g. Sabre
+    North), $3d7b7 blindly shoves them +8px further south straight into the
+    mountain on the south edge of the screen, where they are permanently stuck.
+  - Note: HandleStatueCollision ($35535, src/asm/movement.s) also runs 4 frames
+    of forced movement (hardcoded `lda #$04` = DOWN under _DISABLE_STATUE_GLITCH).
 
-Potential Anti-Softlock Fix:
-  - In CheckDirectionAgainstTerrain (when x == 0 and not on dolphin): if the
-    player's CURRENT tile is already blocked by ($20 & $0460 & #$06), relax the
-    corner check to allow stepping onto any passable destination tile so the
-    player can always walk back out onto solid ground without resetting or
-    wild warping.
+Potential Anti-Softlock Fix (WIP design):
+  - Rather than changing trigger push direction (since randomizer logic
+    currently relies on unidirectional south-push triggers) or relaxing
+    CheckDirectionAgainstTerrain, stash the player's last known-safe
+    (ObjXLo, ObjXHi, ObjYLo, ObjYHi) in 4 bytes of SRAM (updated at the start
+    of ObjectActionJump_03 when $0620 == 0 and current terrain is passable).
+  - Both blocking trigger pushback ($3d7b7, when destination is blocked) and
+    water-knockback recovery could then cleanly restore the player to their
+    previous safe position without risking out-of-bounds traps or exploits.

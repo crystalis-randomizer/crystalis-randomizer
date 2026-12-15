@@ -105,6 +105,13 @@ UpdatePlayerStatusAndDolphinFlag:
 + lda #$bf
   and $648d
   sta $648d
+.ifdef _DISABLE_GHETTO_FLIGHT
+  ;; Reset terrain susceptibility from #$34 (dolphin/flight: water passable)
+  ;; back to #$32 (walking: water blocked) immediately on dismount so jumping
+  ;; on the next frame (or after "Take care!") cannot trigger Ghetto Flight.
+  lda #$32
+  sta ObjectTerrainSusceptibility
+.endif
   rts
 
 

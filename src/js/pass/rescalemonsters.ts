@@ -236,17 +236,89 @@ export function sampleBetaInterpolated(
 
 const STAT_RANDOMIZE_EXCLUDED = new Set([
   0x69, // Giant Red Slime (special miniboss/joke enemy)
-  0xa2, // Tower Sentinel (stationary 1-hit turret with 0 atk)
+  0x7b, // Wraith Shadow 1 (invincible shadow; reward & stats belong on child Wraith 0x4b)
+  0x8c, // Wraith Shadow 2 (invincible shadow; reward & stats belong on child Wraith 0x4f)
   0xbc, // vamp2 bat (summoned)
   0xc1, // vamp1 bat (summoned)
   0xc4, // summoned insect
 ]);
 
-const TOWER_ROBOT_IDS = new Set([
-  0xa0, // Ground Sentry (1)
-  0xa1, // Tower Defense Mech (2)
-  0xa3, // Air Sentry
+const WRAITH_CHILD_IDS = new Set([
+  0x4b, // Wraith 1 (spawned from Wraith Shadow 1)
+  0x4f, // Wraith 2 (spawned from Wraith Shadow 2)
 ]);
+
+const TOWER_ROBOT_FLOORS: ReadonlyMap<number, {hits: number; satk: number; sdef: number}> = new Map([
+  [0xa0, {hits: 5, satk: 24, sdef: 3}], // Ground Sentry (brown robot: medium-hard)
+  [0xa1, {hits: 7, satk: 30, sdef: 4}], // Tower Defense Mech (white robot: hard-hard)
+  [0xa2, {hits: 4, satk: 0,  sdef: 3}], // Tower Sentinel (stationary turret: hard)
+  [0xa3, {hits: 4, satk: 26, sdef: 3}], // Air Sentry (helicopter: hard)
+]);
+
+const TOWER_PROJECTILE_FLOORS: ReadonlyMap<number, number> = new Map([
+  [0xf4, 26], // ground sentry laser
+  [0xf5, 32], // tower defense mech laser
+  [0xf6, 26], // tower sentinel laser
+]);
+
+const MINIBOSS_IDS = new Set([
+  0x57, // Vampire 1
+  0x5e, // Giant Insect
+  0xa5, // Vampire 2
+]);
+
+const TETRARCH_IDS = new Set([
+  0x68, // Kelbesque 1
+  0x7d, // Sabera 1
+  0x88, // Mado 1
+  0x8b, // Kelbesque 2
+  0x90, // Sabera 2
+  0x93, // Mado 2
+  0x97, // Karmine
+]);
+
+const FINAL_BOSS_IDS = new Set([
+  0x9b, // Draygon 1
+  0x9e, // Draygon 2
+  0xa4, // Dyna
+]);
+
+function randomizeMobProjectiles(s: Shuffle, eligibleMobs: ReadonlyArray<[number, MonsterData]>): void {
+  const {config, random, rom} = s;
+  const mode = config.enemies.randomizeStats;
+
+  // Collect unique projectile children spawned by eligible ordinary mobs.
+  const projIds = new Set<number>();
+  for (const [id] of eligibleMobs) {
+    const child = (rom.objects[id] as Monster).spawnedChild();
+    if (!child) continue;
+    const childData = SCALED_MONSTERS.get(child.id);
+    if (childData?.type === 'p') projIds.add(child.id);
+  }
+  for (const id of TOWER_PROJECTILE_FLOORS.keys()) projIds.add(id);
+
+  const regularIds = [...projIds].filter(id => !TOWER_PROJECTILE_FLOORS.has(id));
+  const satkPool = mode === Config.Randomization.SHUFFLE
+      ? random.shuffle(regularIds.map(id => SCALED_MONSTERS.get(id)?.satk || 16))
+      : undefined;
+
+  for (const id of regularIds) {
+    const obj = rom.objects[id];
+    if (!obj) continue;
+    const orig = SCALED_MONSTERS.get(id)?.satk || 16;
+    const satk = satkPool
+        ? satkPool.pop()!
+        : clamp(8, 36, Math.round(orig * (0.75 + random.next() * 0.5)));
+    obj.data[7] = satk;
+  }
+
+  // Ensure tower robot projectiles always deal heavy damage.
+  for (const [id, floor] of TOWER_PROJECTILE_FLOORS) {
+    const obj = rom.objects[id];
+    if (!obj) continue;
+    obj.data[7] = clamp(floor, 42, floor + random.nextInt(9));
+  }
+}
 
 function randomizeMonsterStats(s: Shuffle): void {
   const {config, random, rom} = s;
@@ -260,6 +332,10 @@ function randomizeMonsterStats(s: Shuffle): void {
     if (!(rom.objects[id] instanceof Monster)) continue;
     eligible.push([id, data]);
   }
+
+  // Randomize/shuffle mob projectiles first so parent difficulty scoring sees
+  // the actual child projectile damage.
+  randomizeMobProjectiles(s, eligible);
 
   // Build shuffled pool for SHUFFLE mode (capping extreme vanilla outliers like
   // Tomb Guardian's 60 hits so no monster becomes a brick wall).
@@ -290,13 +366,26 @@ function randomizeMonsterStats(s: Shuffle): void {
       if (hits >= 9 && sdef >= 5) sdef = 4;
     }
 
+    // Enforce minimum difficulty floors for tower robots so they never feel flimsy.
+    const robotFloor = TOWER_ROBOT_FLOORS.get(id);
+    if (robotFloor) {
+      hits = Math.max(hits, robotFloor.hits);
+      satk = robotFloor.satk === 0 ? 0 : Math.max(satk, robotFloor.satk);
+      sdef = Math.max(sdef, robotFloor.sdef);
+    }
+
     // Compute difficulty-predicted combined reward (SEXP + 4 * DGLD) from the
     // new combat stats, current elemental immunities, status effects, child
-    // projectile, and $4a0 action AI difficulty.
+    // projectile stats, Wraith shadow-reveal difficulty, and $4a0 action AI.
     let immunities = 0;
     for (let b = obj.elements & 0x0f; b; b >>>= 1) immunities += b & 1;
     const statusDiff = obj.statusDifficulty();
-    const hasChild = obj.spawnedChild() ? 1 : 0;
+    const child = obj.spawnedChild();
+    const childStatus = child instanceof Monster ? child.statusDifficulty() : 0;
+    const childBonus = child
+        ? 4.0 + 0.5 * child.data[7] + 2.0 * childStatus
+        : 0;
+    const wraithBonus = WRAITH_CHILD_IDS.has(id) ? 10.0 : 0;
     const actData = rom.objectActions[obj.action]?.data;
     const actDiff = (actData?.movement || 0) + (actData?.projectile || 0) + (actData?.large ? 1 : 0);
     const actionBonus = 2.5 * (actDiff - 3.5);
@@ -308,28 +397,29 @@ function randomizeMonsterStats(s: Shuffle): void {
         1.0 * sdef +
         6.0 * immunities +
         3.6 * statusDiff +
-        12.0 * hasChild +
+        childBonus +
+        wraithBonus +
         actionBonus;
 
-    // Normalize onto [0, 1] using empirical normal-monster budget range [45, 130],
+    // Normalize onto [0, 1] using empirical normal-monster budget range [45, 135],
     // then apply Beta-interpolated variance (delta at 0, bell curve for small v,
     // exact Uniform(0, 1) at 1).
-    const mu = clamp(0, 1, (rawScore - 45) / (130 - 45));
+    const mu = clamp(0, 1, (rawScore - 45) / (135 - 45));
     const u = sampleBetaInterpolated(random, mu, variance);
-    const budget = 45 + u * (130 - 45);
+    const budget = 45 + u * (135 - 45);
 
     let sexp: number;
     let dgld: number;
-    if (TOWER_ROBOT_IDS.has(id)) {
-      // Tower robots never drop gold; put their reward budget into EXP.
+    // Strictly preserve whether the monster drops gold (data.dgld > 0):
+    // bats, swamp plants, killer moths, and tower robots never drop coins,
+    // while coin-dropping monsters always drop at least a small coin.
+    if (data.dgld === 0) {
       dgld = 0;
-      sexp = clamp(24, 110, Math.round(budget * 0.8));
+      sexp = clamp(20, 110, Math.round(budget * 0.8));
     } else {
-      // Randomize gold share (wealth): 10% pure EXP training mobs, otherwise
-      // spread across EXP-heavy, balanced, and gold-heavy enemies.
-      const wealth = random.next() < 0.10 ? 0 : random.next() * 0.55;
+      const wealth = 0.08 + random.next() * 0.47;
       sexp = clamp(16, 110, Math.round(budget * (1 - wealth)));
-      dgld = wealth === 0 ? 0 : clamp(1, 14, Math.round((budget * wealth) / 4));
+      dgld = clamp(1, 14, Math.round((budget * wealth) / 4));
       // Mimic is treated as a normal enemy above so its EXP stays commensurate
       // with other enemies, then gets a gold bump so it's always worth killing
       // for gold (with seed-to-seed variation).
@@ -344,30 +434,43 @@ function randomizeMonsterStats(s: Shuffle): void {
     o[16] = (o[16] & 0x0f) | (dgld << 4);
     o[17] = sexp;
   }
+
+  // Bucket 2: Minibosses (Vampire 1, Giant Insect, Vampire 2) — tied to
+  // normal monster stat randomization, in their own pool.
+  randomizeBossBucket(s, MINIBOSS_IDS, mode, {
+    hitsRange: [8, 16],
+    satkRange: [12, 32],
+    sdefRange: [0, 4],
+    expRange: [85, 125],
+    scoreRange: [55, 115],
+  });
 }
 
-const BOSS_STAT_EXCLUDED = new Set([
-  0xa4, // Dyna (controlled by buff_dyna, special multi-part core)
-  0xb4, // dyna pod (controlled by buff_dyna)
-]);
+interface BossBucketSpec {
+  hitsRange: readonly [number, number];
+  satkRange: readonly [number, number];
+  sdefRange: readonly [number, number];
+  expRange: readonly [number, number];
+  scoreRange: readonly [number, number];
+}
 
-function randomizeBossStats(s: Shuffle, mode: number): void {
+function randomizeBossBucket(
+    s: Shuffle, ids: ReadonlySet<number>, mode: number, spec: BossBucketSpec): void {
   const {config, random, rom} = s;
   const variance = config.enemies.rewardVariance;
 
   const eligible: Array<[number, MonsterData]> = [];
   for (const [id, data] of SCALED_MONSTERS) {
-    if (data.type !== 'b') continue;
-    if (BOSS_STAT_EXCLUDED.has(id)) continue;
+    if (!ids.has(id)) continue;
     if (!(rom.objects[id] instanceof Monster)) continue;
     eligible.push([id, data]);
   }
 
   const statPool = mode === Config.Randomization.SHUFFLE
       ? random.shuffle(eligible.map(([, d]) => ({
-          hits: d.hits || 10,
-          satk: d.satk || 24,
-          sdef: d.sdef || 3,
+          hits: d.hits || spec.hitsRange[0],
+          satk: d.satk || spec.satkRange[0],
+          sdef: d.sdef || spec.sdefRange[0],
         })))
       : undefined;
 
@@ -381,17 +484,16 @@ function randomizeBossStats(s: Shuffle, mode: number): void {
     if (statPool) {
       ({hits, satk, sdef} = statPool.pop()!);
     } else {
-      // Empirical boss bounds: hits 8..28 (triangular med ~18),
-      // satk 12..42 (triangular med ~27), sdef 0..7.
-      hits = clamp(8, 28, Math.round(8 + (random.next() + random.next()) * 10));
-      satk = clamp(12, 42, Math.round(12 + (random.next() + random.next()) * 15));
-      sdef = clamp(0, 7, Math.floor(random.next() * 8));
+      const [hLo, hHi] = spec.hitsRange;
+      const [aLo, aHi] = spec.satkRange;
+      const [dLo, dHi] = spec.sdefRange;
+      hits = clamp(hLo, hHi, Math.round(hLo + (random.next() + random.next()) * (hHi - hLo) / 2));
+      satk = clamp(aLo, aHi, Math.round(aLo + (random.next() + random.next()) * (aHi - aLo) / 2));
+      sdef = clamp(dLo, dHi, dLo + Math.floor(random.next() * (dHi - dLo + 1)));
     }
 
     let sexp = data.sexp;
     if (sexp > 0) {
-      // Score boss combat difficulty (hits, satk, sdef, immunities) onto [0, 1]
-      // and map to boss EXP range [80, 150] via Beta-interpolated variance.
       let immunities = 0;
       for (let b = obj.elements & 0x0f; b; b >>>= 1) immunities += b & 1;
       const rawScore =
@@ -399,15 +501,65 @@ function randomizeBossStats(s: Shuffle, mode: number): void {
           1.2 * satk +
           3.0 * sdef +
           5.0 * immunities;
-      const mu = clamp(0, 1, (rawScore - 70) / (155 - 70));
+      const [sLo, sHi] = spec.scoreRange;
+      const [eLo, eHi] = spec.expRange;
+      const mu = clamp(0, 1, (rawScore - sLo) / (sHi - sLo));
       const u = sampleBetaInterpolated(random, mu, variance);
-      sexp = clamp(80, 150, Math.round(80 + u * (150 - 80)));
+      sexp = clamp(eLo, eHi, Math.round(eLo + u * (eHi - eLo)));
     }
 
     o[6] = hits;
     o[7] = satk;
     o[8] = sdef | (data.swrd << 4);
     o[17] = sexp;
+  }
+}
+
+function randomizeBossStats(s: Shuffle, mode: number): void {
+  const {random, rom} = s;
+
+  // Bucket 3: The 7 Tetrarchs (Kelbesque 1/2, Sabera 1/2, Mado 1/2, Karmine).
+  randomizeBossBucket(s, TETRARCH_IDS, mode, {
+    hitsRange: [10, 22],
+    satkRange: [22, 34],
+    sdefRange: [2, 6],
+    expRange: [100, 135],
+    scoreRange: [80, 140],
+  });
+
+  // Bucket 4: Final 3 bosses (Draygon 1, Draygon 2, Dyna).
+  // Never shuffled with anything else. In RANDOM mode, apply a small
+  // difficulty-preserving trade-off between tankiness (hits) and offense/defense
+  // so their overall difficulty stays formidable.
+  if (mode === Config.Randomization.RANDOM) {
+    for (const id of FINAL_BOSS_IDS) {
+      const data = SCALED_MONSTERS.get(id);
+      const obj = rom.objects[id];
+      if (!data || !(obj instanceof Monster)) continue;
+      const o = obj.data;
+      const baseHits = o[6] || data.hits;
+      const baseSatk = o[7] || data.satk;
+      const baseSdef = o[8] & 0x0f;
+      const swrd = o[8] & 0xf0;
+      const t = random.next() * 2 - 1; // [-1, +1]
+      const hits = clamp(
+          Math.max(10, Math.round(baseHits * 0.82)),
+          Math.min(60, Math.round(baseHits * 1.20)),
+          Math.round(baseHits * (1 + 0.20 * t)));
+      const satk = baseSatk === 0
+          ? 0
+          : clamp(
+              Math.round(baseSatk * 0.85),
+              Math.round(baseSatk * 1.15),
+              Math.round(baseSatk * (1 - 0.12 * t)));
+      const sdef = clamp(
+          Math.max(0, baseSdef - 1),
+          Math.min(15, baseSdef + 1),
+          Math.round(baseSdef - 0.8 * t));
+      o[6] = hits;
+      o[7] = satk;
+      o[8] = sdef | swrd;
+    }
   }
 }
 

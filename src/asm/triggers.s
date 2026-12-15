@@ -215,13 +215,14 @@ RestorePlayerPrevPosition:
   ;; jump/flight displacement ($0620). If the stashed position is from a
   ;; different location (e.g. entering Cordel Plain from Mt. Sabre North
   ;; directly onto the Teleport trigger before ObjectActionJump_03 runs) or is
-  ;; identical to the current position (spawned inside a trigger), fall back to
-  ;; pushing +8px south so the player neither warps off-screen nor loops.
+  ;; identical to the current position (spawned inside a trigger), step 1px
+  ;; opposite the player's facing direction ($0301 & 3) so they back onto the
+  ;; entrance exit tile without bypassing the trigger or warping off-screen.
   ;; Also cancels locked jump trajectory ($0640 = $ff) when jumping.
   ;; Preserves X and Y.
   lda PlayerPrevLocation
   cmp CurrentLocation
-  bne @fallback_south
+  bne @fallback_step_back
   lda PlayerPrevXLo
   cmp PlayerXLo
   bne @restore
@@ -233,27 +234,50 @@ RestorePlayerPrevPosition:
   bne @restore
   lda PlayerPrevYHi
   cmp PlayerYHi
-  beq @fallback_south
+  beq @fallback_step_back
 @restore:
   lda PlayerPrevXLo
   sta PlayerXLo
-  sta PlayerXLo+1
   lda PlayerPrevXHi
   sta PlayerXHi
-  sta PlayerXHi+1
   lda PlayerPrevYLo
   sta PlayerYLo
   lda PlayerPrevYHi
   sta PlayerYHi
-  jmp @sync_sprite_y
-@fallback_south:
-  clc
-  lda PlayerYLo
-  adc #$08
-  sta PlayerYLo
-  bcc @sync_sprite_y
+  jmp @sync_sprite
+@fallback_step_back:
+  ;; 0=up -> y+1, 1=right -> x-1, 2=down -> y-1, 3=left -> x+1
+  lda $0301
+  and #$03
+  beq @step_down
+  cmp #$02
+  beq @step_up
+  bcc @step_left
+  inc PlayerXLo
+  bne @sync_sprite
+  inc PlayerXHi
+  jmp @sync_sprite
+@step_left:
+  lda PlayerXLo
+  bne +
+    dec PlayerXHi
++ dec PlayerXLo
+  jmp @sync_sprite
+@step_down:
+  inc PlayerYLo
+  bne @sync_sprite
   inc PlayerYHi
-@sync_sprite_y:
+  jmp @sync_sprite
+@step_up:
+  lda PlayerYLo
+  bne +
+    dec PlayerYHi
++ dec PlayerYLo
+@sync_sprite:
+  lda PlayerXLo
+  sta PlayerXLo+1
+  lda PlayerXHi
+  sta PlayerXHi+1
   sec
   lda PlayerYLo
   sbc PlayerJumpDisplacement

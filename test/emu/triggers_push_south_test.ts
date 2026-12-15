@@ -167,7 +167,7 @@ describeEmu('triggers_push_south ASM (blocking trigger $19)', () => {
     expect(res.northAfterY).toBeGreaterThanOrEqual(res.northHitY + 8);
   });
 
-  it('does not warp off-screen when entering Cordel Plain from Mt. Sabre North onto the Teleport trigger', async () => {
+  it('steps 1px back onto the exit tile when entering Cordel Plain from Mt. Sabre North onto the Teleport trigger', async () => {
     const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
       presets: [Config.Preset.STANDARD],
       triggers: {triggersPushSouth: false},
@@ -198,18 +198,18 @@ describeEmu('triggers_push_south ASM (blocking trigger $19)', () => {
     }
     expect(transitioned).toBe(true);
 
-    // Wait for fade-in and dismiss the immediate Teleport trigger dialog(s).
+    // Wait for fade-in, dismiss the immediate Teleport trigger dialog, and
+    // verify the 1px step-back puts the player on the northern exit tile ($2f),
+    // sending them right back to Mt. Sabre North ($28) without bypassing the
+    // trigger or warping off-screen.
     const settled = dismissDialog(emu);
     emu.saveVideo();
 
     expect(emu.fault).toBeNull();
     expect(settled).toBe(true);
-    expect(emu.location).toBe(0x15);
+    expect(emu.location).toBe(0x28);
     const pos = emu.getPlayerPos();
-    // Must stay near the Cordel entrance X ($680) and cleanly south of $30
-    // (NOT warped to Sabre North's old $780, $7df coordinates!).
-    expect(pos.x).toBe(0x680);
-    expect(pos.y).toBeGreaterThan(0x30);
-    expect(pos.y).toBeLessThan(0x100);
+    expect(pos.x).toBe(0x780);
+    expect(pos.y).toBe(0x7df);
   });
 });

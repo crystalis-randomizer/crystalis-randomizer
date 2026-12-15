@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import {spawnSync} from 'child_process';
 import {FlagSet} from '../../src/js/flagset';
 import type {ShuffleData} from '../../src/js/appatch';
 
@@ -8,6 +9,36 @@ const ROOT = path.resolve(import.meta.dir, '../..');
 export const DEFAULT_ROM_PATH = path.join(ROOT, 'Crystalis.nes');
 export const JSNESX_PATH = path.resolve(ROOT, '../jsnesx/src/nes.js');
 const PATCH_BUNDLE_PATH = path.join(ROOT, 'target/debug/js/patch.js');
+
+function getVideoOutputDir(): string | null {
+  const env = process.env.EMU_VIDEO;
+  if (!env || env === '0' || env === 'false') return null;
+  if (env === '1' || env === 'true') return path.join(ROOT, 'target/emu-videos');
+  return path.resolve(env);
+}
+
+function sanitizeFilename(name: string): string {
+  return name
+      .replace(/[^a-zA-Z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 100) || 'emu_test';
+}
+
+function inferCallerVideoName(): string | undefined {
+  const stack = new Error().stack;
+  if (!stack) return undefined;
+  for (const line of stack.split('\n')) {
+    const m = line.match(/([^/\\]+_test)\.[tj]s:/);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+const activeRecorders = new Set<CrystalisHarness>();
+const writtenVideoPaths = new Set<string>();
+let videoCounter = 0;
+
+process.on('exit', () => CrystalisHarness.flushVideos());
 
 export const HAS_EMU_DEPS =
     fs.existsSync(DEFAULT_ROM_PATH) &&
@@ -60,6 +91,7 @@ export interface ShuffleOptions {
   seed?: number;
   romPath?: string;
   predetermined?: ShuffleData;
+  videoName?: string;
 }
 
 export class CrystalisHarness {
@@ -71,15 +103,23 @@ export class CrystalisHarness {
   private baseSavestate: ArrayBuffer | null = null;
   private prevPc = 0;
   private prevPrgAddr: number | null = null;
+  private recording = false;
+  private videoDir: string | null = null;
+  private videoName: string | undefined;
+  private videoFrames: Uint8Array[] = [];
 
-  private constructor(nes: any, rom: Uint8Array, linkChunks: any[]) {
+  private constructor(nes: any, rom: Uint8Array, linkChunks: any[], videoName?: string) {
     this.nes = nes;
     this.rom = rom;
     this.linkChunks = linkChunks;
+    this.videoDir = getVideoOutputDir();
+    this.videoName = videoName;
     this.installWatchdog();
   }
 
   static async create(opts: ShuffleOptions = {}): Promise<CrystalisHarness> {
+    CrystalisHarness.flushVideos();
+    const videoName = opts.videoName ?? inferCallerVideoName();
     const romPath = opts.romPath ?? DEFAULT_ROM_PATH;
     const orig = new Uint8Array(fs.readFileSync(romPath));
     const rom = orig.slice();
@@ -98,7 +138,80 @@ export class CrystalisHarness {
     nes.ppu.renderThisFrame = false;
     nes.loadROM(shuffled);
 
-    return new CrystalisHarness(nes, shuffled, linkChunks);
+    return new CrystalisHarness(nes, shuffled, linkChunks, videoName);
+  }
+
+  /** Flush all harnesses that recorded frames during the current test to MP4. */
+  static flushVideos(): void {
+    for (const h of [...activeRecorders]) {
+      activeRecorders.delete(h);
+      if (h.videoFrames.length > 0) {
+        h.saveVideo();
+      }
+    }
+  }
+
+  /** Begin recording rendered NES frames (256x240 RGB24) for MP4 export. */
+  startRecording(name?: string): void {
+    if (name) this.videoName = name;
+    this.recording = true;
+    this.videoFrames = [];
+    this.nes.ppu.renderThisFrame = true;
+    activeRecorders.add(this);
+  }
+
+  private captureFrame(): void {
+    if (!this.recording) return;
+    const buf: Uint32Array | undefined = this.nes.ppu?.buffer;
+    if (!buf || buf.length < 256 * 240) return;
+    const rgb = new Uint8Array(256 * 240 * 3);
+    for (let i = 0; i < 256 * 240; i++) {
+      const p = buf[i];
+      const o = i * 3;
+      rgb[o] = p & 0xff;
+      rgb[o + 1] = (p >> 8) & 0xff;
+      rgb[o + 2] = (p >> 16) & 0xff;
+    }
+    this.videoFrames.push(rgb);
+  }
+
+  /** Encode recorded frames to an MP4 file via ffmpeg. Returns output path or null. */
+  saveVideo(filePath?: string): string | null {
+    if (this.videoFrames.length === 0) return null;
+    const outDir = filePath ? path.dirname(filePath) : (this.videoDir ?? path.join(ROOT, 'target/emu-videos'));
+    fs.mkdirSync(outDir, {recursive: true});
+    const baseName = sanitizeFilename(this.videoName ?? `emu_${++videoCounter}`);
+    let outPath = filePath ?? path.join(outDir, `${baseName}.mp4`);
+    if (!filePath && writtenVideoPaths.has(outPath)) {
+      outPath = path.join(outDir, `${baseName}_${++videoCounter}.mp4`);
+    }
+    writtenVideoPaths.add(outPath);
+    const raw = Buffer.concat(this.videoFrames);
+    const frameCount = this.videoFrames.length;
+    this.videoFrames = [];
+    this.recording = false;
+    this.nes.ppu.renderThisFrame = false;
+
+    const res = spawnSync('ffmpeg', [
+      '-y', '-loglevel', 'error',
+      '-f', 'rawvideo',
+      '-pixel_format', 'rgb24',
+      '-video_size', '256x240',
+      '-framerate', '60',
+      '-i', 'pipe:0',
+      '-vf', 'scale=512:480:flags=neighbor',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      '-crf', '18',
+      outPath,
+    ], {input: raw});
+    if (res.status !== 0) {
+      const msg = res.stderr?.toString() || res.error?.message || 'unknown error';
+      console.warn(`[EMU_VIDEO] ffmpeg failed for ${outPath}: ${msg}`);
+      return null;
+    }
+    console.log(`[EMU_VIDEO] Saved ${outPath} (${frameCount} frames)`);
+    return outPath;
   }
 
   private resolveSymbol(prgAddr: number | null): string {
@@ -221,8 +334,10 @@ export class CrystalisHarness {
     this.setButtons(buttons);
     for (let i = 0; i < frames; i++) {
       this.nes.debug.break = false;
+      this.nes.ppu.renderThisFrame = this.recording;
       this.nes.frame();
       this.frameCount++;
+      this.captureFrame();
       this.checkFault();
     }
     this.nes.resetControllers();
@@ -236,8 +351,10 @@ export class CrystalisHarness {
       for (let i = 0; i < maxFrames; i++) {
         if (pred()) return true;
         this.nes.debug.break = false;
+        this.nes.ppu.renderThisFrame = this.recording;
         this.nes.frame();
         this.frameCount++;
+        this.captureFrame();
         this.checkFault();
       }
       return pred();
@@ -256,6 +373,7 @@ export class CrystalisHarness {
           this.advanceDialog(600);
         }
         this.baseSavestate = this.nes.writeSavestate();
+        if (this.videoDir) this.startRecording();
         return;
       }
       const press = (i % 12) < 3 ? [BTN.START] :
@@ -274,6 +392,7 @@ export class CrystalisHarness {
     this.nes.debug.break = false;
     this.nes.restoreSavestate(this.baseSavestate);
     this.nes.resetControllers();
+    if (this.videoDir) this.startRecording();
   }
 
   /** Warp directly to a location & entrance and wait for normal gameplay. */

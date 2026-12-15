@@ -10,7 +10,13 @@ async function attemptGhettoFlight(ghettoFlightMode: number) {
     presets: [Config.Preset.STANDARD],
     glitches: {ghettoFlight: ghettoFlightMode},
   }));
-  const emu = await CrystalisHarness.create({flags, seed: 1});
+  const emu = await CrystalisHarness.create({
+    flags,
+    seed: 1,
+    videoName: ghettoFlightMode === Config.GlitchMode.FORBID
+        ? 'ghetto_flight_forbid'
+        : 'ghetto_flight_allow',
+  });
   emu.bootToGameplay();
 
   // Calm Angry Sea and warp to Portoa beach ($60, entrance 1).
@@ -45,6 +51,7 @@ async function attemptGhettoFlight(ghettoFlightMode: number) {
   emu.step(6, [BTN.A, BTN.DOWN]);
   // Steer DOWN over the ocean for 120 frames.
   emu.step(120, [BTN.DOWN]);
+  emu.saveVideo();
 
   return {
     dismounted,

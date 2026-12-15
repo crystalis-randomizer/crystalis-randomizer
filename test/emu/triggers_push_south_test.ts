@@ -40,7 +40,11 @@ async function testSabreNorthTrigger(triggersPushSouth: boolean) {
       rabbitSkip: Config.GlitchMode.FORBID,
     },
   }));
-  const emu = await CrystalisHarness.create({flags, seed: 1});
+  const emu = await CrystalisHarness.create({
+    flags,
+    seed: 1,
+    videoName: triggersPushSouth ? 'triggers_push_south_true' : 'triggers_push_south_false',
+  });
   emu.bootToGameplay();
 
   // Warp to Mt. Sabre North Main ($28, entrance 0: x=$780, y=$7df), just below
@@ -91,6 +95,7 @@ async function testSabreNorthTrigger(triggersPushSouth: boolean) {
   const northDismissed = dismissDialog(emu);
   const northAfterY = getPlayerY(emu);
   const northAfterSpriteY = getPlayerSpriteY(emu);
+  emu.saveVideo();
 
   return {
     fault: emu.fault,

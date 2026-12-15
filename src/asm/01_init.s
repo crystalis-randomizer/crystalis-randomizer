@@ -209,6 +209,7 @@ ObjectExp = $520
 ; and count down.
 PlayerMaxExp = $706 ; unused
 
+PlayerPrevLocation = $61f6      ; added in rando (location of stashed position)
 PlayerPrevXLo = $61f7           ; added in rando (previous-frame player position)
 PlayerPrevXHi = $61f8           ; added in rando
 PlayerPrevYLo = $61f9           ; added in rando

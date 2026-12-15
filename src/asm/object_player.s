@@ -31,6 +31,8 @@ ObjectActionJump_03:
         ;; NOTE: This runs on X=0
 + .ifndef _TRIGGERS_PUSH_SOUTH  ; smudge off
         ;; Stash pre-movement coordinates for non-directional trigger/statue pushback.
+        lda CurrentLocation
+        sta PlayerPrevLocation
         lda PlayerXLo
         sta PlayerPrevXLo
         lda PlayerXHi

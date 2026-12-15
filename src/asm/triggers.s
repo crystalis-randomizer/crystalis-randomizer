@@ -212,10 +212,29 @@ FixTriggerSkip_CheckLatch:
 RestorePlayerPrevPosition:
   ;; Restore player (slot 0) and player sprite (slot 1) to their pre-movement
   ;; coordinates from the start of ObjectActionJump_03, preserving any active
-  ;; jump/flight displacement ($0620). If jumping, also cancel the locked jump
-  ;; trajectory ($0640 = $ff) so the player drops straight down instead of
-  ;; repeatedly re-entering the trigger/statue on every remaining jump frame.
+  ;; jump/flight displacement ($0620). If the stashed position is from a
+  ;; different location (e.g. entering Cordel Plain from Mt. Sabre North
+  ;; directly onto the Teleport trigger before ObjectActionJump_03 runs) or is
+  ;; identical to the current position (spawned inside a trigger), fall back to
+  ;; pushing +8px south so the player neither warps off-screen nor loops.
+  ;; Also cancels locked jump trajectory ($0640 = $ff) when jumping.
   ;; Preserves X and Y.
+  lda PlayerPrevLocation
+  cmp CurrentLocation
+  bne @fallback_south
+  lda PlayerPrevXLo
+  cmp PlayerXLo
+  bne @restore
+  lda PlayerPrevXHi
+  cmp PlayerXHi
+  bne @restore
+  lda PlayerPrevYLo
+  cmp PlayerYLo
+  bne @restore
+  lda PlayerPrevYHi
+  cmp PlayerYHi
+  beq @fallback_south
+@restore:
   lda PlayerPrevXLo
   sta PlayerXLo
   sta PlayerXLo+1
@@ -224,11 +243,22 @@ RestorePlayerPrevPosition:
   sta PlayerXHi+1
   lda PlayerPrevYLo
   sta PlayerYLo
-  sec
-  sbc PlayerJumpDisplacement
-  sta PlayerYLo+1
   lda PlayerPrevYHi
   sta PlayerYHi
+  jmp @sync_sprite_y
+@fallback_south:
+  clc
+  lda PlayerYLo
+  adc #$08
+  sta PlayerYLo
+  bcc @sync_sprite_y
+  inc PlayerYHi
+@sync_sprite_y:
+  sec
+  lda PlayerYLo
+  sbc PlayerJumpDisplacement
+  sta PlayerYLo+1
+  lda PlayerYHi
   sbc #$00
   sta PlayerYHi+1
   lda PlayerJumpDisplacement

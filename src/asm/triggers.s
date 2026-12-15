@@ -212,7 +212,10 @@ FixTriggerSkip_CheckLatch:
 RestorePlayerPrevPosition:
   ;; Restore player (slot 0) and player sprite (slot 1) to their pre-movement
   ;; coordinates from the start of ObjectActionJump_03, preserving any active
-  ;; jump/flight displacement ($0620). Preserves X and Y.
+  ;; jump/flight displacement ($0620). If jumping, also cancel the locked jump
+  ;; trajectory ($0640 = $ff) so the player drops straight down instead of
+  ;; repeatedly re-entering the trigger/statue on every remaining jump frame.
+  ;; Preserves X and Y.
   lda PlayerPrevXLo
   sta PlayerXLo
   sta PlayerXLo+1
@@ -228,6 +231,11 @@ RestorePlayerPrevPosition:
   sta PlayerYHi
   sbc #$00
   sta PlayerYHi+1
+  lda PlayerJumpDisplacement
+  beq @done
+    lda #$ff
+    sta $0640
+@done:
   rts
 .endif
 

@@ -252,11 +252,7 @@ HandleStatueCollision:
          tax
          lda #$00
          sta $0603
-         lda PlayerJumpDisplacement
-         beq @ret
-           lda #$ff
-           sta $0640
-@ret:    rts
+         rts
     .endif
   .endif                        ; smudge on
          <@35568@>

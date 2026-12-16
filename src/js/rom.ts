@@ -2,6 +2,7 @@
 import { Assembler } from './asm/assembler';
 import { Linker } from './asm/linker';
 import { Module } from './asm/module';
+import { crc32 } from './crc32';
 import { AdHocSpawn } from './rom/adhocspawn';
 //import { Areas } from './rom/area.js';
 import { BossKills } from './rom/bosskill';
@@ -817,6 +818,44 @@ function pickFile(receiver?: (picker: Element) => void): Promise<Uint8Array> {
 const EXPECTED_CRC32_NES = 0x1bd39032;
 const EXPECTED_CRC32_SNK_40TH = 0xb305c8ec;
 export const EXPECTED_CRC32S = new Set<number>([EXPECTED_CRC32_NES, EXPECTED_CRC32_SNK_40TH]);
+export const EXPECTED_PRG_CRC32 = 0x630be870;
+
+/**
+ * Validates that `bytes` is a vanilla Crystalis iNES ROM by checking the
+ * 256 KB PRG ROM CRC32 (ignoring overdumps or header/CHR anomalies) or known
+ * full-ROM CRCs (NES / SNK 40th).
+ */
+export function validateVanillaRom(
+    bytes: Uint8Array): {ok: boolean; prgCrc?: number; error?: string} {
+  if (bytes.length < 16 ||
+      bytes[0] !== 0x4e || bytes[1] !== 0x45 ||
+      bytes[2] !== 0x53 || bytes[3] !== 0x1a) {
+    return {
+      ok: false,
+      error: `Invalid ROM file (${bytes.length} B): missing iNES header.`,
+    };
+  }
+  const trainer = (bytes[6] & 4) ? 512 : 0;
+  const prgStart = 16 + trainer;
+  const prgEnd = prgStart + 0x40000;
+  if (bytes.length < prgEnd) {
+    return {
+      ok: false,
+      error: `Invalid ROM file (${bytes.length} B): too short for 256 KB PRG ROM.`,
+    };
+  }
+  const prgCrc = crc32(bytes.subarray(prgStart, prgEnd));
+  if (prgCrc === EXPECTED_PRG_CRC32 || EXPECTED_CRC32S.has(crc32(bytes))) {
+    return {ok: true, prgCrc};
+  }
+  return {
+    ok: false,
+    prgCrc,
+    error: `Invalid ROM: PRG CRC32 is ${prgCrc.toString(16).padStart(8, '0')} ` +
+        `(expected ${EXPECTED_PRG_CRC32.toString(16)}). ` +
+        `Please select a vanilla Crystalis.nes ROM (not an already-shuffled ROM).`,
+  };
+}
 
 // Format: [address, broken, fixed]
 const ADJUSTMENTS = [

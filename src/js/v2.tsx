@@ -4,12 +4,11 @@ import {CharacterSet, generateThumbnailImage, parseNssFile, Sprite} from './char
 import {Config, ConfigGenerator, ModuleGenerator} from './config';
 import {FieldInfo, MessageType, Script} from './config/runtime';
 import {ScriptEvaluator} from './config/script';
-import {crc32} from './crc32';
 import {FlagSet} from './flagset';
 import {parseAPCrysArchive, ShuffleData} from './appatch';
 import * as patch from './patch';
 import {Random} from './random';
-import {EXPECTED_CRC32S} from './rom';
+import {validateVanillaRom} from './rom';
 import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault} from './ui/controls';
 import {
   attachBundledModules,
@@ -450,8 +449,22 @@ function loadCachedRom(): {name: string; bytes: Uint8Array} | null {
     const name = window.localStorage.getItem('name');
     const data = window.localStorage.getItem('rom');
     if (!name || !data) return null;
-    const bytes = new Uint8Array(data.length);
-    for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
+    let bytes: Uint8Array;
+    if (data.startsWith('4e45531a') && (data.length & 1) === 0) {
+      // Canonical hex format used by classic UI (main.js) and rom.ts.
+      const len = data.length >> 1;
+      bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = parseInt(data.slice(i * 2, i * 2 + 2), 16);
+      }
+    } else if (data.startsWith('NES\x1a')) {
+      // Legacy Latin-1 format from earlier v2 builds; migrate to hex.
+      bytes = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
+      cacheRom(name, bytes);
+    } else {
+      return null;
+    }
     return {name, bytes};
   } catch {
     return null;
@@ -460,9 +473,11 @@ function loadCachedRom(): {name: string; bytes: Uint8Array} | null {
 
 function cacheRom(name: string, bytes: Uint8Array): void {
   try {
-    let str = '';
-    for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
-    window.localStorage.setItem('rom', str);
+    const hex = new Array<string>(bytes.length);
+    for (let i = 0; i < bytes.length; i++) {
+      hex[i] = bytes[i].toString(16).padStart(2, '0');
+    }
+    window.localStorage.setItem('rom', hex.join(''));
     window.localStorage.setItem('name', name);
   } catch {
     // Ignore quota errors
@@ -562,8 +577,16 @@ function App() {
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>(() => loadSavedPresets());
 
   // ROM & Sprite state
-  const [rom, setRom] = useState<{name: string; bytes: Uint8Array} | null>(() => loadCachedRom());
-  const [romWarn, setRomWarn] = useState<string>('');
+  const [rom, setRom] = useState<{name: string; bytes: Uint8Array} | null>(() => {
+    const cached = loadCachedRom();
+    return cached && validateVanillaRom(cached.bytes).ok ? cached : null;
+  });
+  const [romWarn, setRomWarn] = useState<string>(() => {
+    const cached = loadCachedRom();
+    if (!cached) return '';
+    const v = validateVanillaRom(cached.bytes);
+    return v.ok ? '' : (v.error || 'Cached ROM is invalid. Please re-select a vanilla Crystalis.nes ROM.');
+  });
   const [apPatch, setApPatch] = useState<{
     name: string;
     seed: string;
@@ -773,10 +796,13 @@ function App() {
 
   const handleRomFile = async (file: File) => {
     const buf = new Uint8Array(await file.arrayBuffer());
-    const c = crc32(buf);
-    setRomWarn(EXPECTED_CRC32S.has(c)
-        ? ''
-        : `Warning: unrecognized ROM CRC (${c.toString(16)}). Expected vanilla Crystalis NES or SNK 40th ROM.`);
+    const v = validateVanillaRom(buf);
+    if (!v.ok) {
+      setRomWarn(v.error || 'Unrecognized ROM.');
+      setRom(null);
+      return;
+    }
+    setRomWarn('');
     setRom({name: file.name, bytes: buf});
     cacheRom(file.name, buf);
   };
@@ -811,7 +837,13 @@ function App() {
 
   const runShuffle = async (downloadRom: boolean) => {
     if (!rom) {
-      setErrorMsg('Please select a vanilla Crystalis.nes ROM first.');
+      setErrorMsg('Please select a valid vanilla Crystalis.nes ROM first.');
+      return;
+    }
+    const validation = validateVanillaRom(rom.bytes);
+    if (!validation.ok) {
+      setRomWarn(validation.error || 'Invalid ROM.');
+      setErrorMsg(validation.error || 'Cannot randomize: invalid ROM.');
       return;
     }
     setBusy(true);

@@ -51856,6 +51856,10 @@ ObjectActionJump_01:
          <@35b8d@>
          <@35b8f +@> ; $35b9c
         ;; Remove the dolphin-riding bit (because we're on land now?)
+        ;; NOTE: Does NOT reset ObjectTerrainSusceptibility ($0460) from #$34
+        ;; back to #$32. If the player jumps with Rabbit Boots on the next frame
+        ;; ($36143, before $35e62 resets $0460), they keep $0460=#$34 (water
+        ;; passable) and trigger the Flight water-hover loop at $35f09 ("Ghetto Flight").
           <@35b91 PlayerStatus@>
           <@35b94@>
           <@35b96 PlayerStatus@>      ; NOTE: patched by movement.s ($9b96)
@@ -52288,6 +52292,11 @@ ObjectActionJump_03:
         <@35f02 +@> ; $35f06
          <@35f04@> ; update $380,x only if $620,x is zero
 +       <@35f06 CheckTerrainUnderObject@>
+        ;; Flight water-safety hover loop: when $0620 (PlayerJumpDisplacement)
+        ;; is in 1..$0f (and #$f0 == 0) over water (($0561 | $20) & #$02), copy
+        ;; d-pad direction into $0640 and increment $0620 to hover indefinitely
+        ;; (draining 1 MP every 16 frames if PlayerMP != 0). Also enables Ghetto
+        ;; Flight when Rabbit Boots jump inherits $0460=#$34 from dolphin dismount.
         <@35f09@>
         <@35f0c@>
         <@35f0e +@> ; $35f37
@@ -52578,7 +52587,7 @@ UseMagicJump_08_Flight:
         <@36125 +@> ; $36133
          <@36127 PlayerMP@>
          <@3612a UseMagic_InsufficientMP@>
-         <@3612c@>
+         <@3612c@>               ; water passable -> ObjectTerrainSusceptibility
          <@3612e@>
          <@36131 ++@> ; $3614d
 +       <@36133@>
@@ -52589,6 +52598,9 @@ UseMagicJump_08_Flight:
         <@3613f@>
         <@36142@>
 ;;; --------------------------------
+;; Rabbit Boots jump. Note: unlike Flight ($3612c), this does NOT set
+;; ObjectTerrainSusceptibility ($0460), so jumping on the frame after
+;; dismounting the dolphin inherits $0460=#$34 (Ghetto Flight).
 .org $a143
 UseMagicJump_09:
         <@36143 PlayerStatus@>
@@ -65555,7 +65567,7 @@ ItemOrTriggerActionJump:                 ; TODO - Label the destinations
         .word (ItemOrTriggerActionJump_16) ; 16 sword get
         .word (ItemOrTriggerActionJump_17) ; 17
         .word (ItemOrTriggerActionJump_18) ; 18
-        .word (ItemOrTriggerActionJump_19) ; 19
+        .word (ItemOrTriggerActionJump_19) ; 19 push player south 8px (blocking trigger)
         .word (ItemOrTriggerActionJump_Noop) ; 1a rescue wise man unused?
         .word (ItemOrTriggerActionJump_1b) ; 1b
         .word (ItemOrTriggerActionJump_1c) ; 1c return statue of onyx
@@ -65862,20 +65874,26 @@ ItemOrTriggerActionJump_17:
         <@3d7b4 -@> ; $3d7a6
         <@3d7b6@>
 ;;; --------------------------------
+;; Blocking trigger pushback (e.g. Sabre North rabbit check): blindly adds +8
+;; pixels south to both ObjYLo[0] ($b0) and ObjYLo[1] ($b1) with no terrain or
+;; direction check. Also has a vanilla carry bug at $3d7c0/$3d7cb: on overflow,
+;; it increments $b0/$b1 instead of ObjYHi ($d0/$d1). Walking south (reverse)
+;; through a blocking trigger can push the player 8px into a southern mountain.
+;; (Patched in triggers.s via RestorePlayerPrevPosition when triggers_push_south is false.)
 .org $d7b7
 ItemOrTriggerActionJump_19:
-        <@3d7b7@>
+        <@3d7b7@>                 ; ObjYLo[0]
         <@3d7b9@>
-        <@3d7ba@>
+        <@3d7ba@>                ; +8 pixels south
         <@3d7bc@>
         <@3d7be +@> ; $3d7c2
-         <@3d7c0@>
-+       <@3d7c2@>
+         <@3d7c0@>                ; BUG: inc $b0 instead of ObjYHi[0] ($d0)
++       <@3d7c2@>                 ; ObjYLo[1]
         <@3d7c4@>
-        <@3d7c5@>
+        <@3d7c5@>                ; +8 pixels south
         <@3d7c7@>
         bcc :>rts ; $3d7cd
-         <@3d7cb@>
+         <@3d7cb@>                ; BUG: inc $b1 instead of ObjYHi[1] ($d1)
         <@3d7cd@>
 ;;; --------------------------------
 .org $d7ce

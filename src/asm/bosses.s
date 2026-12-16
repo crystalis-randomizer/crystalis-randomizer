@@ -157,6 +157,30 @@ SpawnDraygon:
 .org $b588
   .byte draygon2Elements
 
+.ifdef _FIX_DRAYGON_IFRAMES
+;;; Fix vanilla bug where Draygon 1 & 2 overwrite ObjectKnockback ($0340,x)
+;;; every frame when setting speed, clearing the upper-nibble iframe/flash timer.
+.org $b1b9                      ; Draygon 1 BossPatternJump_28
+  jsr SetObjectSpeedPreserveIframes
+.org $b221                      ; Draygon 1 BossPatternJump_29
+  jsr SetObjectSpeedPreserveIframes
+.org $b26d                      ; Draygon 1 BossPatternJump_2a
+  jsr SetObjectSpeedPreserveIframes
+.org $b3be                      ; Draygon 2 BossPatternJump_2c
+  jsr SetObjectSpeedPreserveIframes
+.org $b4b7                      ; Draygon 2 _1f493
+  jsr SetObjectSpeedPreserveIframes
+
+.reloc
+SetObjectSpeedPreserveIframes:
+  sta $10
+  lda $0340,x
+  and #$f0
+  ora $10
+  sta $0340,x
+  rts
+.endif
+
 ;;; We moved the LV(menu) display from 06 to 0e so display that instead
 .org $bd27
   lda #$0e

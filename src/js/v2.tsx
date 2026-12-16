@@ -375,7 +375,7 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
     },
     {
       title: 'Tower & Bosses',
-      fields: ['noExpInTower', 'maxScalingInTower', 'buffDyna', 'nerfMado2'],
+      fields: ['noExpInTower', 'maxScalingInTower', 'buffDyna', 'nerfMado2', 'fixDraygonIframes'],
     },
     {
       title: 'Challenge',

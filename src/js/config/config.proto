@@ -1191,6 +1191,13 @@ message Config {
        (preset.casual) = false,
        (preset.basic) = false,
        (preset.mystery) = "=rand()<.7"];
+    // Fixes a vanilla bug where Draygon 1 (and Draygon 2) overwrite
+    // ObjectKnockback ($0340,x) when updating movement speed, clearing
+    // invulnerability frames and allowing multi-frame hits on a single swing.
+    optional bool fix_draygon_iframes = 26
+      [(default) = true,
+       (preset.vanilla) = false,
+       (preset.casual) = false];
     // Controls whether non-matching swords can deal 1 damage ("tink") to
     // immune bosses/enemies, and whether logic may expect it.
     optional GlitchMode tink_mode = 12

@@ -658,6 +658,9 @@ export class Rom {
   }
 
   allocChrBank(): number {
+    // Bank $c7 is loaded directly by the vanilla name-entry computer screen
+    // ($07f2/$07f3, mirroring $47 in 128 KB CHR); never overwrite it.
+    if (this.nextChrBank === 0xc7) this.nextChrBank++;
     const bank = this.nextChrBank;
     if (bank >= 0xff || (bank + 1) << 10 > this.chr.length) {
       throw new Error(`Out of CHR banks (CHR is ${this.chr.length >> 10}KB)`);

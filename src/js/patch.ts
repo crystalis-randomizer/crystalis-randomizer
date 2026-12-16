@@ -235,9 +235,12 @@ export function expandRom(rom: Uint8Array, expandChr = true): Uint8Array {
     newRom.set(rom);
     newRom[5] = 32;
     rom = newRom;
-    // Locations load bank $ff to mean "not loaded", which used to mirror $7f.
+    // Mirror the original 128 KB CHR ($00..$7f) into the upper half ($80..$ff)
+    // so vanilla routines that pass bank IDs with bit 7 set (such as $ff for
+    // "not loaded" or $c7 for the name-entry computer sprites) still see their
+    // original tiles instead of empty zeroes.
     const chr = rom.subarray(0x10 + (rom[6] & 4 ? 512 : 0) + (rom[4] << 14));
-    chr.copyWithin(0xff << 10, 0x7f << 10, 0x80 << 10);
+    chr.copyWithin(0x80 << 10, 0, 0x80 << 10);
   }
   return rom;
 }

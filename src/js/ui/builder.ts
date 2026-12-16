@@ -49,15 +49,8 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'minorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
-      {value: GlitchMode.REQUIRE, delta: 4},
-    ],
-  },
-  {
-    section: 'glitches', field: 'swordChargeGlitch', label: 'Sword Charge Glitch',
-    category: 'minorGlitch', neutral: GlitchMode.FORBID,
-    choices: [
-      {value: GlitchMode.FORBID, delta: 0},
-      {value: GlitchMode.REQUIRE, delta: 5},
+      {value: GlitchMode.ALLOW, delta: 1},
+      {value: GlitchMode.REQUIRE, delta: 3},
     ],
   },
   {
@@ -65,7 +58,16 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'minorGlitch', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: -2},
+      {value: true, delta: -8},
+    ],
+  },
+  {
+    section: 'glitches', field: 'rabbitSkip', label: 'Rabbit Skip',
+    category: 'minorGlitch', neutral: GlitchMode.FORBID,
+    choices: [
+      {value: GlitchMode.FORBID, delta: 0},
+      {value: GlitchMode.ALLOW, delta: 1},
+      {value: GlitchMode.REQUIRE, delta: 3},
     ],
   },
 
@@ -75,15 +77,17 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
+      {value: GlitchMode.ALLOW, delta: 1},
       {value: GlitchMode.REQUIRE, delta: 7},
     ],
   },
   {
-    section: 'glitches', field: 'rabbitSkip', label: 'Rabbit Skip',
+    section: 'glitches', field: 'swordChargeGlitch', label: 'Sword Charge Glitch',
     category: 'majorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
-      {value: GlitchMode.REQUIRE, delta: 7},
+      {value: GlitchMode.ALLOW, delta: 1},
+      {value: GlitchMode.REQUIRE, delta: 5},
     ],
   },
   {
@@ -91,6 +95,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
+      {value: GlitchMode.ALLOW, delta: 1},
       {value: GlitchMode.REQUIRE, delta: 8},
     ],
   },
@@ -99,6 +104,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
+      {value: GlitchMode.ALLOW, delta: 1},
       {value: GlitchMode.REQUIRE, delta: 6},
     ],
   },
@@ -107,6 +113,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
+      {value: GlitchMode.ALLOW, delta: 1},
       {value: GlitchMode.REQUIRE, delta: 9},
     ],
   },
@@ -115,7 +122,8 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorGlitch', neutral: GlitchMode.FORBID,
     choices: [
       {value: GlitchMode.FORBID, delta: 0},
-      {value: GlitchMode.REQUIRE, delta: 9},
+      {value: GlitchMode.ALLOW, delta: 1},
+      {value: GlitchMode.REQUIRE, delta: 16},
     ],
   },
 
@@ -124,9 +132,9 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     section: 'maps', field: 'wallElements', label: 'Wall Elements',
     category: 'minorMap', neutral: Randomization.VANILLA,
     choices: [
-      {value: Randomization.VANILLA, delta: -2},
-      {value: Randomization.SHUFFLE, delta: 0},
-      {value: Randomization.RANDOM, delta: 2},
+      {value: Randomization.VANILLA, delta: 0},
+      {value: Randomization.SHUFFLE, delta: 3},
+      {value: Randomization.RANDOM, delta: 3},
     ],
   },
   {
@@ -134,7 +142,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'minorMap', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 4},
+      {value: true, delta: 2},
     ],
   },
   {
@@ -147,8 +155,18 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     ],
   },
   {
+    section: 'maps', field: 'wildWarp', label: 'Wild Warp',
+    category: 'minorMap', neutral: Config.Maps.WildWarp.MEZAME,
+    choices: [
+      {value: Config.Maps.WildWarp.MEZAME, delta: 0},
+      {value: Config.Maps.WildWarp.RANDOM, delta: 4},
+    ],
+  },
+
+  // --- Major Map Shuffles ---
+  {
     section: 'maps', field: 'shuffleHouseEntrances', label: 'Shuffle House Entrances',
-    category: 'minorMap', neutral: 0,
+    category: 'majorMap', neutral: 0,
     choices: [
       {value: 0, delta: 0},
       {value: 0.5, delta: 4},
@@ -157,30 +175,20 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
   },
   {
     section: 'maps', field: 'shuffleTowerMesia', label: 'Shuffle Tower Mesia',
-    category: 'minorMap', neutral: false,
+    category: 'majorMap', neutral: false,
     requires: get => Number(get('maps', 'shuffleHouseEntrances')) > 0,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 2},
+      {value: true, delta: 5},
     ],
   },
-  {
-    section: 'maps', field: 'wildWarp', label: 'Wild Warp',
-    category: 'minorMap', neutral: Config.Maps.WildWarp.MEZAME,
-    choices: [
-      {value: Config.Maps.WildWarp.MEZAME, delta: 0},
-      {value: Config.Maps.WildWarp.RANDOM, delta: 3},
-    ],
-  },
-
-  // --- Major Map Shuffles ---
   {
     section: 'maps', field: 'shuffleAreaConnections', label: 'Shuffle Area Connections',
     category: 'majorMap', neutral: 0,
     choices: [
       {value: 0, delta: 0},
-      {value: 0.5, delta: 8},
-      {value: 1, delta: 13},
+      {value: 0.5, delta: 5},
+      {value: 1, delta: 9},
     ],
   },
   {
@@ -188,7 +196,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorMap', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 10},
+      {value: true, delta: 15},
     ],
   },
   {
@@ -196,16 +204,16 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorMap', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 9},
+      {value: true, delta: 12},
     ],
   },
 
   // --- Combat & Enemies ---
   {
     section: 'enemies', field: 'enemyWeaknesses', label: 'Enemy Weaknesses',
-    category: 'combat', neutral: Randomization.VANILLA,
+    category: 'combat', neutral: Randomization.SHUFFLE,
     choices: [
-      {value: Randomization.VANILLA, delta: -4},
+      {value: Randomization.VANILLA, delta: -2},
       {value: Randomization.SHUFFLE, delta: 0},
       {value: Randomization.RANDOM, delta: 2},
     ],

@@ -1428,8 +1428,11 @@ export class World {
                  boss.swordLevel);
       
       const obj = this.rom.objects[id];
+      const elements = boss === this.rom.bosses.Draygon2
+          ? this.rom.draygon2Elements
+          : obj.elements;
       for (let i = 0; i < 4; i++) {
-        if (obj.isVulnerable(i)) r.addAll(this.swordRequirement(i, level, isTetrarch));
+        if (!(elements & (1 << i))) r.addAll(this.swordRequirement(i, level, isTetrarch));
       }
     }
     // Can't actually kill the boss if it doesn't spawn.

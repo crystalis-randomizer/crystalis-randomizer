@@ -150,6 +150,13 @@ SpawnDraygon:
   sta $41
 + rts
 
+;;; Apply Draygon 2's randomized open-chest immunities in BossPatternJump_30
+;;; (ObjectData_Draygon2 itself always keeps $0f so he stays invincible until
+;;; his chest opens to shoot lasers).
+.import draygon2Elements
+.org $b588
+  .byte draygon2Elements
+
 ;;; We moved the LV(menu) display from 06 to 0e so display that instead
 .org $bd27
   lda #$0e

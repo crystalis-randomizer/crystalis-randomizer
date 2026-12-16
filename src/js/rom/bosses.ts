@@ -176,6 +176,7 @@ export class Bosses extends EntityBase implements Iterable<Boss> {
     for (const music of this.musics) {
       exportValue(a, music.symbol, music.bgm);
     }
+    exportValue(a, 'draygon2Elements', this.rom.draygon2Elements);
     return [a.module()];
   }
 }

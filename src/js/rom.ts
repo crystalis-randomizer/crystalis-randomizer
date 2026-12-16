@@ -143,6 +143,9 @@ export class Rom {
   compressedMapData: boolean;
   // Whether monster names are stored in the expanded PRG.
   writeMonsterNames: boolean;
+  // Draygon 2's open-chest elemental immunity mask (applied in BossPatternJump_30;
+  // ObjectData_Draygon2 itself always keeps $0f so he is invincible while closed).
+  draygon2Elements = 0;
 
   // Allocated triggers
   allocatedTriggers = new Map<Trigger.Custom, number>();

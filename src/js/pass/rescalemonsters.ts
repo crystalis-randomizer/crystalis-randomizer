@@ -147,7 +147,19 @@ export function rescaleMonsters(s: Shuffle) {
     o[16] = o[16] & 0x0f | dgld << 4; // GLD
     o[17] = sexp; // EXP
 
-    if (s.predetermined?.bossWeaknesses.has(id)) {
+    if (id === 0x9e) {
+      // Draygon 2 MUST keep elements = $0f on spawn so he is invincible until
+      // his chest opens in BossPatternJump_30 (which loads draygon2Elements).
+      rom.objects[id].elements = 0x0f;
+      if (s.predetermined?.bossWeaknesses.has(id)) {
+        rom.draygon2Elements = s.predetermined.bossWeaknesses.get(id)!;
+      } else if (changeWeaknesses && config.enemies.allowDraygonImmunity) {
+        const count = weaknessCounts.pop();
+        rom.draygon2Elements = pickWeaknesses(count);
+      } else {
+        rom.draygon2Elements = 0;
+      }
+    } else if (s.predetermined?.bossWeaknesses.has(id)) {
       rom.objects[id].elements = s.predetermined.bossWeaknesses.get(id)!;
     } else if (changeWeaknesses) {
       let weakness: number;

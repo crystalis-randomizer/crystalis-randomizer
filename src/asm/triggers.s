@@ -341,6 +341,10 @@ DestroyStatue:
   nop
   nop
 
+.import aryllisWant
+.org $d4b5                        ; MainGameModeJump_06_ItemUseMessage: cmp #aryllisWant
+  .byte aryllisWant
+
 ;;; In HandleItemOrTrigger, backup $23 in $10 rather than using it for the
 ;;; JMP opcode, and then call Jmp11 instead.
 .org $d845

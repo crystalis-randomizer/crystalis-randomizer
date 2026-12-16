@@ -175,6 +175,11 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
       when: v => v === true,
       hint: 'if Add East Cave',
     },
+    addWindLimePassage: {
+      parent: 'addEastCave',
+      when: v => v !== true,
+      hint: 'if not Add East Cave',
+    },
     reverseGoaFloorDirections: {
       parent: 'shuffleGoaFloorConnections',
       when: v => v === true,
@@ -751,6 +756,15 @@ function App() {
         delete container[key]![fieldName];
       } else {
         container[key]![fieldName] = effectiveVal;
+      }
+      // Enabling East Cave supersedes Wind-Lime Passage; clear/reset it.
+      if (key === 'maps' && fieldName === 'addEastCave' && val === true) {
+        const baseObj = getSectionObj(baseMerged.merged, 'maps');
+        if (baseObj.addWindLimePassage === true || baseObj.addWindLimePassage instanceof Script) {
+          container.maps!.addWindLimePassage = false;
+        } else {
+          delete container.maps!.addWindLimePassage;
+        }
       }
     });
   };

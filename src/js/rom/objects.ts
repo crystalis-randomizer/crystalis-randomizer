@@ -752,9 +752,15 @@ export class Objects extends EntityArray<ObjectData> {
       a.export('ENEMY_NAME_LENGTH');
       a.segment('1a', 'fe', 'ff')
       relocExportLabel(a, 'EnemyNameBlocklist', ['1a', 'fe', 'ff']);
-      const hardcodedBlockedObjs = [this.dynaCounter, this.dynaLaser, this.dynaBubble];
-      const blocklist = this.filter(obj => obj.hp > 0 && obj.displayName == '').concat(hardcodedBlockedObjs);
-      a.byte(...blocklist.map(obj => obj.id))
+      const hardcodedBlockedObjs = [this.dynaCounter, this.dynaLaser, this.dynaBubble, this.sabera2Fire];
+      const blockSet = new Set<number>(hardcodedBlockedObjs.map(o => o.id));
+      for (const obj of this) {
+        if (obj.displayName === '' && (obj.hp > 0 || (obj instanceof Monster && obj.type === 'projectile'))) {
+          blockSet.add(obj.id);
+        }
+      }
+      const blocklist = [...blockSet];
+      a.byte(...blocklist);
       a.assign('ENEMY_NAME_BLOCKLIST_LEN', blocklist.length);
       a.export('ENEMY_NAME_BLOCKLIST_LEN');
       modules.push(a.module());

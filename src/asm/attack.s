@@ -229,7 +229,10 @@ UpdateEnemyHPDisplayInternal:
   sta $61
   lda EnemyNameTableHi,x
   sta $62
-
+  ora $61
+  bne +
+    rts
++
   lda #$9a ; tile for left close ]
   sta $6000 + ENEMY_NAME_VRAM_BUFFER_OFFSET
 

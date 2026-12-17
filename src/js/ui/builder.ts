@@ -204,7 +204,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'majorMap', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 12},
+      {value: true, delta: 25},
     ],
   },
 
@@ -213,9 +213,9 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     section: 'enemies', field: 'enemyWeaknesses', label: 'Enemy Weaknesses',
     category: 'combat', neutral: Randomization.SHUFFLE,
     choices: [
-      {value: Randomization.VANILLA, delta: -2},
+      {value: Randomization.VANILLA, delta: 0},
       {value: Randomization.SHUFFLE, delta: 0},
-      {value: Randomization.RANDOM, delta: 2},
+      {value: Randomization.RANDOM, delta: 0},
     ],
   },
   {
@@ -224,16 +224,16 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     requires: get => get('enemies', 'enemyWeaknesses') !== Randomization.VANILLA,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 3},
+      {value: true, delta: 2},
     ],
   },
   {
     section: 'enemies', field: 'randomizeStats', label: 'Randomize Enemy Stats',
     category: 'combat', neutral: Randomization.VANILLA,
     choices: [
-      {value: Randomization.VANILLA, delta: -3},
+      {value: Randomization.VANILLA, delta: 0},
       {value: Randomization.SHUFFLE, delta: 1},
-      {value: Randomization.RANDOM, delta: 3},
+      {value: Randomization.RANDOM, delta: 2},
     ],
   },
   {
@@ -242,8 +242,8 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     requires: get => get('enemies', 'randomizeStats') !== Randomization.VANILLA,
     choices: [
       {value: Randomization.VANILLA, delta: 0},
-      {value: Randomization.SHUFFLE, delta: 2},
-      {value: Randomization.RANDOM, delta: 4},
+      {value: Randomization.SHUFFLE, delta: 1},
+      {value: Randomization.RANDOM, delta: 2},
     ],
   },
   {
@@ -286,8 +286,8 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
       {value: 2.5, delta: -6},
       {value: 1.5, delta: -3},
       {value: 1, delta: 0},
-      {value: 0.5, delta: 5},
-      {value: 0.25, delta: 10},
+      {value: 0.5, delta: 8},
+      {value: 0.25, delta: 18},
     ],
   },
   {
@@ -382,7 +382,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'challenge', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 22},
+      {value: true, delta: 55},
     ],
   },
   {
@@ -390,7 +390,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'challenge', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 12},
+      {value: true, delta: 40},
     ],
   },
   {
@@ -398,7 +398,7 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     category: 'challenge', neutral: false,
     choices: [
       {value: false, delta: 0},
-      {value: true, delta: 8},
+      {value: true, delta: 25},
     ],
   },
 ];
@@ -472,8 +472,26 @@ export function estimateConfigDifficulty(gen: ConfigGenerator): {
       breakdown.push({label: spec.label, delta: Math.round(delta), category: spec.category});
     }
   }
-  const score = Math.max(0, Math.min(100, Math.round(raw * 0.72)));
+  const score = Math.max(0, Math.round(raw));
   return {score, breakdown};
+}
+
+export function getDifficultyRange(
+  constraints: Omit<BuilderConstraints, 'targetDifficulty'>,
+): {min: number; max: number} {
+  let minRaw = BASE_SCORE;
+  let maxRaw = BASE_SCORE;
+  const dummyConstraints: BuilderConstraints = {...constraints, targetDifficulty: 0};
+  for (const spec of DIFFICULTY_CATALOG) {
+    if (!isCategoryAllowed(spec.category, dummyConstraints)) continue;
+    const deltas = spec.choices.map(c => c.delta);
+    minRaw += Math.min(...deltas);
+    maxRaw += Math.max(...deltas);
+  }
+  return {
+    min: Math.max(0, Math.round(minRaw)),
+    max: Math.max(10, Math.round(maxRaw)),
+  };
 }
 
 function isCategoryAllowed(cat: OptionCategory, c: BuilderConstraints): boolean {
@@ -494,7 +512,7 @@ export function buildRandomConfig(
   seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
 ): {gen: ConfigGenerator; score: number} {
   const random = new Random(seed);
-  const target = Math.max(0, Math.min(100, constraints.targetDifficulty));
+  const target = Math.max(0, constraints.targetDifficulty);
   const state = new Map<string, unknown>();
   const get = (sec: string, field: string) => state.get(`${sec}.${field}`);
 
@@ -511,7 +529,7 @@ export function buildRandomConfig(
       if (spec.requires && !spec.requires(get)) continue;
       total += closestChoiceDelta(spec, get(spec.section, spec.field));
     }
-    return total * 0.72;
+    return Math.max(0, total);
   };
 
   // Seed with a few random allowed picks so repeated rolls explore different combinations.

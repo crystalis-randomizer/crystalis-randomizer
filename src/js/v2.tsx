@@ -40,7 +40,7 @@ import {
   SavedPreset,
 } from './ui/presets';
 import {SpoilerData, SpoilerView} from './ui/spoiler';
-import {BuilderConstraints, buildRandomConfig, estimateConfigDifficulty} from './ui/builder';
+import {BuilderConstraints, buildRandomConfig, estimateConfigDifficulty, getDifficultyRange} from './ui/builder';
 import * as version from './version';
 
 type SectionKey =
@@ -2593,13 +2593,18 @@ function App() {
 
     const diffEstimate = !isHidden ? estimateConfigDifficulty(gen) : null;
 
+    const builderRange = getDifficultyRange(builderConstraints);
+    const sliderMin = Math.floor(builderRange.min / 5) * 5;
+    const sliderMax = Math.ceil(builderRange.max / 5) * 5;
+    const effectiveTarget = Math.max(sliderMin, Math.min(sliderMax, builderConstraints.targetDifficulty));
+
     return (
       <div>
         <h2>
           <span>Summary of Active Settings</span>
           <span style="display:flex; align-items:center; gap:6px;">
             {diffEstimate && (
-              <span class="muted" title="Estimated difficulty score (0 = Vanilla/Casual, ~25 = Basic, ~40 = Standard, ~65 = Advanced, ~85+ = Hardcore)">
+              <span class="muted" title="Estimated difficulty score (0 = Casual, ~25 = Basic, ~45 = Standard, ~115 = Advanced, ~170 = Hardcore, ~260 = Full Stupid)">
                 Diff ~{diffEstimate.score} ·
               </span>
             )}
@@ -2643,13 +2648,13 @@ function App() {
           <div class="builder-body">
             <div class="builder-row">
               <label style="display:flex; align-items:center; gap:8px; flex:1;">
-                <span>Target Difficulty: <strong>{builderConstraints.targetDifficulty}</strong></span>
+                <span>Target Difficulty: <strong>{effectiveTarget}</strong> <span class="muted">({sliderMin}–{sliderMax})</span></span>
                 <input
                   type="range"
-                  min={5}
-                  max={95}
+                  min={sliderMin}
+                  max={sliderMax}
                   step={5}
-                  value={builderConstraints.targetDifficulty}
+                  value={effectiveTarget}
                   onInput={(e: any) => setBuilderConstraints(c => ({...c, targetDifficulty: Number(e.currentTarget.value)}))}
                   style="flex:1; max-width:260px;"
                 />
@@ -2658,11 +2663,11 @@ function App() {
                 type="button"
                 class="primary mini"
                 onClick={() => {
-                  const {gen: builtGen, score} = buildRandomConfig(builderConstraints);
+                  const {gen: builtGen, score} = buildRandomConfig({...builderConstraints, targetDifficulty: effectiveTarget});
                   setLayers([{
                     id: `built:${Date.now()}`,
                     name: `Built (~${score})`,
-                    description: `Generated config targeting difficulty ${builderConstraints.targetDifficulty}`,
+                    description: `Generated config targeting difficulty ${effectiveTarget}`,
                     gen: builtGen,
                     hidden: false,
                     hash: configVerificationHash(builtGen),

@@ -14,6 +14,7 @@ import {
   buildRandomConfig,
   DIFFICULTY_CATALOG,
   estimateConfigDifficulty,
+  getDifficultyRange,
   type BuilderConstraints,
   type OptionCategory,
 } from '../ui/builder';
@@ -114,18 +115,26 @@ function main() {
   }
 
   // 3. Target difficulty sampling
-  console.log(`\n=== 3. BUILDER TARGET SAMPLING (${allAllowed ? 'all categories allowed' : 'default constraints'}, n=${samples}) ===\n`);
+  const baseConstraints = {
+    allowMinorGlitches: true,
+    allowMajorGlitches: allAllowed,
+    allowMinorMaps: true,
+    allowMajorMaps: allAllowed,
+    allowChallenge: allAllowed,
+  };
+  const range = getDifficultyRange(baseConstraints);
+  console.log(`\n=== 3. BUILDER TARGET SAMPLING (${allAllowed ? 'all categories allowed' : 'default constraints'}, range=${range.min}..${range.max}, n=${samples}) ===\n`);
   console.log('Target | Min | Med | Max | AvgErr | Sample (seed=1) non-default options');
   console.log('-------|-----|-----|-----|--------|----------------------------------------------------');
-  const targets = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+  const step = Math.max(10, Math.round((range.max - range.min) / 8 / 5) * 5);
+  const targets: number[] = [];
+  for (let t = Math.max(10, Math.ceil(range.min / 5) * 5); t <= range.max; t += step) {
+    targets.push(t);
+  }
   for (const targetDifficulty of targets) {
     const constraints: BuilderConstraints = {
+      ...baseConstraints,
       targetDifficulty,
-      allowMinorGlitches: true,
-      allowMajorGlitches: allAllowed,
-      allowMinorMaps: true,
-      allowMajorMaps: allAllowed,
-      allowChallenge: allAllowed,
     };
     const scores: number[] = [];
     let sampleSummary = '';

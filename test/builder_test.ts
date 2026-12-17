@@ -23,7 +23,8 @@ describe('Difficulty estimator & Build Me a Config', () => {
     expect(basic).toBeLessThan(standard);
     expect(standard).toBeLessThan(advanced);
     expect(advanced).toBeLessThan(hardcore);
-    expect(hardcore).toBeLessThanOrEqual(fullStupid);
+    expect(hardcore).toBeGreaterThanOrEqual(advanced + 30);
+    expect(fullStupid).toBeGreaterThanOrEqual(hardcore + 50);
   });
 
   it('respects glitch, map, and challenge constraints while hitting target difficulty', () => {

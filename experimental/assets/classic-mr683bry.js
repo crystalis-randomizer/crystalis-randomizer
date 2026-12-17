@@ -1,0 +1,1 @@
+import"./check-v07m3rbh.js";import{__chunks}from"./check-smmv9c40.js";import"./check-fbpaxtm3.js";__chunks(import.meta.url,["mr683bry","v07m3rbh","smmv9c40","fbpaxtm3","89qecgb5"],[["./classic-mr683bry.js",1,2,3],["./check-v07m3rbh.js"],["./check-smmv9c40.js",1],["./check-fbpaxtm3.js",1,2],["./vanillalabels-89qecgb5.js"]],0);

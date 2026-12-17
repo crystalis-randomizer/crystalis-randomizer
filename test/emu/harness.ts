@@ -3,12 +3,30 @@ import * as path from 'path';
 import {spawnSync} from 'child_process';
 import {FlagSet} from '../../src/js/flagset';
 import type {ShuffleData} from '../../src/js/appatch';
+import * as patch from '../../src/js/patch';
 
-// Resolve sibling jsnesx repo, vanilla ROM, and built patch bundle relative to randomizer root.
+// Resolve sibling jsnesx repo and vanilla ROM relative to randomizer root.
 const ROOT = path.resolve(import.meta.dir, '../..');
 export const DEFAULT_ROM_PATH = path.join(ROOT, 'Crystalis.nes');
 export const JSNESX_PATH = path.resolve(ROOT, '../jsnesx/src/nes.js');
-const PATCH_BUNDLE_PATH = path.join(ROOT, 'target/debug/js/patch.js');
+
+function parseMlbToLinkChunks(mlb: string): any[] {
+  const chunks: any[] = [];
+  for (const line of mlb.split('\n')) {
+    const m = /^NesPrgRom:([0-9a-f]+)(?:-([0-9a-f]+))?:([^:]+):/i.exec(line);
+    if (!m) continue;
+    const offset = parseInt(m[1], 16);
+    const end = m[2] ? parseInt(m[2], 16) + 1 : offset + 1;
+    const name = m[3];
+    chunks.push({
+      name,
+      offset,
+      size: end - offset,
+      labelIndex: new Map([[name, 0]]),
+    });
+  }
+  return chunks;
+}
 
 function getVideoOutputDir(): string | null {
   const env = process.env.EMU_VIDEO;
@@ -42,8 +60,7 @@ process.on('exit', () => CrystalisHarness.flushVideos());
 
 export const HAS_EMU_DEPS =
     fs.existsSync(DEFAULT_ROM_PATH) &&
-    fs.existsSync(JSNESX_PATH) &&
-    fs.existsSync(PATCH_BUNDLE_PATH);
+    fs.existsSync(JSNESX_PATH);
 
 export const BTN = {
   A: 0,
@@ -128,10 +145,10 @@ export class CrystalisHarness {
         : new FlagSet(opts.flags ?? '@Standard');
     const seed = opts.seed ?? 1;
 
-    const patch = await import(PATCH_BUNDLE_PATH);
+    const log: {labels?: string} = {labels: ''};
     const [shuffled]: [Uint8Array, number] =
-        await patch.shuffle(rom, seed, flags, undefined, undefined, undefined, opts.predetermined);
-    const linkChunks = (globalThis as any).linkChunks ?? [];
+        await patch.shuffle(rom, seed, flags, undefined, log, undefined, opts.predetermined);
+    const linkChunks = log.labels ? parseMlbToLinkChunks(log.labels) : [];
 
     const {NES} = await import(JSNESX_PATH);
     const nes = new NES({emulateSound: false});

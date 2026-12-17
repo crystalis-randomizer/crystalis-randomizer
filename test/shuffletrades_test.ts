@@ -1,16 +1,14 @@
 import {describe, expect, it} from 'bun:test';
 import {existsSync, readFileSync} from 'fs';
-import * as path from 'path';
 import {Config, ConfigGenerator} from '../src/js/config';
 import {FlagSet} from '../src/js/flagset';
+import * as patch from '../src/js/patch';
 
 const ROM_PATH = 'Crystalis.nes';
-const PATCH_BUNDLE_PATH = path.resolve(import.meta.dir, '../target/debug/js/patch.js');
 
-describe.skipIf(!existsSync(ROM_PATH) || !existsSync(PATCH_BUNDLE_PATH))(
+describe.skipIf(!existsSync(ROM_PATH))(
     'shuffleTrades Aryllis Change requirement', () => {
   it('patches $d4b5 (aryllisWant) to the shuffled item Aryllis wants, not hardcoded Kirisa Plant', async () => {
-    const patch = await import(PATCH_BUNDLE_PATH);
     const orig = new Uint8Array(readFileSync(ROM_PATH));
 
     // Find a seed where Aryllis wants something other than Kirisa Plant (0x3c -> 0x20).
@@ -40,7 +38,6 @@ describe.skipIf(!existsSync(ROM_PATH) || !existsSync(PATCH_BUNDLE_PATH))(
   });
 
   it('keeps $d4b5 as ITEM_KIRISA_PLANT ($20) when shuffleTrades is false', async () => {
-    const patch = await import(PATCH_BUNDLE_PATH);
     const orig = new Uint8Array(readFileSync(ROM_PATH));
     const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
       presets: [Config.Preset.STANDARD],

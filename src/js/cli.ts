@@ -1,6 +1,6 @@
-#!/usr/bin/env -S node --inspect 
+#!/usr/bin/env bun
 
-import '../../target/build/build_info'; // side effect global set (affects version module)
+import './build_info'; // side effect global set (affects version module)
 
 import {EXPECTED_CRC32S} from './rom.js';
 import {FlagSet, Preset} from './flagset';

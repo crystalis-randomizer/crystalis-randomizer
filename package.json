@@ -1,23 +1,29 @@
 {
   "name": "crystalis-randomizer",
   "version": "0.0.0",
-  "main": "target/debug/js/patch.js",
   "scripts": {
-    "tsc-watch": "tsc --watch",
-    "typecheck": "tsc --noEmit",
+    "dev": "bun run build:proto && bun 'src/**/*.html'",
+    "build:proto": "mkdir -p target/build && bun src/js/tools/protoc.ts < src/js/config/config.proto > target/build/config_proto.ts",
+    "build": "bun run build:proto && bun run build:web && bun run build:cli",
+    "build:web": "bun build src/*.html src/view/*.html --root=src --outdir=target/web --splitting --minify-whitespace --minify-syntax --entry-naming='[dir]/[name].[ext]' --chunk-naming='assets/[name]-[hash].[ext]' --asset-naming='assets/[name]-[hash].[ext]'",
+    "build:cli": "bun build src/js/cli.ts --target=bun --outdir=target/cli --minify-whitespace --minify-syntax --sourcemap=linked --external=@aws-sdk/client-s3",
+    "typecheck": "bun run build:proto && bun --bun tsc -p .",
+    "tsc-watch": "bun --bun tsc --watch",
     "flycheck": "elisp/flycheck-tsc-watch",
-    "watch": "nodemon -e '*' --watch src/ --exec 'make web-debug'",
     "unit": "bun test",
-    "test": "make all && bun test && test/test_cli.sh",
+    "test": "bun run build && bun test && bun run typecheck && test/test_cli.sh",
     "clean": "rm -rf target src/js/**/flycheck_*",
+    "buildchr": "bun scripts/buildchr.ts",
     "checkout": "sh scripts/update.sh out",
     "checkin": "sh scripts/update.sh in",
     "merge": "sh scripts/update.sh merge"
   },
   "bin": {
-    "js65": "target/release/bin/js65",
-    "cryr": "target/release/bin/cryr"
+    "cryr": "target/cli/cli.js"
   },
+  "files": [
+    "target/cli"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shicks/crystalis-randomizer.git"
@@ -29,22 +35,17 @@
   },
   "homepage": "https://github.com/shicks/crystalis-randomizer#readme",
   "devDependencies": {
-    "@types/bun": "^1.1.6",
-    "@types/node": "^18.11.9",
-    "esbuild": "^0.23.0",
-    "esbuild-plugin-brotli": "^0.2.0",
-    "minimist": "^1.2.8",
-    "nodemon": "^2.0.20",
+    "@types/bun": "^1.3.1",
     "protobufjs": "7.3.2",
-    "typescript": "^5.8.2",
+    "typescript": "^5.9.3",
     "typescript-language-server": "^2.1.0"
   },
   "description": "",
   "dependencies": {
     "@jsep-plugin/assignment": "^1.2.1",
     "@jsep-plugin/object": "^1.2.1",
-    "brotli": "^1.3.3",
     "js-yaml": "^4.1.0",
+    "js65": "^2.2.2",
     "jsep": "^1.3.8",
     "preact": "^11.3.0"
   }

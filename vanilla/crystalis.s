@@ -1,601 +1,601 @@
 ;;; smudge sha1 fd0dcde4f1708b30d5c3de1e463f1dde89c5cb64
-.define PpuCtrlShadow        $00
-.define PpuMaskShadow        $01
+PpuCtrlShadow :=         $00
+PpuMaskShadow :=         $01
 
 ; Screen values are written in the main game loop, and are copied to the scroll values
 ; during NMI. So the IRQ will read from the scroll values and the game will write to Screen
-.define ScreenXLo            $02     ; also stored in $34,$36 during map scroll
-.define ScreenXHi            $03
-.define ScreenYLo            $04
-.define ScreenYHi            $05
+ScreenXLo :=             $02     ; also stored in $34,$36 during map scroll
+ScreenXHi :=             $03
+ScreenYLo :=             $04
+ScreenYHi :=             $05
 
-.define GlobalCounter        $08
+GlobalCounter :=         $08
 
-.define NametableBufferReadOffset   $0a
-.define NametableBufferWriteOffset  $0b
-.define NametableBufferTempValue    $0c
-.define NametableBufferBytesWritten $0d ; seems to be unused?
+NametableBufferReadOffset :=    $0a
+NametableBufferWriteOffset :=   $0b
+NametableBufferTempValue :=     $0c
+NametableBufferBytesWritten :=  $0d ; seems to be unused?
 
-.define MainLoopMode         $40
-.define GameMode             $41
+MainLoopMode :=          $40
+GameMode :=              $41
 
-.define Ctrl1CurrentlyPressed $43
-.define Ctrl2CurrentlyPressed $44
-.define Ctrl1MenuRepeatTimer  $45 ; in menus only
-.define Ctrl2MenuRepeatTimer  $46 ; in menus only
-.define Ctrl1FrameCountA      $45 ; in normal mode
-.define Ctrl2FrameCountA      $46 ; in normal mode
-.define Ctrl1FrameCountB      $47 ; in normal mode
-.define Ctrl2FrameCountB      $48 ; in normal mode
-.define Ctrl1CurrentDirection $49 ; in normal mode
-.define Ctrl2CurrentDirection $4a ; in normal mode
-.define Ctrl1NewlyPressed     $4b
-.define Ctrl2NewlyPressed     $4c
-.define Ctrl1NewlyPressedAB   $4d ; in normal mode, may add A or B repeats
-.define Ctrl2NewlyPressedAB   $4e ; in normal mode, may add A or B repeats
+Ctrl1CurrentlyPressed :=  $43
+Ctrl2CurrentlyPressed :=  $44
+Ctrl1MenuRepeatTimer :=   $45 ; in menus only
+Ctrl2MenuRepeatTimer :=   $46 ; in menus only
+Ctrl1FrameCountA :=       $45 ; in normal mode
+Ctrl2FrameCountA :=       $46 ; in normal mode
+Ctrl1FrameCountB :=       $47 ; in normal mode
+Ctrl2FrameCountB :=       $48 ; in normal mode
+Ctrl1CurrentDirection :=  $49 ; in normal mode
+Ctrl2CurrentDirection :=  $4a ; in normal mode
+Ctrl1NewlyPressed :=      $4b
+Ctrl2NewlyPressed :=      $4c
+Ctrl1NewlyPressedAB :=    $4d ; in normal mode, may add A or B repeats
+Ctrl2NewlyPressedAB :=    $4e ; in normal mode, may add A or B repeats
 
-.define BankSelectShadow  $50
-.define ScreenMode        $51
+BankSelectShadow :=   $50
+ScreenMode :=         $51
 
-.define CurrentLocation   $6c
-.define CurrentEntrance   $6d
-.define PrgPageShadowLo   $6e
-.define PrgPageShadowHi   $6f
+CurrentLocation :=    $6c
+CurrentEntrance :=    $6d
+PrgPageShadowLo :=    $6e
+PrgPageShadowHi :=    $6f
 
-.define PlayerXLo   $70
-.define PlayerXHi   $90
-.define PlayerYLo   $b0
-.define PlayerYHi   $d0
+PlayerXLo :=    $70
+PlayerXHi :=    $90
+PlayerYLo :=    $b0
+PlayerYHi :=    $d0
 
 ;;; Both absolute and zeropage versions...
-.define ObjXLo      $70
-.define ObjXHi      $90
-.define ObjYLo      $b0
-.define ObjYHi      $d0
-.define ObjectXLo   $0070
-.define ObjectXHi   $0090
-.define ObjectYLo   $00b0
-.define ObjectYHi   $00d0
+ObjXLo :=       $70
+ObjXHi :=       $90
+ObjYLo :=       $b0
+ObjYHi :=       $d0
+ObjectXLo :=    $0070
+ObjectXHi :=    $0090
+ObjectYLo :=    $00b0
+ObjectYHi :=    $00d0
 
-.define ChannelDataPtrLo    $011a
-.define ChannelDataPtrHi    $0120
+ChannelDataPtrLo :=     $011a
+ChannelDataPtrHi :=     $0120
 
-.define SpriteRam           $0200
-.define SpriteRamY          $0200
-.define SpriteRamPattern    $0201
-.define SpriteRamAttributes $0202
-.define SpriteRamX          $0203
+SpriteRam :=            $0200
+SpriteRamY :=           $0200
+SpriteRamPattern :=     $0201
+SpriteRamAttributes :=  $0202
+SpriteRamX :=           $0203
 
-.define ObjectMetasprite       $0300
+ObjectMetasprite :=        $0300
 ;;; if this is $80 when object dies, then next object dies too.
 ;;; might only apply for bosses? it's also added to pattern id of each sprite.
-.define ObjectDeathChain       $0320
-.define ObjectKnockback        $0340 ; upper bit(s)
-.define ObjectSpeed            $0340 ; lower nibble
-.define ObjectDirection        $0360
-.define ObjectOnScreen         $0380 ; sign bit: minus if off-screen
-.define ObjectTerrain          $0380
-.define ObjectHitbox           $03a0
-.define ObjectHP               $03c0
-.define ObjectAttack           $03e0
-.define ObjectDefense          $0400
-.define ObjectLevel            $0420 ; also :40 selects ext hitboxes
-.define ObjectChildSpawn       $0440
-.define ObjectTerrainSusceptibility  $0460
-.define ObjectTimer            $0480
-.define ObjectActionScript     $04a0 ; also includes presence in :80
-.define ObjectReplacement      $04c0 ; ???
-.define ObjectAnimationCounter $04e0 ; also used as a "step counter"
-.define ObjectGoldDropBucket   $0500 ; hi nibble
-.define ObjectElementalDefense $0500 ; lo nibble
-.define ObjectExperiencePoints $0520
-.define ObjectDamageType       $0540
-.define ObjectProjectileStatus $0560
+ObjectDeathChain :=        $0320
+ObjectKnockback :=         $0340 ; upper bit(s)
+ObjectSpeed :=             $0340 ; lower nibble
+ObjectDirection :=         $0360
+ObjectOnScreen :=          $0380 ; sign bit: minus if off-screen
+ObjectTerrain :=           $0380
+ObjectHitbox :=            $03a0
+ObjectHP :=                $03c0
+ObjectAttack :=            $03e0
+ObjectDefense :=           $0400
+ObjectLevel :=             $0420 ; also :40 selects ext hitboxes
+ObjectChildSpawn :=        $0440
+ObjectTerrainSusceptibility :=   $0460
+ObjectTimer :=             $0480
+ObjectActionScript :=      $04a0 ; also includes presence in :80
+ObjectReplacement :=       $04c0 ; ???
+ObjectAnimationCounter :=  $04e0 ; also used as a "step counter"
+ObjectGoldDropBucket :=    $0500 ; hi nibble
+ObjectElementalDefense :=  $0500 ; lo nibble
+ObjectExperiencePoints :=  $0520
+ObjectDamageType :=        $0540
+ObjectProjectileStatus :=  $0560
 ;;; 560 ? other effects?
 ;;; 580 - alternative metasprite ID?
-.define ObjectDelay            $05a0
-.define ObjectSpriteX          $05c0
-.define ObjectSpriteY          $05e0
-.define ObjectBossMode         $0600
+ObjectDelay :=             $05a0
+ObjectSpriteX :=           $05c0
+ObjectSpriteY :=           $05e0
+ObjectBossMode :=          $0600
 ;;; 620 ?
-.define ObjectShooterShooting     $0640
-.define ObjectIdentity            $0680 ; ID of persondata
-.define ObjectDirMetaspriteBase   $06c0
-.define ObjectShootMetaspriteBase $06e0
+ObjectShooterShooting :=      $0640
+ObjectIdentity :=             $0680 ; ID of persondata
+ObjectDirMetaspriteBase :=    $06c0
+ObjectShootMetaspriteBase :=  $06e0
 
-.define LookingAt               $0623 ; slot index currently looking at
+LookingAt :=                $0623 ; slot index currently looking at
 
-.define PlayerMetaspriteBase    $0301
-.define PlayerMaxHP             $03c0
-.define PlayerHP                $03c1
-.define PlayerAttack            $03e1
-.define PlayerArmorDef          $0401
-.define PlayerShieldDef         $0400
-.define PlayerLevel             $0421
-.define PlayerStepCounter       $0480
-.define PlayerAnimationCounter  $04e1
-.define PlayerTerrain           $0561
-.define PlayerSwordCooldown     $0600
-.define PlayerJumpDisplacement  $0620
-.define PlayerSwordChargeAmount $06c0
-.define PlayerMoney             $0702 ; 2 bytes
-.define PlayerExp               $0704 ; 2 bytes
-.define PlayerExpToNextLevel    $0706 ; 2 bytes
-.define PlayerMP                $0708
-.define PlayerMaxMP             $0709
-.define PlayerStatus            $0710
+PlayerMetaspriteBase :=     $0301
+PlayerMaxHP :=              $03c0
+PlayerHP :=                 $03c1
+PlayerAttack :=             $03e1
+PlayerArmorDef :=           $0401
+PlayerShieldDef :=          $0400
+PlayerLevel :=              $0421
+PlayerStepCounter :=        $0480
+PlayerAnimationCounter :=   $04e1
+PlayerTerrain :=            $0561
+PlayerSwordCooldown :=      $0600
+PlayerJumpDisplacement :=   $0620
+PlayerSwordChargeAmount :=  $06c0
+PlayerMoney :=              $0702 ; 2 bytes
+PlayerExp :=                $0704 ; 2 bytes
+PlayerExpToNextLevel :=     $0706 ; 2 bytes
+PlayerMP :=                 $0708
+PlayerMaxMP :=              $0709
+PlayerStatus :=             $0710
 
-.define ScrollXLo               $07d8
-.define ScrollXHi               $07d9
-.define ScrollYLo               $07da
-.define ScrollYHi               $07db
+ScrollXLo :=                $07d8
+ScrollXHi :=                $07d9
+ScrollYLo :=                $07da
+ScrollYHi :=                $07db
 
-.define CurrentlyInPawnShop     $07dd ; ff if in pawn shop, 00 otherwise
+CurrentlyInPawnShop :=      $07dd ; ff if in pawn shop, 00 otherwise
 
-.define Inventory_ScratchSortRow         $60e0
+Inventory_ScratchSortRow :=          $60e0
 
 ;;; Individual bytes store the selected column number, with the
 ;;; sign bit clear if selected, set if unselected.
-.define InventoryMenu_CurrentPage             $6424
-.define InventoryMenu_RowSize                 $6426 ; # columns per row this page
-.define InventoryMenu_CurrentItem             $6427 ; Offset from page
-.define InventoryMenu_SelectedSword           $6428
-.define InventoryMenu_SelectedArmor           $6429
-.define InventoryMenu_SelectedShield          $642a
-.define InventoryMenu_SelectedBracelet        $642b
-.define InventoryMenu_SelectedConsumableItem  $642c
-.define InventoryMenu_SelectedPassiveItem     $642d
-.define InventoryMenu_SelectedQuestItem       $642e
-.define InventoryMenu_SelectedMagic           $642f
+InventoryMenu_CurrentPage :=              $6424
+InventoryMenu_RowSize :=                  $6426 ; # columns per row this page
+InventoryMenu_CurrentItem :=              $6427 ; Offset from page
+InventoryMenu_SelectedSword :=            $6428
+InventoryMenu_SelectedArmor :=            $6429
+InventoryMenu_SelectedShield :=           $642a
+InventoryMenu_SelectedBracelet :=         $642b
+InventoryMenu_SelectedConsumableItem :=   $642c
+InventoryMenu_SelectedPassiveItem :=      $642d
+InventoryMenu_SelectedQuestItem :=        $642e
+InventoryMenu_SelectedMagic :=            $642f
 
 ;;; These slots store item IDs, all in the same value space.
-.define Inventory                        $6430
-.define Inventory_Swords                 $6430
-.define Inventory_Armors                 $6434
-.define Inventory_Shields                $6438
-.define Inventory_Bracelets              $643c
-.define Inventory_ConsumableItems        $6440
-.define Inventory_PassiveItems           $6448
-.define Inventory_QuestItems             $6450
-.define Inventory_Magics                 $6458
+Inventory :=                         $6430
+Inventory_Swords :=                  $6430
+Inventory_Armors :=                  $6434
+Inventory_Shields :=                 $6438
+Inventory_Bracelets :=               $643c
+Inventory_ConsumableItems :=         $6440
+Inventory_PassiveItems :=            $6448
+Inventory_QuestItems :=              $6450
+Inventory_Magics :=                  $6458
 
-.define CurrentLocationFlags $62f0 ; 16 bytes
+CurrentLocationFlags :=  $62f0 ; 16 bytes
 
-.define ShopMenu_CurrentItemIndex        $6427
-.define ShopMenu_CurrentItemId           $646c
-.define ShopMenu_CurrentShopIndex        $646d
-.define ShopMenu_AllItemIds              $6470
-.define ShopMenu_CurrentItemPrice        $6474
-.define ShopMenu_AllPrices               $6478
+ShopMenu_CurrentItemIndex :=         $6427
+ShopMenu_CurrentItemId :=            $646c
+ShopMenu_CurrentShopIndex :=         $646d
+ShopMenu_AllItemIds :=               $6470
+ShopMenu_CurrentItemPrice :=         $6474
+ShopMenu_AllPrices :=                $6478
 
-.define VromPalettes         $3f00
-.define PPUCTRL   $2000
-.define PPUMASK   $2001
-.define PPUSTATUS $2002
-.define OAMADDR   $2003
-.define OAMDATA   $2004
-.define PPUSCROLL $2005
-.define PPUADDR   $2006
-.define PPUDATA   $2007
-.define OAMDMA    $4014
+VromPalettes :=          $3f00
+PPUCTRL :=    $2000
+PPUMASK :=    $2001
+PPUSTATUS :=  $2002
+OAMADDR :=    $2003
+OAMDATA :=    $2004
+PPUSCROLL :=  $2005
+PPUADDR :=    $2006
+PPUDATA :=    $2007
+OAMDMA :=     $4014
 
-.define PULSE1_DUTY       $4000
-.define PULSE1_VOLUME     $4000
-.define PULSE1_SWEEP      $4001
-.define PULSE1_TIMER_LO   $4002
-.define PULSE1_TIMER_HI   $4003
-.define PULSE1_LOAD       $4003
-.define PULSE2_DUTY       $4004
-.define PULSE2_VOLUME     $4004
-.define PULSE2_SWEEP      $4005
-.define PULSE2_TIMER_LO   $4006
-.define PULSE2_TIMER_HI   $4007
-.define PULSE2_LOAD       $4007
-.define TRIANGLE_CTL      $4008
-.define TRIANGLE_TIMER_LO $400A
-.define TRIANGLE_TIMER_HI $400B
-.define TRIANGLE_LOAD     $400B
-.define NOISE_VOLUME      $400C
-.define NOISE_PERIOD      $400E
-.define NOISE_LOAD        $400F
-.define DMC_ENABLE        $4010
-.define DMC_LOAD_COUNTER  $4011
-.define DMC_SAMPLE_ADDR   $4012
-.define DMC_SAMPLE_LENGTH $4013
-.define APU_STATUS        $4015
-.define APU_FRAME_COUNTER $4017
+PULSE1_DUTY :=        $4000
+PULSE1_VOLUME :=      $4000
+PULSE1_SWEEP :=       $4001
+PULSE1_TIMER_LO :=    $4002
+PULSE1_TIMER_HI :=    $4003
+PULSE1_LOAD :=        $4003
+PULSE2_DUTY :=        $4004
+PULSE2_VOLUME :=      $4004
+PULSE2_SWEEP :=       $4005
+PULSE2_TIMER_LO :=    $4006
+PULSE2_TIMER_HI :=    $4007
+PULSE2_LOAD :=        $4007
+TRIANGLE_CTL :=       $4008
+TRIANGLE_TIMER_LO :=  $400A
+TRIANGLE_TIMER_HI :=  $400B
+TRIANGLE_LOAD :=      $400B
+NOISE_VOLUME :=       $400C
+NOISE_PERIOD :=       $400E
+NOISE_LOAD :=         $400F
+DMC_ENABLE :=         $4010
+DMC_LOAD_COUNTER :=   $4011
+DMC_SAMPLE_ADDR :=    $4012
+DMC_SAMPLE_LENGTH :=  $4013
+APU_STATUS :=         $4015
+APU_FRAME_COUNTER :=  $4017
 
-.define BANKSELECT $8000
-.define BANKDATA   $8001
-.define IRQLATCH   $c000
-.define IRQRELOAD  $c001
-.define IRQDISABLE $e000
-.define IRQENABLE  $e001
+BANKSELECT :=  $8000
+BANKDATA :=    $8001
+IRQLATCH :=    $c000
+IRQRELOAD :=   $c001
+IRQDISABLE :=  $e000
+IRQENABLE :=   $e001
 
 ;;; 0 for no sword, 1 = wind, 4 = thunder
 ;;; This is kept in sync w/ inventory, changing it does not actually
 ;;; select the sword in inventory (see $6428), but it does allow
 ;;; swinging a sword that is not actually owned.
-.define EquippedSword $0711
+EquippedSword :=  $0711
 ;;; 0 for no magic, 1 for refresh, etc - see MAGIC_* constants.
-.define EquippedMagic $0712
+EquippedMagic :=  $0712
 ;;; 0 for no armor, 1 = leather ($15), ..., 8 = psycho ($1c)
-.define EquippedArmor $0713
+EquippedArmor :=  $0713
 ;;; 0 for no shield, 1 = carapace ($d), ..., 8 = psycho ($14)
-.define EquippedShield $0714
+EquippedShield :=  $0714
 ;;; 0 for no item, otherwise per ITEM_* constant; includes quest items.
-.define EquippedConsumableItem $0715
+EquippedConsumableItem :=  $0715
 ;;; 0 for no item, otherwise per ITEM_* constant.
-.define EquippedPassiveItem $0716
+EquippedPassiveItem :=  $0716
 ;;; 0 for no ball, 1-4 for ball of wind-thunder, 5-8 for bracelet.
 ;;; Does not actually affect how the attack happens, in case it
 ;;; disagrees with $0711 or $0719.  The actual attack is dictated
 ;;; by $0711.
-.define EquippedBracelet $0718
+EquippedBracelet :=  $0718
 ;;; 0 for no ball, 1 for ball, 2 for bracelet; takes into account
 ;;; cross-equippage (i.e. if owned bracelet but not equipped then
 ;;; it's 1, but if a cross-elemental ball is equipped, then it's 0).
-.define MaxChargeLevel $0719
+MaxChargeLevel :=  $0719
 
-.define MAPDATA_BANK $5
-.define NPCDATA_BANK $6
+MAPDATA_BANK :=  $5
+NPCDATA_BANK :=  $6
 
 ;;; ======== INVENTORY ========
 ;;; Swords
-.define INV_SWORD_OF_WIND     $00
-.define INV_SWORD_OF_FIRE     $01
-.define INV_SWORD_OF_WATER    $02
-.define INV_SWORD_OF_THUNDER  $03
-.define INV_CRYSTALIS         $04
+INV_SWORD_OF_WIND :=      $00
+INV_SWORD_OF_FIRE :=      $01
+INV_SWORD_OF_WATER :=     $02
+INV_SWORD_OF_THUNDER :=   $03
+INV_CRYSTALIS :=          $04
 ;;; Balls/Bracelets
-.define INV_BALL_OF_WIND      $05
-.define INV_TORNADO_BRACELET  $06
-.define INV_BALL_OF_FIRE      $07
-.define INV_FLAME_BRACELET    $08
-.define INV_BALL_OF_WATER     $09
-.define INV_BLIZZARD_BRACELET $0a
-.define INV_BALL_OF_THUNDER   $0b
-.define INV_STORM_BRACELET    $0c
+INV_BALL_OF_WIND :=       $05
+INV_TORNADO_BRACELET :=   $06
+INV_BALL_OF_FIRE :=       $07
+INV_FLAME_BRACELET :=     $08
+INV_BALL_OF_WATER :=      $09
+INV_BLIZZARD_BRACELET :=  $0a
+INV_BALL_OF_THUNDER :=    $0b
+INV_STORM_BRACELET :=     $0c
 ;;; Shields
-.define INV_CARAPACE_SHIELD   $0d
-.define INV_BRONZE_SHIELD     $0e
-.define INV_PLATINUM_SHIELD   $0f
-.define INV_MIRRORED_SHIELD   $10
-.define INV_CERAMIC_SHIELD    $11
-.define INV_SACRED_SHIELD     $12
-.define INV_BATTLE_SHIELD     $13
-.define INV_PSYCHO_SHIELD     $14
+INV_CARAPACE_SHIELD :=    $0d
+INV_BRONZE_SHIELD :=      $0e
+INV_PLATINUM_SHIELD :=    $0f
+INV_MIRRORED_SHIELD :=    $10
+INV_CERAMIC_SHIELD :=     $11
+INV_SACRED_SHIELD :=      $12
+INV_BATTLE_SHIELD :=      $13
+INV_PSYCHO_SHIELD :=      $14
 ;;; Armor
-.define INV_TANNED_HIDE       $15
-.define INV_LEATHER_ARMOR     $16
-.define INV_BRONZE_ARMOR      $17
-.define INV_PLATINUM_ARMOR    $18
-.define INV_SOLDIER_SUIT      $19
-.define INV_CERAMIC_SUIT      $1a
-.define INV_BATTLE_ARMOR      $1b
-.define INV_PSYCHO_ARMOR      $1c
+INV_TANNED_HIDE :=        $15
+INV_LEATHER_ARMOR :=      $16
+INV_BRONZE_ARMOR :=       $17
+INV_PLATINUM_ARMOR :=     $18
+INV_SOLDIER_SUIT :=       $19
+INV_CERAMIC_SUIT :=       $1a
+INV_BATTLE_ARMOR :=       $1b
+INV_PSYCHO_ARMOR :=       $1c
 ;;; Consumables
-.define INV_MEDICAL_HERB      $1d
-.define INV_ANTIDOTE          $1e
-.define INV_LYSIS_PLANT       $1f
-.define INV_FRUIT_OF_LIME     $20
-.define INV_FRUIT_OF_POWER    $21
-.define INV_MAGIC_RING        $22
-.define INV_FRUIT_OF_REPUN    $23
-.define INV_WARP_BOOTS        $24
+INV_MEDICAL_HERB :=       $1d
+INV_ANTIDOTE :=           $1e
+INV_LYSIS_PLANT :=        $1f
+INV_FRUIT_OF_LIME :=      $20
+INV_FRUIT_OF_POWER :=     $21
+INV_MAGIC_RING :=         $22
+INV_FRUIT_OF_REPUN :=     $23
+INV_WARP_BOOTS :=         $24
 ;;; Quest Items
-.define INV_STATUE_OF_ONYX    $25
-.define INV_OPEL_STATUE       $26
-.define INV_INSECT_FLUTE      $27
-.define INV_FLUTE_OF_LIME     $28
+INV_STATUE_OF_ONYX :=     $25
+INV_OPEL_STATUE :=        $26
+INV_INSECT_FLUTE :=       $27
+INV_FLUTE_OF_LIME :=      $28
 ;;; Accessories
-.define INV_GAS_MASK          $29
-.define INV_POWER_RING        $2a
-.define INV_WARRIOR_RING      $2b
-.define INV_IRON_NECKLACE     $2c
-.define INV_DEOS_PENDANT      $2d
-.define INV_RABBIT_BOOTS      $2e
-.define INV_LEATHER_BOOTS     $2f
-.define INV_SHIELD_RING       $30
+INV_GAS_MASK :=           $29
+INV_POWER_RING :=         $2a
+INV_WARRIOR_RING :=       $2b
+INV_IRON_NECKLACE :=      $2c
+INV_DEOS_PENDANT :=       $2d
+INV_RABBIT_BOOTS :=       $2e
+INV_LEATHER_BOOTS :=      $2f
+INV_SHIELD_RING :=        $30
 ;;; Quest Items (2)
-.define INV_ALARM_FLUTE       $31
-.define INV_WINDMILL_KEY      $32
-.define INV_KEY_TO_PRISON     $33
-.define INV_KEY_TO_STYX       $34
-.define INV_FOG_LAMP          $35
-.define INV_SHELL_FLUTE       $36
-.define INV_EYE_GLASSES       $37
-.define INV_BROKEN_STATUE     $38
-.define INV_GLOWING_LAMP      $39
-.define INV_STATUE_OF_GOLD    $3a
-.define INV_LOVE_PENDANT      $3b
-.define INV_KIRISA_PLANT      $3c
-.define INV_IVORY_STATUE      $3d
-.define INV_BOW_OF_MOON       $3e
-.define INV_BOW_OF_SUN        $3f
-.define INV_BOW_OF_TRUTH      $40
+INV_ALARM_FLUTE :=        $31
+INV_WINDMILL_KEY :=       $32
+INV_KEY_TO_PRISON :=      $33
+INV_KEY_TO_STYX :=        $34
+INV_FOG_LAMP :=           $35
+INV_SHELL_FLUTE :=        $36
+INV_EYE_GLASSES :=        $37
+INV_BROKEN_STATUE :=      $38
+INV_GLOWING_LAMP :=       $39
+INV_STATUE_OF_GOLD :=     $3a
+INV_LOVE_PENDANT :=       $3b
+INV_KIRISA_PLANT :=       $3c
+INV_IVORY_STATUE :=       $3d
+INV_BOW_OF_MOON :=        $3e
+INV_BOW_OF_SUN :=         $3f
+INV_BOW_OF_TRUTH :=       $40
 ;;; Magics
-.define INV_MAGIC_REFRESH     $41
-.define INV_MAGIC_PARALYSIS   $42
-.define INV_MAGIC_TELEPATHY   $43
-.define INV_MAGIC_TELEPORT    $44
-.define INV_MAGIC_RECOVER     $45
-.define INV_MAGIC_BARRIER     $46
-.define INV_MAGIC_CHANGE      $47
-.define INV_MAGIC_FLIGHT      $48
+INV_MAGIC_REFRESH :=      $41
+INV_MAGIC_PARALYSIS :=    $42
+INV_MAGIC_TELEPATHY :=    $43
+INV_MAGIC_TELEPORT :=     $44
+INV_MAGIC_RECOVER :=      $45
+INV_MAGIC_BARRIER :=      $46
+INV_MAGIC_CHANGE :=       $47
+INV_MAGIC_FLIGHT :=       $48
 
 ;;; Swords
-.define SWORD_WIND        $01
-.define SWORD_FIRE        $02
-.define SWORD_WATER       $03
-.define SWORD_THUNDER     $04
-.define SWORD_CRYSTALIS   $05
+SWORD_WIND :=         $01
+SWORD_FIRE :=         $02
+SWORD_WATER :=        $03
+SWORD_THUNDER :=      $04
+SWORD_CRYSTALIS :=    $05
 
 ;;; Magic stored in $712 is just the low nibble of the inventory version
-.define MAGIC_REFRESH     $01
-.define MAGIC_PARALYSIS   $02
-.define MAGIC_TELEPATHY   $03
-.define MAGIC_TELEPORT    $04
-.define MAGIC_RECOVER     $05
-.define MAGIC_BARRIER     $06
-.define MAGIC_CHANGE      $07
-.define MAGIC_FLIGHT      $08
+MAGIC_REFRESH :=      $01
+MAGIC_PARALYSIS :=    $02
+MAGIC_TELEPATHY :=    $03
+MAGIC_TELEPORT :=     $04
+MAGIC_RECOVER :=      $05
+MAGIC_BARRIER :=      $06
+MAGIC_CHANGE :=       $07
+MAGIC_FLIGHT :=       $08
 
 ;;; Items stored in $715 and $716 are $1c less than inventory numbers
-.define ITEM_MEDICAL_HERB     $01
-.define ITEM_ANTIDOTE         $02
-.define ITEM_LYSIS_PLANT      $03
-.define ITEM_FRUIT_OF_LIME    $04
-.define ITEM_FRUIT_OF_POWER   $05
-.define ITEM_MAGIC_RING       $06
-.define ITEM_FRUIT_OF_REPUN   $07
-.define ITEM_WARP_BOOTS       $08
-.define ITEM_STATUE_OF_ONYX   $09
-.define ITEM_OPEL_STATUE      $0a
-.define ITEM_INSECT_FLUTE     $0b
-.define ITEM_FLUTE_OF_LIME    $0c
-.define ITEM_GAS_MASK         $0d
-.define ITEM_POWER_RING       $0e
-.define ITEM_WARRIOR_RING     $0f
-.define ITEM_IRON_NECKLACE    $10
-.define ITEM_DEOS_PENDANT     $11
-.define ITEM_RABBIT_BOOTS     $12
-.define ITEM_LEATHER_BOOTS    $13
-.define ITEM_SHIELD_RING      $14
-.define ITEM_ALARM_FLUTE      $15
-.define ITEM_WINDMILL_KEY     $16
-.define ITEM_KEY_TO_PRISON    $17
-.define ITEM_KEY_TO_STYX      $18
-.define ITEM_FOG_LAMP         $19
-.define ITEM_SHELL_FLUTE      $1a
-.define ITEM_EYE_GLASSES      $1b
-.define ITEM_BROKEN_STATUE    $1c
-.define ITEM_GLOWING_LAMP     $1d
-.define ITEM_STATUE_OF_GOLD   $1e
-.define ITEM_LOVE_PENDANT     $1f
-.define ITEM_KIRISA_PLANT     $20
-.define ITEM_IVORY_STATUE     $21
-.define ITEM_BOW_OF_MOON      $22
-.define ITEM_BOW_OF_SUN       $23
-.define ITEM_BOW_OF_TRUTH     $24
+ITEM_MEDICAL_HERB :=      $01
+ITEM_ANTIDOTE :=          $02
+ITEM_LYSIS_PLANT :=       $03
+ITEM_FRUIT_OF_LIME :=     $04
+ITEM_FRUIT_OF_POWER :=    $05
+ITEM_MAGIC_RING :=        $06
+ITEM_FRUIT_OF_REPUN :=    $07
+ITEM_WARP_BOOTS :=        $08
+ITEM_STATUE_OF_ONYX :=    $09
+ITEM_OPEL_STATUE :=       $0a
+ITEM_INSECT_FLUTE :=      $0b
+ITEM_FLUTE_OF_LIME :=     $0c
+ITEM_GAS_MASK :=          $0d
+ITEM_POWER_RING :=        $0e
+ITEM_WARRIOR_RING :=      $0f
+ITEM_IRON_NECKLACE :=     $10
+ITEM_DEOS_PENDANT :=      $11
+ITEM_RABBIT_BOOTS :=      $12
+ITEM_LEATHER_BOOTS :=     $13
+ITEM_SHIELD_RING :=       $14
+ITEM_ALARM_FLUTE :=       $15
+ITEM_WINDMILL_KEY :=      $16
+ITEM_KEY_TO_PRISON :=     $17
+ITEM_KEY_TO_STYX :=       $18
+ITEM_FOG_LAMP :=          $19
+ITEM_SHELL_FLUTE :=       $1a
+ITEM_EYE_GLASSES :=       $1b
+ITEM_BROKEN_STATUE :=     $1c
+ITEM_GLOWING_LAMP :=      $1d
+ITEM_STATUE_OF_GOLD :=    $1e
+ITEM_LOVE_PENDANT :=      $1f
+ITEM_KIRISA_PLANT :=      $20
+ITEM_IVORY_STATUE :=      $21
+ITEM_BOW_OF_MOON :=       $22
+ITEM_BOW_OF_SUN :=        $23
+ITEM_BOW_OF_TRUTH :=      $24
 
-.define ARMOR_SOLDIER     $05
-.define ARMOR_CERAMIC     $06
-.define ARMOR_BATTLE      $07
-.define ARMOR_PSYCHO      $08
+ARMOR_SOLDIER :=      $05
+ARMOR_CERAMIC :=      $06
+ARMOR_BATTLE :=       $07
+ARMOR_PSYCHO :=       $08
 
-.define SHIELD_MIRRORED   $04
-.define SHIELD_CERAMIC    $05
-.define SHIELD_SACRED     $06
-.define SHIELD_BATTLE     $07
-.define SHIELD_PSYCHO     $08
+SHIELD_MIRRORED :=    $04
+SHIELD_CERAMIC :=     $05
+SHIELD_SACRED :=      $06
+SHIELD_BATTLE :=      $07
+SHIELD_PSYCHO :=      $08
 
-.define BGM_PLAINS        $01
-.define BGM_SWAMP         $03
-.define BGM_DESERT        $04
-.define BGM_OCEAN         $06
-.define BGM_CAVE3         $07    ; evil spirit, hydra, styx, oasis, sabera 2
-.define BGM_FORTRESS      $08    ; sabera 1, goa
-.define BGM_START_MOVIE   $09    ; music that plays after hitting 'start'
-.define BGM_INTRO         $0a    ; music that plays in intro movie
-.define BGM_TITLE         $0b    ; music just for title screen
-.define BGM_DRAYGON2      $0c    ; music for draygon 2 fight
-.define BGM_SHYRON        $0d
-.define BGM_FORTUNE       $0e    ; fortune teller: very similar to queen's theme
-.define BGM_PORTOA_QUEEN  $0f    ; portoa queen theme
-.define BGM_CAVE          $11    ; standard cave theme (gets old fast)
-.define BGM_BOSS          $12    ; standard boss theme
-.define BGM_FANFARE       $13    ; plays upon getting important key items
-.define BGM_DYNA          $14    ; plays during dyna fight
-.define BGM_TOWER         $15    ; final tower theme
-.define BGM_TOWN          $16
-.define BGM_CAVE2         $17    ; alternate cave theme (waterfall cave)
-.define BGM_MOUNTAIN      $18    ; mount sabre - maybe also hydra?
-.define BGM_TEMPLE        $19    ; temple near very end
-.define BGM_1A            $1a    ; ending credits???
-.define BGM_WISDOM        $1b    ; wise men areas
-.define BGM_1C            $1c    ; ending credits???
-.define BGM_1D            $1d    ; ending credits???
-.define BGM_HEARTBEAT     $1e    ; prelude to dyna fight
-.define BGM_START_BOOT    $1f    ; computer booting up sound
-.define BGM_FANFARE_ALT   $93    ; TODO - what does the $80 bit do?
+BGM_PLAINS :=         $01
+BGM_SWAMP :=          $03
+BGM_DESERT :=         $04
+BGM_OCEAN :=          $06
+BGM_CAVE3 :=          $07    ; evil spirit, hydra, styx, oasis, sabera 2
+BGM_FORTRESS :=       $08    ; sabera 1, goa
+BGM_START_MOVIE :=    $09    ; music that plays after hitting 'start'
+BGM_INTRO :=          $0a    ; music that plays in intro movie
+BGM_TITLE :=          $0b    ; music just for title screen
+BGM_DRAYGON2 :=       $0c    ; music for draygon 2 fight
+BGM_SHYRON :=         $0d
+BGM_FORTUNE :=        $0e    ; fortune teller: very similar to queen's theme
+BGM_PORTOA_QUEEN :=   $0f    ; portoa queen theme
+BGM_CAVE :=           $11    ; standard cave theme (gets old fast)
+BGM_BOSS :=           $12    ; standard boss theme
+BGM_FANFARE :=        $13    ; plays upon getting important key items
+BGM_DYNA :=           $14    ; plays during dyna fight
+BGM_TOWER :=          $15    ; final tower theme
+BGM_TOWN :=           $16
+BGM_CAVE2 :=          $17    ; alternate cave theme (waterfall cave)
+BGM_MOUNTAIN :=       $18    ; mount sabre - maybe also hydra?
+BGM_TEMPLE :=         $19    ; temple near very end
+BGM_1A :=             $1a    ; ending credits???
+BGM_WISDOM :=         $1b    ; wise men areas
+BGM_1C :=             $1c    ; ending credits???
+BGM_1D :=             $1d    ; ending credits???
+BGM_HEARTBEAT :=      $1e    ; prelude to dyna fight
+BGM_START_BOOT :=     $1f    ; computer booting up sound
+BGM_FANFARE_ALT :=    $93    ; TODO - what does the $80 bit do?
 
 ;;; Sound effects (nes.cpu.REG_ACC = 0x21;nes.debug.call(0xc125))
 ;;; Some numbers are just silence, and are left out below.
-.define SFX_MONSTER_HIT       $21
-.define SFX_START_DOOR        $23  ; also start of teleport sequence
-.define SFX_GET_COIN          $24
-.define SFX_RECOVER_MAGIC     $25
-.define SFX_SWORD_CHARGED     $26
-.define SFX_27                $27  ; door opening??
-.define SFX_28                $28  ; enemy sound?
-.define SFX_DIALOG            $29
-.define SFX_2A                $2a  ; faint whistly chirp
-.define SFX_2B                $2b  ; weird burbly blip
-.define SFX_TELEPATHY         $2c
-.define SFX_BARRIER_MAGIC     $2e
-.define SFX_LOCATION_CHANGE   $2f  ; even plays in middle of teleport
-.define SFX_JUMP              $30  ; or flight
-.define SFX_LANDING           $31  ; after jump, or on continue
-.define SFX_PARALYSIS_BEAM    $32  ; player magic
-.define SFX_SWORD_FIRED       $33
-.define SFX_POISON            $36  ; e.g. from a marsh, or status ailment
-.define SFX_WINDMILL          $37
-.define SFX_CHANGE_MAGIC      $39  ; maybe also recover?  ice bridge?
-.define SFX_ATTACK_IMMUNE     $3a  ; "ping" sound
-.define SFX_REFRESH           $3b  ; refresh magic
-.define SFX_DESTROY_WALL      $3c  ; wall destroyed?
-.define SFX_3D                $3d  ; small explosion/crash
-.define SFX_GAME_OVER         $3e
-.define SFX_TREASURE          $3f  ; get money/item
-.define SFX_TORNADO_ATTACK    $40
-.define SFX_FLAME_ATTACK      $41
-.define SFX_BLIZZARD_ATTACK   $42
-.define SFX_STORM_ATTACK      $43
-.define SFX_PARALYZED         $44
-.define SFX_STONED            $45
-.define SFX_47                $47  ; bubbly sound
-.define SFX_FLUTE             $48  ; alarm and shell for sure - also others?
-.define SFX_THUNDER1          $49
-.define SFX_THUNDER2          $4a
-.define SFX_CURSOR_MOVE       $4b
-.define SFX_CURSOR_SELECT     $4c
-.define SFX_CURSOR_ERROR      $4e
-.define SFX_DRAYGON2_BREATH   $50
-.define SFX_MNST_PARALYSIS    $51  ; monster's paralysis beam
-.define SFX_MNST_STONE_GAZE   $52
-.define SFX_MNST_CURSE_BEAM   $53
-.define SFX_54                $54  ; some sort of explosion
-.define SFX_REST_AT_INN       $55
-.define SFX_56                $56  ; falling sound? shows up on initial "continue"
-.define SFX_COMPUTER_BEEPS    $57  ; sequence of beeps (i.e. at start)
-.define SFX_COMPUTER_BEEP     $58  ; input a letter of name at start
-.define SFX_COMPUTER_PROMPT   $5a  ; plays when message appears at start
-.define SFX_5B                $5b  ; some sort of explostion
-.define SFX_SECRET_DOOR       $5c  ; in joel - also after 5d at start; also thrust crystalis
-.define SFX_START_DOOR_OPEN   $5d  ; plays when door opens in front of player
-.define SFX_START_DOOR_SHUT   $5e  ; plays when door shuts behind player
-.define SFX_PLAYER_HIT        $5f
-.define SFX_START_SCALES      $60  ; downward scales before door opens at start
-.define SFX_START_FLASH       $61  ; plays when screen turns white before door
-.define SFX_DEMON_WALL_FIRE   $62
-.define SFX_STATUE_FIREBALL   $63  ; sun and moon statue
-.define SFX_64                $64  ; some sort of explosion
-.define SFX_DRAYGON2_FIREBALL $65
-.define SFX_TELEPORT_LAND     $66  ; light tinkling downward scale - end of teleport sequence
-.define SFX_DRAYGON2_LASER    $67  ; ??
-.define SFX_FIX_GOLD_STATUE   $68  ; Plays when fixing the broken statue
-.define SFX_MADO_SHURIKEN     $69
-.define SFX_6A                $6a  ; low pitched chirp
-.define SFX_6B                $6b  ; percussive high-pitched something or other
-.define SFX_6C                $6c  ; sounds like flapping wings - spawn mnst $4d
-.define SFX_TELEPORT_AWAY     $6d  ; plays when wise men teleport away
-.define SFX_CALM_SEAS         $6e  ; after using golden statue at the altar
-.define SFX_MNST_FLAIL        $6f  ; black knight, lizard man, etc
-.define SFX_DRAYGON_LIGHTNING $72  ; sounds like computer destruct sound maybe?
-.define SFX_DYNA_EYE_LASER    $74
-.define SFX_CRYSTALIS_SHOT    $75  ; similar to 6b, but a little different
-.define SFX_CRYSTALIS_KLAXON  $76  ; klaxon when tower is exploding
-.define SFX_7F                $7f  ; another explosion
+SFX_MONSTER_HIT :=        $21
+SFX_START_DOOR :=         $23  ; also start of teleport sequence
+SFX_GET_COIN :=           $24
+SFX_RECOVER_MAGIC :=      $25
+SFX_SWORD_CHARGED :=      $26
+SFX_27 :=                 $27  ; door opening??
+SFX_28 :=                 $28  ; enemy sound?
+SFX_DIALOG :=             $29
+SFX_2A :=                 $2a  ; faint whistly chirp
+SFX_2B :=                 $2b  ; weird burbly blip
+SFX_TELEPATHY :=          $2c
+SFX_BARRIER_MAGIC :=      $2e
+SFX_LOCATION_CHANGE :=    $2f  ; even plays in middle of teleport
+SFX_JUMP :=               $30  ; or flight
+SFX_LANDING :=            $31  ; after jump, or on continue
+SFX_PARALYSIS_BEAM :=     $32  ; player magic
+SFX_SWORD_FIRED :=        $33
+SFX_POISON :=             $36  ; e.g. from a marsh, or status ailment
+SFX_WINDMILL :=           $37
+SFX_CHANGE_MAGIC :=       $39  ; maybe also recover?  ice bridge?
+SFX_ATTACK_IMMUNE :=      $3a  ; "ping" sound
+SFX_REFRESH :=            $3b  ; refresh magic
+SFX_DESTROY_WALL :=       $3c  ; wall destroyed?
+SFX_3D :=                 $3d  ; small explosion/crash
+SFX_GAME_OVER :=          $3e
+SFX_TREASURE :=           $3f  ; get money/item
+SFX_TORNADO_ATTACK :=     $40
+SFX_FLAME_ATTACK :=       $41
+SFX_BLIZZARD_ATTACK :=    $42
+SFX_STORM_ATTACK :=       $43
+SFX_PARALYZED :=          $44
+SFX_STONED :=             $45
+SFX_47 :=                 $47  ; bubbly sound
+SFX_FLUTE :=              $48  ; alarm and shell for sure - also others?
+SFX_THUNDER1 :=           $49
+SFX_THUNDER2 :=           $4a
+SFX_CURSOR_MOVE :=        $4b
+SFX_CURSOR_SELECT :=      $4c
+SFX_CURSOR_ERROR :=       $4e
+SFX_DRAYGON2_BREATH :=    $50
+SFX_MNST_PARALYSIS :=     $51  ; monster's paralysis beam
+SFX_MNST_STONE_GAZE :=    $52
+SFX_MNST_CURSE_BEAM :=    $53
+SFX_54 :=                 $54  ; some sort of explosion
+SFX_REST_AT_INN :=        $55
+SFX_56 :=                 $56  ; falling sound? shows up on initial "continue"
+SFX_COMPUTER_BEEPS :=     $57  ; sequence of beeps (i.e. at start)
+SFX_COMPUTER_BEEP :=      $58  ; input a letter of name at start
+SFX_COMPUTER_PROMPT :=    $5a  ; plays when message appears at start
+SFX_5B :=                 $5b  ; some sort of explostion
+SFX_SECRET_DOOR :=        $5c  ; in joel - also after 5d at start; also thrust crystalis
+SFX_START_DOOR_OPEN :=    $5d  ; plays when door opens in front of player
+SFX_START_DOOR_SHUT :=    $5e  ; plays when door shuts behind player
+SFX_PLAYER_HIT :=         $5f
+SFX_START_SCALES :=       $60  ; downward scales before door opens at start
+SFX_START_FLASH :=        $61  ; plays when screen turns white before door
+SFX_DEMON_WALL_FIRE :=    $62
+SFX_STATUE_FIREBALL :=    $63  ; sun and moon statue
+SFX_64 :=                 $64  ; some sort of explosion
+SFX_DRAYGON2_FIREBALL :=  $65
+SFX_TELEPORT_LAND :=      $66  ; light tinkling downward scale - end of teleport sequence
+SFX_DRAYGON2_LASER :=     $67  ; ??
+SFX_FIX_GOLD_STATUE :=    $68  ; Plays when fixing the broken statue
+SFX_MADO_SHURIKEN :=      $69
+SFX_6A :=                 $6a  ; low pitched chirp
+SFX_6B :=                 $6b  ; percussive high-pitched something or other
+SFX_6C :=                 $6c  ; sounds like flapping wings - spawn mnst $4d
+SFX_TELEPORT_AWAY :=      $6d  ; plays when wise men teleport away
+SFX_CALM_SEAS :=          $6e  ; after using golden statue at the altar
+SFX_MNST_FLAIL :=         $6f  ; black knight, lizard man, etc
+SFX_DRAYGON_LIGHTNING :=  $72  ; sounds like computer destruct sound maybe?
+SFX_DYNA_EYE_LASER :=     $74
+SFX_CRYSTALIS_SHOT :=     $75  ; similar to 6b, but a little different
+SFX_CRYSTALIS_KLAXON :=   $76  ; klaxon when tower is exploding
+SFX_7F :=                 $7f  ; another explosion
 
 ;;; Corresponds to values of $40
-.define MAIN_LOOP_PREPARE_GAME_START  $00
-.define MAIN_LOOP_GAME                $01
-.define MAIN_LOOP_PREPARE_TITLE_MOVIE $02
-.define MAIN_LOOP_TITLE_MOVIE         $03
-.define MAIN_LOOP_PREPARE_ENDING      $04
-.define MAIN_LOOP_ENDING              $05
-.define MAIN_LOOP_PREPARE_CONTINUE    $08
+MAIN_LOOP_PREPARE_GAME_START :=   $00
+MAIN_LOOP_GAME :=                 $01
+MAIN_LOOP_PREPARE_TITLE_MOVIE :=  $02
+MAIN_LOOP_TITLE_MOVIE :=          $03
+MAIN_LOOP_PREPARE_ENDING :=       $04
+MAIN_LOOP_ENDING :=               $05
+MAIN_LOOP_PREPARE_CONTINUE :=     $08
 
 ;;; Corresponds to values of $41
-.define GAME_MODE_INITIAL_START   $00
-.define GAME_MODE_CHANGE_LOCATION $01
-.define GAME_MODE_DEATH           $03
-.define GAME_MODE_ITEM_USE        $06
-.define GAME_MODE_TRIGGER_TILE    $07
-.define GAME_MODE_NORMAL          $08
-.define GAME_MODE_STATUS_MSG      $10
-.define GAME_MODE_DIALOG          $11
-.define GAME_MODE_SELECT_MENU     $12
-.define GAME_MODE_FLASH_AT_START  $13
-.define GAME_MODE_TELEPORT_MENU   $14
-.define GAME_MODE_TELEPATHY_MENU  $15
-.define GAME_MODE_CHANGE_MENU     $17 ; Change magic
-.define GAME_MODE_RECOVER_MAGIC   $18 ; Animation
-.define GAME_MODE_CHANGE_REVERT   $19
-.define GAME_MODE_SWORD_GET       $1a
-.define GAME_MODE_FORGE_CRYSTALIS $1b
-.define GAME_MODE_INSUFFICIENT_MP $1c
-.define GAME_MODE_DYNA_DEFEATED   $1e
-.define GAME_MODE_DYNA_APPEARS    $1f
-.define GAME_MODE_ARMOR_SHOP      $20
-.define GAME_MODE_TOOL_SHOP       $21
-.define GAME_MODE_INN             $22
-.define GAME_MODE_PAWN_SHOP       $23
-.define GAME_MODE_EMPTY_SHOP      $24
+GAME_MODE_INITIAL_START :=    $00
+GAME_MODE_CHANGE_LOCATION :=  $01
+GAME_MODE_DEATH :=            $03
+GAME_MODE_ITEM_USE :=         $06
+GAME_MODE_TRIGGER_TILE :=     $07
+GAME_MODE_NORMAL :=           $08
+GAME_MODE_STATUS_MSG :=       $10
+GAME_MODE_DIALOG :=           $11
+GAME_MODE_SELECT_MENU :=      $12
+GAME_MODE_FLASH_AT_START :=   $13
+GAME_MODE_TELEPORT_MENU :=    $14
+GAME_MODE_TELEPATHY_MENU :=   $15
+GAME_MODE_CHANGE_MENU :=      $17 ; Change magic
+GAME_MODE_RECOVER_MAGIC :=    $18 ; Animation
+GAME_MODE_CHANGE_REVERT :=    $19
+GAME_MODE_SWORD_GET :=        $1a
+GAME_MODE_FORGE_CRYSTALIS :=  $1b
+GAME_MODE_INSUFFICIENT_MP :=  $1c
+GAME_MODE_DYNA_DEFEATED :=    $1e
+GAME_MODE_DYNA_APPEARS :=     $1f
+GAME_MODE_ARMOR_SHOP :=       $20
+GAME_MODE_TOOL_SHOP :=        $21
+GAME_MODE_INN :=              $22
+GAME_MODE_PAWN_SHOP :=        $23
+GAME_MODE_EMPTY_SHOP :=       $24
 
 ;;; Corresponds to values of $51
-.define SCREEN_MODE_NORMAL      $00
-.define SCREEN_MODE_TEXT        $01
-.define SCREEN_MODE_MOVIE       $03
+SCREEN_MODE_NORMAL :=       $00
+SCREEN_MODE_TEXT :=         $01
+SCREEN_MODE_MOVIE :=        $03
         ;; The giant insect and Draygon 2 are rendered in the background.
         ;; There are two dedicated screen modes for this: $07 is the normal
         ;; mode (equivalent to $00) and $09 is the analogue to $01 for
         ;; displaying messages like "Not enough MP" or "Life replenished".
-.define SCREEN_MODE_NTBOSS      $07
-.define SCREEN_MODE_NTBOSS_TEXT $09
+SCREEN_MODE_NTBOSS :=       $07
+SCREEN_MODE_NTBOSS_TEXT :=  $09
 
 ;;; Corresponds to values of $6c
-.define LOC_START         $00
-.define LOC_OUTSIDE_START $01
-.define LOC_LEAF          $02
+LOC_START :=          $00
+LOC_OUTSIDE_START :=  $01
+LOC_LEAF :=           $02
 ;;; ...
-.define LOC_SWAMP                $1a
-.define LOC_OAK                  $1c
-.define LOC_OAK_MOTHER_HOUSE     $ce
-.define LOC_MT_SABRE_NORTH_MAIN  $28
-.define LOC_PORTOA               $50
-.define LOC_FISHERMANS_ISLAND    $51
-.define LOC_MESIA_SHRINE         $52
-.define LOC_TOWER_ENTRANCE       $58
-.define LOC_DYNA                 $5f
-.define LOC_ANGRY_SEA            $60
-.define LOC_UNDERGROUND_CHANNEL  $64
-.define LOC_EVIL_SPIRIT_ISLAND_1 $68
-.define LOC_JOEL_LIGHTHOUSE      $62
-.define LOC_SWAN_GATE            $73
-.define LOC_MT_HYDRA             $7c
-.define LOC_SHYRON               $8c
-.define LOC_DRAYGON2             $a6
-.define LOC_JOEL_SHED            $e4
-.define LOC_SHYRON_TEMPLE        $f2
+LOC_SWAMP :=                 $1a
+LOC_OAK :=                   $1c
+LOC_OAK_MOTHER_HOUSE :=      $ce
+LOC_MT_SABRE_NORTH_MAIN :=   $28
+LOC_PORTOA :=                $50
+LOC_FISHERMANS_ISLAND :=     $51
+LOC_MESIA_SHRINE :=          $52
+LOC_TOWER_ENTRANCE :=        $58
+LOC_DYNA :=                  $5f
+LOC_ANGRY_SEA :=             $60
+LOC_UNDERGROUND_CHANNEL :=   $64
+LOC_EVIL_SPIRIT_ISLAND_1 :=  $68
+LOC_JOEL_LIGHTHOUSE :=       $62
+LOC_SWAN_GATE :=             $73
+LOC_MT_HYDRA :=              $7c
+LOC_SHYRON :=                $8c
+LOC_DRAYGON2 :=              $a6
+LOC_JOEL_SHED :=             $e4
+LOC_SHYRON_TEMPLE :=         $f2
 
 ;;; Bit mask for buttons in $43 and $44, etc.
-.define BUTTON_A      $80
-.define BUTTON_B      $40
-.define BUTTON_SELECT $20
-.define BUTTON_START  $10
-.define BUTTON_UP     $08
-.define BUTTON_DOWN   $04
-.define BUTTON_LEFT   $02
-.define BUTTON_RIGHT  $01
+BUTTON_A :=       $80
+BUTTON_B :=       $40
+BUTTON_SELECT :=  $20
+BUTTON_START :=   $10
+BUTTON_UP :=      $08
+BUTTON_DOWN :=    $04
+BUTTON_LEFT :=    $02
+BUTTON_RIGHT :=   $01
 
-.define STATUS_PARALYZED  $01
-.define STATUS_STONE      $02
-.define STATUS_POISON     $03
-.define STATUS_CURSED     $04
-.define STATUS_MASK       $0f  ; just the status bits (no dolphin/change)
-.define STATUS_DOLPHIN    $40
-.define STATUS_CHANGED    $80
-.define STATUS_STOM       $00
-.define STATUS_SOLDIER    $10
-.define STATUS_GIRL       $20
-.define STATUS_AKAHANA    $30
+STATUS_PARALYZED :=   $01
+STATUS_STONE :=       $02
+STATUS_POISON :=      $03
+STATUS_CURSED :=      $04
+STATUS_MASK :=        $0f  ; just the status bits (no dolphin/change)
+STATUS_DOLPHIN :=     $40
+STATUS_CHANGED :=     $80
+STATUS_STOM :=        $00
+STATUS_SOLDIER :=     $10
+STATUS_GIRL :=        $20
+STATUS_AKAHANA :=     $30
 
-.define OBJ_BOSS_CHEST   $0f
-.define OBJ_MIMIC        $73
+OBJ_BOSS_CHEST :=    $0f
+OBJ_MIMIC :=         $73
 
-.define OP_JMP_ABS  $4c
+OP_JMP_ABS :=   $4c
 
 ;;; This segment configuration represents the vanilla game
 .segment "00"   :bank $00 :size $2000 :off $00000 :mem $8000
@@ -52405,7 +52405,7 @@ ApplySlopeToPlayer:
            <@35ff6@>
            <@35ff9@>
            <@35ffb@>
-           <@35ffc DataTable_3600f@>
+           <@35ffc SlopeFallbackDirectionTable@>
            <@35fff@>
 +         <@36002@>
           <@36003 ObjectTimer@>

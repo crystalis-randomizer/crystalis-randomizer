@@ -438,7 +438,7 @@ function evaluateFieldDep(
 }
 
 function downloadBytes(data: Uint8Array, filename: string): void {
-  const blob = new Blob([data], {type: 'application/octet-stream'});
+  const blob = new Blob([data as BlobPart], {type: 'application/octet-stream'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

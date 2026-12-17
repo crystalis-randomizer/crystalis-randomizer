@@ -3,17 +3,17 @@
   "compilerOptions": {
     "esModuleInterop": true,
     "rootDirs": ["src/js", "test"],
-    "module": "commonjs",
-    "baseUrl": ".",
-    "paths": {
-      "*": ["node_modules/*", "dist/test/*"],
-    },
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true
   },
   "include": [
     "src/js/**/*.ts",
-    "test/**/*.ts",
-    "test/*.ts",
+    "src/js/**/*.tsx",
+    "test/**/*.ts"
   ],
   "exclude": [
-  ],
+    "node_modules",
+    "src/js/unused/**"
+  ]
 }

@@ -23,6 +23,8 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: bun install --frozen-lockfile
       - run: scripts/build_info.sh
-      - run: make web-release
+      - run: bun run build
       # - run: bun test || ( touch failed; false )
       - run: test ! -e failed && scripts/deploy.sh
+        env:
+          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}

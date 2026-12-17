@@ -1,0 +1,3 @@
+import"./check-v07m3rbh.js";import{__chunks}from"./check-smmv9c40.js";import{loadRom}from"./check-a9qx24b5.js";__chunks(import.meta.url,["de39r2s9","v07m3rbh","smmv9c40","a9qx24b5","89qecgb5"],[["./npcs-de39r2s9.js",1,2,3],["./check-v07m3rbh.js"],["./check-smmv9c40.js",1],["./check-a9qx24b5.js",1,2],["./vanillalabels-89qecgb5.js"]],0);
+var run=async()=>{let showUnused=/unused/.test(window.location.hash),mixPalettes=/(-|no)pal/.test(window.location.hash),usedByTileset={};for(let i=128;i<176;i+=4)usedByTileset[i]=new Set;let rom=await loadRom(),s="";for(let npc of rom.npcs)if(npc.used)s+=`${npc.dump()}
+`;let out=document.createElement("pre");out.textContent=s,document.body.appendChild(out)};run();

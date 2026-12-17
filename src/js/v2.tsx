@@ -3198,7 +3198,7 @@ function App() {
           )}
         </p>
         <p class="muted">
-          <a href="index.html" style="color:#68b4ff;">Classic UI (index.html)</a> ·{' '}
+          <a href="classic.html" style="color:#68b4ff;">Classic UI (classic.html)</a> ·{' '}
           <a href="help.html" style="color:#68b4ff;">Help</a> ·{' '}
           <a href="https://discord.gg/ktyz5E6" style="color:#68b4ff;">Discord</a>
         </p>

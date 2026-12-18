@@ -140,18 +140,37 @@ export function extractLabels(file: SourceFile, romDir = '.'): string {
 
 const JS65 = path.resolve(import.meta.dir, '../../../node_modules/.bin/js65');
 
+function findRomForSha1(romDir: string, sha1: string): string | undefined {
+  return fs.readdirSync(romDir).filter(f => f.endsWith('.nes'))
+      .map(f => path.join(romDir, f))
+      .find(f => crypto.createHash('sha1').update(new Uint8Array(fs.readFileSync(f)))
+                     .digest('hex') === sha1);
+}
+
 export function rehydrate({filename, contents}: SourceFile, romDir: string): string {
   const match = /smudge sha1 ([0-9a-f]{40})/.exec(contents);
   if (!match) return contents;
-  const rom = fs.readdirSync(romDir).filter(f => f.endsWith('.nes'))
-      .map(f => path.join(romDir, f))
-      .find(f => crypto.createHash('sha1').update(new Uint8Array(fs.readFileSync(f)))
-                     .digest('hex') === match[1]);
+  const rom = findRomForSha1(romDir, match[1]);
   if (!rom) throw new Error(`${filename}: could not find rom with sha ${match[1]}`);
   const proc = Bun.spawnSync([JS65, 'rehydrate', '-r', rom, '--stdin'],
                              {stdin: Buffer.from(contents)});
   if (!proc.success) {
     throw new Error(`js65 rehydrate ${filename} failed:\n${proc.stderr}`);
+  }
+  return proc.stdout.toString();
+}
+
+export function dehydrate({filename, contents}: SourceFile, romDir: string): string {
+  const match = /smudge sha1 ([0-9a-f]{40})/.exec(contents);
+  if (!match) return contents;
+  // If already dehydrated or only smudge-off custom code, avoid spawning js65 unnecessarily.
+  if (!/;\s*smudge\s+(?:from|on)\b/i.test(contents)) return contents;
+  const rom = findRomForSha1(romDir, match[1]);
+  if (!rom) return contents;
+  const proc = Bun.spawnSync([JS65, 'dehydrate', '-r', rom, '--stdin'],
+                             {stdin: Buffer.from(contents)});
+  if (!proc.success) {
+    throw new Error(`js65 dehydrate ${filename} failed:\n${proc.stderr}`);
   }
   return proc.stdout.toString();
 }

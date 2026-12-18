@@ -5,7 +5,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Glob } from 'bun';
-import { extractRefs, RefsJson } from './tools/extract-refs';
+import { dehydrate, extractRefs, RefsJson } from './tools/extract-refs';
 import { extractSymbols, SourceFile } from './tools/extract-symbols';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
@@ -55,7 +55,10 @@ export async function data(): Promise<Data> {
   const spritesheets = glob(SPRITESHEETS);
   checkWatchImports([...asm, ...spritesheets, VANILLA]);
 
-  const sources = asm.map(read);
+  const sources = asm.map(read).map(f => ({
+    filename: f.filename,
+    contents: dehydrate(f, ROOT),
+  }));
   const symbols = extractSymbols(sources);
   const refs = await extractRefs([read(VANILLA)], symbols, ROOT);
   return {

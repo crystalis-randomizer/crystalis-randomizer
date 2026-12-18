@@ -3,7 +3,7 @@
 // upstreamed into the js65 on github. So we just keep it here to extend
 // the upstream js65 code. These functions are copied from the old js65.
 
-import type { Expr } from 'js65';
+import type { Cpu, Expr } from 'js65';
 
 interface Message {
   level: string;
@@ -87,4 +87,86 @@ export function invert(expr: Expr, sym: string, result: number): number|undefine
 function constant(expr: Expr): number|undefined {
   if (expr.op !== 'num' || expr.meta?.rel) return undefined;
   return expr.num;
+}
+
+const ZP_MODE: Record<string, 'zpg' | 'zpx' | 'zpy' | undefined> = {
+  abs: 'zpg', abx: 'zpx', aby: 'zpy',
+};
+
+function toHex(n: number, digits: number): string {
+  return n.toString(16).padStart(digits, '0');
+}
+
+function smudgeOp(cpu: Cpu, prg: Uint8Array, addr: number, argStr?: string): string {
+  let arg: string | number | undefined = argStr;
+  const [mnemonic, mode] = cpu.disasm(prg[addr]) || (['brk', 'imp'] as const);
+  const argLen = cpu.argLen(mode);
+  let prefix = '';
+  if (!arg) {
+    let num = 0;
+    if (argLen > 0) num = prg[addr + 1];
+    if (argLen > 1) num = num | (prg[addr + 2] << 8);
+    arg = num;
+    const zpMode = ZP_MODE[mode];
+    if (zpMode && num < 0x100 && cpu.table[mnemonic]?.[zpMode] != null) {
+      prefix = 'a:';
+    }
+  }
+  return mnemonic + (argLen ? ' ' + prefix + cpu.format(mode, arg) : '');
+}
+
+function smudgeData(prg: Uint8Array, addr: number, mod?: string): string {
+  let value = prg[addr];
+  if (mod === ':w') {
+    value |= (prg[addr + 1] << 8);
+    return `($${toHex(value, 4)})`;
+  } else if (mod && /:\d+/.test(mod)) {
+    const chars = parseInt(mod.substring(1));
+    let result = '"';
+    for (let i = 0; i < chars; i++) {
+      let chr = String.fromCharCode(prg[addr + i]);
+      if ('"\\'.includes(chr)) chr = '\\' + chr;
+      result += chr;
+    }
+    result += '"';
+    return result;
+  } else if (mod === ':d') {
+    return String(value);
+  } else if (mod === ':b') {
+    return `%${value.toString(2).padStart(8, '0')}`;
+  } else {
+    return `$${toHex(value, 2)}`;
+  }
+}
+
+/**
+ * Rehydrates dehydrated `<@addr@>` and `[@addr@]` placeholders in an ASM file
+ * using the user's vanilla PRG bytes. Mirrors upstream js65's `smudge()`.
+ */
+export function smudge(contents: string, cpu: Cpu, prg: Uint8Array): string {
+  if (!contents.includes('<@') && !contents.includes('[@')) return contents;
+  let output = '';
+  let i = 0;
+  while (i < contents.length) {
+    const next = (contents.indexOf('\n', i) + 1) || contents.length;
+    let line = contents.substring(i, next);
+    i = next;
+    const opMatch = /^([^;]*?)<@([0-9a-f]+)(?: (.*?))?@>(.*\n?)$/i.exec(line);
+    if (opMatch) {
+      const [, prefix, addrStr, argStr, suffix] = opMatch;
+      output += prefix + smudgeOp(cpu, prg, parseInt(addrStr, 16), argStr) + suffix;
+      continue;
+    }
+    for (;;) {
+      const dataMatch = /^([^;]*?)\[@([0-9a-f]+)(:[0-9]+|:[wdb])?@\](.*\n?)/i.exec(line);
+      if (!dataMatch) {
+        output += line;
+        break;
+      }
+      const [, prefix, addrStr, modifier, suffix] = dataMatch;
+      line = suffix;
+      output += prefix + smudgeData(prg, parseInt(addrStr, 16), modifier);
+    }
+  }
+  return output;
 }

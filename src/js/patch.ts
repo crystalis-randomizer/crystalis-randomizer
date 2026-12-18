@@ -1,5 +1,5 @@
 import { assemble, Assembler, Cpu, SourceContents, type Module } from 'js65';
-import { formatErrors, symbols } from './asmutil';
+import { formatErrors, smudge, symbols } from './asmutil';
 import { mergeLabels } from './mesenlabels';
 import { crc32 } from './crc32';
 import { FlagSet } from './flagset';
@@ -259,6 +259,10 @@ export async function shuffle(rom: Uint8Array,
 
   // Only expand CHR when NPC shuffle may be enabled so non-NPC-shuffle ROMs stay 640KB.
   rom = expandRom(rom, Boolean(originalFlags.configGen.towns?.shuffleNpcs));
+  // Capture vanilla PRG before deterministicPreParse mutates it, so dehydrated
+  // `<@addr@>` / `[@addr@]` placeholders in bundled ASM patches can be
+  // rehydrated at runtime against the user's ROM.
+  const origPrg = rom.slice(0x10);
 
   deterministicPreParse(rom.subarray(0x10)); // TODO - trainer...
 
@@ -276,7 +280,7 @@ export async function shuffle(rom: Uint8Array,
   // const maxAttempts = 1;
   for (let i = 0; i < maxAttempts; i++) { // for now, we'll try 5 attempts
     try {
-      return await shuffleInternal(rom, originalFlags, seed, random, log, progress, spriteReplacements, predetermined);
+      return await shuffleInternal(rom, originalFlags, seed, random, log, progress, spriteReplacements, origPrg, predetermined);
     } catch (error) {
       if (error.name === 'UsageError') throw error;
       attemptErrors.push(error);
@@ -293,6 +297,7 @@ async function shuffleInternal(rom: Uint8Array,
                                log: {spoiler?: Spoiler, labels?: string}|undefined,
                                progress: ProgressTracker|undefined,
                                spriteReplacements: Sprite[]|undefined,
+                               origPrg: Uint8Array,
                                predetermined?: ShuffleData,
                               ): Promise<readonly [Uint8Array, number]>  {
   // TODO - switch over generating Config once flags are gone
@@ -493,10 +498,11 @@ async function shuffleInternal(rom: Uint8Array,
       for (const sym of symbols(ref.expr)) shared.add(sym);
     }
 
-    // First synthesize the flags file, then read all the patch sources.
+    // First synthesize the flags file, then read and rehydrate all patch sources.
     const files = new Map<string, string>([
       ['defines.s', defines(config, pass, predetermined)],
-      ...sources().map(({filename, contents}) => [filename, contents] as const),
+      ...sources().map(({filename, contents}) =>
+          [filename, smudge(contents, Cpu.P02, origPrg)] as const),
     ]);
     // Create the "header" for the shared symbols from the flags.
     const code = [

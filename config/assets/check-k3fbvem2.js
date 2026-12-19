@@ -7330,6 +7330,196 @@ CheckTerrainUnderObject:
          <@35adb@>
 +       <@35ade@>
         <@35adf@>
+
+;;; smudge off
+.ifdef _BIDIRECTIONAL_BOAT
+
+.segment "1b"
+.org $a616 ; ObjectActionJump_55
+  jmp BidirectionalBoatAction
+  FREE_UNTIL $a660
+
+.segment "1a", "1b", "fe", "ff"
+.reloc
+BidirectionalBoatAction:
+  lda $0640,x
+  bne +
+   jmp @Init
++ cmp #$01
+  bne +
+   jmp @SailWest
++ cmp #$03
+  bne +
+   jmp @SailEast
++ cmp #$04
+  beq @ParkedCooldown
+  ;; State 2: parked & ready at Angry Sea beach (x=$0680, y=$0890).
+  ;; Board when player walks into the boat from the beach.
+  lda $90
+  cmp #$06
+  bne @Done
+  lda $d0
+  cmp #$08
+  bne @Done
+  lda $b0
+  cmp #$84
+  bcc @Done
+  cmp #$90
+  bcs @Done
+  lda $70
+  cmp #$72
+  bcc @Done
+  cmp #$8e
+  bcs @Done
+  lda #$03
+  sta $0640,x
+  jmp @SailEast
+
+@ParkedCooldown:
+  ;; State 4: wait until player steps away from (x=$0680, y=$0888) after
+  ;; disembarking so they don't immediately re-board.
+  lda $90
+  cmp #$06
+  bne @SetReady
+  lda $d0
+  cmp #$08
+  bne @SetReady
+  lda $b0
+  cmp #$78
+  bcc @SetReady
+  lda $70
+  cmp #$6c
+  bcc @SetReady
+  cmp #$94
+  bcs @SetReady
+@Done:
+  rts
+@SetReady:
+  lda #$02
+  sta $0640,x
+  rts
+
+@Init:
+  lda $6c ; CurrentLocation
+  cmp #$51 ; LOC_FISHERMANS_ISLAND
+  beq @InitPortoa
+  cmp #$60 ; LOC_ANGRY_SEA
+  bne @Done
+  ;; Angry Sea: player entering on screen (7,8) ($90==7 && $d0==8) is arriving
+  ;; westbound from Portoa via the boat channel (immune to entrance renumbering).
+  lda $90
+  cmp #$07
+  bne @InitAngrySeaBeach
+  lda $d0
+  cmp #$08
+  bne @InitAngrySeaBeach
+  lda #$01
+  sta $0640,x
+  jmp @SailWest
+@InitAngrySeaBeach:
+  ;; Spawn boat on Boat House beach only if boat is unlocked (Flag $21: ReturnedFogLamp).
+  lda $6484
+  and #$02
+  beq @GoIdle
+  lda #$80
+  sta $70,x
+  lda #$06
+  sta $90,x
+  lda #$90
+  sta $b0,x
+  lda #$08
+  sta $d0,x
+  lda #$02
+  sta $0640,x
+  rts
+
+@InitPortoa:
+  ;; Portoa Fisherman Island: player entering at west water edge ($70 < $20)
+  ;; is arriving eastbound from Angry Sea (immune to entrance renumbering).
+  lda $70
+  cmp #$20
+  bcc @StartEastArrival
+  ;; Normal entrance: arm state 1 for Trigger $b0 and sit idle at dock.
+  lda #$01
+  sta $0640,x
+@GoIdle:
+  lda #$ff
+  sta $04a0,x
+  rts
+@StartEastArrival:
+  lda #$10
+  sta $70,x
+  lda #$00
+  sta $90,x
+  sta $d0,x
+  lda #$5c
+  sta $b0,x
+  lda #$03
+  sta $0640,x
+  ;; Fall through to @SailEast (snaps player onto boat immediately)
+
+@SailEast:
+  inc $70,x
+  bne +
+   inc $90,x
++ dec $04e0,x
+  jsr @TrackPlayer
+  ;; In Portoa ($51), stop at dock x=$0058 and disembark onto wooden pier.
+  lda $6c
+  cmp #$51
+  bne @Done2
+  lda $70,x
+  cmp #$58
+  bne @Done2
+  lda #$58
+  sta $70
+  lda #$68
+  sta $b0
+  lda #$01
+  sta $0640,x
+  lda #$ff
+  sta $04a0,x
+@Done2:
+  rts
+
+@SailWest:
+  lda $70,x
+  bne +
+   dec $90,x
++ dec $70,x
+  dec $04e0,x
+  jsr @TrackPlayer
+  ;; In Angry Sea ($60), stop at beach x=$0680 and disembark onto beach.
+  lda $6c
+  cmp #$60
+  bne @Done2
+  lda $70,x
+  cmp #$80
+  bne @Done2
+  lda $90,x
+  cmp #$06
+  bne @Done2
+  lda #$88
+  sta $b0
+  lda #$04
+  sta $0640,x
+  rts
+
+@TrackPlayer:
+  stx $10
+   jsr ReadObjectCoordinatesInto_34_37
+   ldx #$00
+   jsr WriteObjectCoordinatesFrom_34_37
+   inx
+   jsr WriteObjectCoordinatesFrom_34_37
+  ldx $10
+  lda #$00
+  sta $0600
+  sta $0620
+  sta $06c0
+  rts
+
+.endif
 `,"object_player.s":`;;; smudge sha1 fd0dcde4f1708b30d5c3de1e463f1dde89c5cb64
 ;;; smudge off
 

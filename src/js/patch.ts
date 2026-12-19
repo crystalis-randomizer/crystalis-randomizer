@@ -370,7 +370,9 @@ async function shuffleInternal(rom: Uint8Array,
   if (config.maps.shuffleHouseEntrances > 0) shuffleHouses(parsed, flags, random, predetermined);
   if (config.maps.shuffleAreaConnections > 0) shuffleAreas(parsed, flags, random, predetermined);
   fixEntranceTriggers(parsed);
-  if (config.maps.dungeonMaps) shuffleMazes(parsed, flags, random);
+  if (config.maps.dungeonMaps || config.maps.overworldMaps) {
+    shuffleMazes(parsed, flags, random);
+  }
   writeLocationsFromMeta(parsed);
   shuffleMonsterPositions(parsed, random);
 

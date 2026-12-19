@@ -29,13 +29,12 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   // shuffleGoa1(rom, random);
   const $ = rom.locations;
 
-  prepareScreens(rom, random);
+  if (flags.config.maps.dungeonMaps) {
+    prepareScreens(rom, random);
+  }
 
   const shuffles = new MazeShuffles(rom, random);
-    shuffles.add(
-    //new WideCaveShuffle($.Crypt_Hall1).setUpEdgeType('c'),
-    );if(!shuffles.shuffles.length)
-  shuffles.add(
+  if (flags.config.maps.dungeonMaps) shuffles.add(
     // new TownShuffle($.Leaf),
     // new OverworldShuffle($.ValleyOfWind),
     new CaveShuffle($.EastCave1),

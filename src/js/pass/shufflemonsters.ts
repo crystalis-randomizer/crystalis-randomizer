@@ -238,7 +238,7 @@ class MonsterPool {
 
       // For each location.... try to fill up the slots
       const monsterPlacer =
-          location.monstersMoved || (slots.length && this.flags.config.maps.dungeonMaps) ?
+          location.monstersMoved || (slots.length && (this.flags.config.maps.dungeonMaps || this.flags.config.maps.overworldMaps)) ?
               location.monsterPlacer(random) : null;
 
       if (flyers && slots.length) {

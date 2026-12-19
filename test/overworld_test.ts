@@ -56,7 +56,10 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
     const gen = ConfigGenerator.fromJson({
       maps: {overworldMaps: true},
     });
-    const overworldIds = [0x03, 0x14, 0x15, 0x40, 0x41, 0x42, 0x47, 0x78, 0x90, 0x96, 0x98];
+    const overworldIds = [
+      0x03, 0x14, 0x15, 0x20, 0x21, 0x28, 0x29, 0x40, 0x41,
+      0x42, 0x47, 0x78, 0x7c, 0x90, 0x96, 0x98,
+    ];
 
     for (let seed = 7; seed <= 11; seed++) {
       const flags = FlagSet.fromConfig(gen).filterRandom(new Random(seed));
@@ -109,18 +112,20 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
           }
         }
       }
-      // Majority of overworld locations should differ from vanilla on each seed.
-      expect(changedCount).toBeGreaterThanOrEqual(8);
+      // Majority of overworld + mountain locations should differ from vanilla on each seed.
+      expect(changedCount).toBeGreaterThanOrEqual(12);
 
-      // Verify seamless pairs have identical screen matrices and symmetric seamless exits.
-      for (const [idA, idB] of [[0x14, 0x15], [0x40, 0x41]]) {
+      // Verify seamless pairs have symmetric seamless exits (and Cordel/Waterfall have identical grids).
+      for (const [idA, idB] of [[0x14, 0x15], [0x40, 0x41], [0x20, 0x21]]) {
         const locA = rom.locations[idA];
         const locB = rom.locations[idB];
         expect(locA.width).toBe(locB.width);
         expect(locA.height).toBe(locB.height);
-        for (let y = 0; y < locA.height; y++) {
-          for (let x = 0; x < locA.width; x++) {
-            expect(locA.screens[y][x]).toBe(locB.screens[y][x]);
+        if (idA !== 0x20) {
+          for (let y = 0; y < locA.height; y++) {
+            for (let x = 0; x < locA.width; x++) {
+              expect(locA.screens[y][x]).toBe(locB.screens[y][x]);
+            }
           }
         }
         const seamA = locA.exits.filter(e => e.isSeamless() && e.dest === idB);

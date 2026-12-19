@@ -1031,8 +1031,11 @@ export class Metalocation {
         if (loc === this) {
           arenas.push([y | 8, x | 8]);
         } else {
-          const [ny, nx] = arenas.pop()!;
-          map.push([y | 8, x | 8, ny, nx, 144, 'arena']); // 12 tiles
+          const arena = arenas.pop();
+          if (arena) {
+            const [ny, nx] = arena;
+            map.push([y | 8, x | 8, ny, nx, 144, 'arena']); // 12 tiles
+          }
         }
       }
       if (loc === this) { // TODO - this is a mess, factor out the commonality
@@ -1057,7 +1060,7 @@ export class Metalocation {
           const mapped = reverseExits.get(exitKey);
           if (mapped) {
             const [ny, nx] = mapped;
-            map.push([y0 << 4 | y1, x0 << 4 | x1, ny, nx, 25, 'exit']); // 5 tiles
+            map.push([y0 << 4 | y1, x0 << 4 | x1, ny, nx, 64, 'exit']); // 8 tiles (same screen)
           }
         }
       }

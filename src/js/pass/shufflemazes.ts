@@ -22,6 +22,11 @@ import {
   OverworldShuffle,
   WaterfallOverworldShuffle,
 } from '../maze/overworld';
+import {
+  MtHydraShuffle,
+  MtSabreNorthShuffle,
+  MtSabreWestShuffle,
+} from '../maze/mountain';
 
 export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   // TODO - consolidate free flags?  Find a list of what's used...
@@ -173,6 +178,9 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     new OverworldShuffle($.Desert1),
     new OverworldShuffle($.SaharaMeadow),
     new OverworldShuffle($.Desert2),
+    new MtHydraShuffle($.MtHydra),
+    new MtSabreWestShuffle($.MtSabreWest_Lower, $.MtSabreWest_Upper),
+    new MtSabreNorthShuffle($.MtSabreNorth_Main, $.MtSabreNorth_Middle),
   );
   shuffles.shuffleAll();
   console.log(String(shuffles));

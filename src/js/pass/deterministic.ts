@@ -607,6 +607,18 @@ function configureDolphin(s: Shuffle) {
   // before getting that item.  We fix that unconditionally since we don't want
   // to lose items.
 
+  // If bidirectional boat is enabled, switch Portoa Fisherman Island's boat
+  // spawn from Object $39 (initial action $ff) to Object $3a (identical except
+  // initial action $55) so BidirectionalBoatAction runs on room load and
+  // handles eastbound arrival from Angry Sea.
+  if (config.triggers.bidirectionalBoat) {
+    for (const sp of rom.locations.Portoa_FishermanIsland.spawns) {
+      if (sp.used && sp.type === 4 && sp.id === 0x39) {
+        sp.id = 0x3a;
+      }
+    }
+  }
+
   // Kensu in cabin ($68 @ $61) needs to be available even after visiting Joel.
   // Clear the spawn requirements (assigned later).
   const kensuSpawn = [];

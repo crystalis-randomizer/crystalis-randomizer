@@ -1167,6 +1167,14 @@ export class World {
         this.addTerrain([t0], boat);
         this.exits.set(t0, t1);
         this.exitSet.add(TilePair.of(t0, t1));
+        if (this.config.triggers.bidirectionalBoat) {
+          // When bidirectional boat is enabled, the parked boat tile `t` on
+          // the Angry Sea shoreline (adjacent to beach tile `t1`) acts as a
+          // return exit back to the Portoa dock `t0` once the boat is unlocked.
+          this.addTerrain([t], boat);
+          this.exits.set(t, t0);
+          this.exitSet.add(TilePair.of(t, t0));
+        }
         // Add a terrain and exit pair for the entrance we passed
         // (this is primarily necessary for wild warp to work in logic).
         this.exits.set(entranceTile, t1);

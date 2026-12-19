@@ -890,6 +890,14 @@ message Config {
       [(default) = false,
        (preset.vanilla) = true];
 
+    // If true, once the Portoa boat is unlocked (Fog Lamp turned in), the boat
+    // also spawns on the Angry Sea Boat House beach and can be ridden back east
+    // to Portoa Fisherman Island (and is modeled as bidirectional in logic).
+    optional bool bidirectional_boat = 19
+      [(default) = true,
+       (preset.vanilla) = false,
+       (preset.classic) = false];
+
     // TODO - random sabre N entrance requirement?
     // TODO - move to random transition????
 

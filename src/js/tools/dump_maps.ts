@@ -918,8 +918,9 @@ function renderRegionAtlas(
     clusters.push(cluster);
   }
 
-  // 4. Normalize each cluster to (0, 0) and pack clusters onto one canvas.
-  const clusterBoxes = clusters.map(cluster => {
+  // 4. Normalize each cluster to (0, 0) and place insets near their connecting exits
+  //    to minimize red-line lengths while preventing overlaps.
+  const clusterBoxes = clusters.map((cluster, idx) => {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const u of cluster) {
       minX = Math.min(minX, u.ox);
@@ -931,47 +932,192 @@ function renderRegionAtlas(
       u.ox -= minX;
       u.oy -= minY;
     }
-    return {cluster, w: maxX - minX, h: maxY - minY, ox: 0, oy: 0};
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const titleW = cluster.length === 1 ? cluster[0].name.length * 6 + 10 : w;
+    return {
+      idx,
+      cluster,
+      w,
+      h,
+      effW: Math.max(w, titleW),
+      ox: 0,
+      oy: 0,
+      placed: false,
+    };
   });
 
   // Sort clusters by area descending (main overworld cluster first).
   clusterBoxes.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+  const unitToClusterBox = new Map<number, typeof clusterBoxes[number]>();
+  for (const box of clusterBoxes) {
+    for (const u of box.cluster) unitToClusterBox.set(u.id, box);
+  }
 
-  const GAP = 36;
+  // Build inter-cluster connection list with local endpoint offsets.
+  interface ClusterLink {
+    a: typeof clusterBoxes[number];
+    ax: number;
+    ay: number;
+    b: typeof clusterBoxes[number];
+    bx: number;
+    by: number;
+  }
+  const links: ClusterLink[] = [];
+  for (const ex of exits) {
+    const srcUnit = locToUnit.get(ex.unitId);
+    const dstUnit = locToUnit.get(ex.destLocId);
+    if (!srcUnit || !dstUnit) continue;
+    const boxA = unitToClusterBox.get(srcUnit.id);
+    const boxB = unitToClusterBox.get(dstUnit.id);
+    if (!boxA || !boxB || boxA === boxB) continue;
+    const entPx = entrancePixel(rom.locations[ex.destLocId], ex.destEntrance);
+    if (!entPx) continue;
+    links.push({
+      a: boxA,
+      ax: srcUnit.ox + Math.round(ex.px / scale),
+      ay: srcUnit.oy + Math.round(ex.py / scale),
+      b: boxB,
+      bx: dstUnit.ox + Math.round(entPx[0] / scale),
+      by: dstUnit.oy + Math.round(entPx[1] / scale),
+    });
+  }
+
+  const GAP = 26;
+  const LABEL_TOP = 16;
   const PAD_LEFT = 110;
   const PAD_TOP = 32;
   const PAD_RIGHT = 130;
   const PAD_BOTTOM = 36;
-  const LABEL_TOP = 16;
 
-  // Place primary cluster at top-left, then pack remaining insets in rows below.
+  // Place primary cluster at (0, 0).
   const primaryBox = clusterBoxes[0];
-  primaryBox.ox = PAD_LEFT;
-  primaryBox.oy = PAD_TOP + LABEL_TOP;
-  const maxRowW = Math.max(primaryBox.w, 720);
+  primaryBox.ox = 0;
+  primaryBox.oy = 0;
+  primaryBox.placed = true;
+  const placedBoxes = [primaryBox];
 
-  let curX = PAD_LEFT;
-  let curY = primaryBox.oy + primaryBox.h + GAP + LABEL_TOP;
-  let rowH = 0;
-
-  for (let i = 1; i < clusterBoxes.length; i++) {
-    const box = clusterBoxes[i];
-    const titleW = box.cluster.length === 1 ? box.cluster[0].name.length * 6 + 10 : box.w;
-    const cellW = Math.max(box.w, titleW);
-    if (curX > PAD_LEFT && curX - PAD_LEFT + cellW > maxRowW) {
-      curX = PAD_LEFT;
-      curY += rowH + GAP + LABEL_TOP;
-      rowH = 0;
+  const collidesPlaced = (x: number, y: number, w: number, h: number): boolean => {
+    for (const p of placedBoxes) {
+      if (boxesOverlap(
+        x - GAP / 2, y - LABEL_TOP - GAP / 2, w + GAP, h + LABEL_TOP + GAP,
+        p.ox - GAP / 2, p.oy - LABEL_TOP - GAP / 2, p.effW + GAP, p.h + LABEL_TOP + GAP,
+      )) {
+        return true;
+      }
     }
-    box.ox = curX;
-    box.oy = curY;
-    curX += cellW + GAP;
-    rowH = Math.max(rowH, box.h);
+    return false;
+  };
+
+  while (placedBoxes.length < clusterBoxes.length) {
+    // Pick unplaced box with the most links to already-placed boxes (tie-break: largest area).
+    let nextBox: typeof clusterBoxes[number] | null = null;
+    let bestConn = -1;
+    let bestArea = -1;
+    for (const box of clusterBoxes) {
+      if (box.placed) continue;
+      let conn = 0;
+      for (const l of links) {
+        if ((l.a === box && l.b.placed) || (l.b === box && l.a.placed)) conn++;
+      }
+      const area = box.w * box.h;
+      if (conn > bestConn || (conn === bestConn && area > bestArea)) {
+        bestConn = conn;
+        bestArea = area;
+        nextBox = box;
+      }
+    }
+    if (!nextBox) break;
+
+    // Collect all links between nextBox and already-placed boxes.
+    const activeAnchors: Array<{px: number; py: number; lx: number; ly: number; parent: typeof clusterBoxes[number]}> = [];
+    for (const l of links) {
+      if (l.a === nextBox && l.b.placed) {
+        activeAnchors.push({px: l.b.ox + l.bx, py: l.b.oy + l.by, lx: l.ax, ly: l.ay, parent: l.b});
+      } else if (l.b === nextBox && l.a.placed) {
+        activeAnchors.push({px: l.a.ox + l.ax, py: l.a.oy + l.ay, lx: l.bx, ly: l.by, parent: l.a});
+      }
+    }
+
+    // Compute ideal top-left coordinate minimizing sum of line lengths.
+    let idealX = 0;
+    let idealY = primaryBox.h + GAP + LABEL_TOP;
+    if (activeAnchors.length) {
+      idealX = Math.round(activeAnchors.reduce((s, a) => s + (a.px - a.lx), 0) / activeAnchors.length);
+      idealY = Math.round(activeAnchors.reduce((s, a) => s + (a.py - a.ly), 0) / activeAnchors.length);
+    }
+
+    const scoreCandidate = (cx: number, cy: number): number => {
+      let dist = 0;
+      for (const a of activeAnchors) {
+        dist += Math.hypot((cx + a.lx) - a.px, (cy + a.ly) - a.py);
+      }
+      if (!activeAnchors.length) {
+        dist = Math.hypot(cx, cy - (primaryBox.h + GAP + LABEL_TOP));
+      }
+      return dist;
+    };
+
+    // Generate candidate positions: tightly hugging all 4 sides of connected parent(s)
+    // plus a spiral search around (idealX, idealY).
+    const candidates: Array<[number, number]> = [];
+    const parents = activeAnchors.length
+      ? [...new Set(activeAnchors.map(a => a.parent))]
+      : [primaryBox];
+    for (const p of parents) {
+      // North, South, West, East edges of parent aligned to idealX / idealY
+      const nY = p.oy - LABEL_TOP - GAP - nextBox.h;
+      const sY = p.oy + p.h + GAP + LABEL_TOP;
+      const wX = p.ox - GAP - nextBox.effW;
+      const eX = p.ox + p.effW + GAP;
+      for (const shift of [0, -40, 40, -90, 90, -150, 150, -220, 220]) {
+        candidates.push([idealX + shift, nY]);
+        candidates.push([idealX + shift, sY]);
+        candidates.push([wX, idealY + shift]);
+        candidates.push([eX, idealY + shift]);
+      }
+    }
+    // Spiral fallback around idealX, idealY so we always find a clean non-overlapping spot.
+    for (let ring = 1; ring <= 24; ring++) {
+      const r = ring * 32;
+      for (let a = 0; a < 16; a++) {
+        const ang = (a * Math.PI * 2) / 16;
+        candidates.push([Math.round(idealX + Math.cos(ang) * r), Math.round(idealY + Math.sin(ang) * r)]);
+      }
+    }
+
+    let bestX = idealX;
+    let bestY = idealY;
+    let bestScore = Infinity;
+    for (const [cx, cy] of candidates) {
+      if (collidesPlaced(cx, cy, nextBox.effW, nextBox.h)) continue;
+      const sc = scoreCandidate(cx, cy);
+      if (sc < bestScore) {
+        bestScore = sc;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+
+    nextBox.ox = bestX;
+    nextBox.oy = bestY;
+    nextBox.placed = true;
+    placedBoxes.push(nextBox);
   }
 
-  // Apply cluster offsets to units and compute final canvas dimensions.
+  // Normalize global coordinates to positive canvas margins.
+  let minGX = Infinity, minGY = Infinity;
+  for (const box of clusterBoxes) {
+    minGX = Math.min(minGX, box.ox);
+    minGY = Math.min(minGY, box.oy - LABEL_TOP);
+  }
+  const shiftX = PAD_LEFT - minGX;
+  const shiftY = PAD_TOP - minGY;
+
   let totalW = 0, totalH = 0;
   for (const box of clusterBoxes) {
+    box.ox += shiftX;
+    box.oy += shiftY;
     for (const u of box.cluster) {
       u.ox += box.ox;
       u.oy += box.oy;

@@ -160,6 +160,7 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     //                       $.GoaFortress_Kensu, $.GoaFortress_Karmine6),
   );
   if (flags.config.maps.overworldMaps) shuffles.add(
+    new OverworldShuffle($.ValleyOfWind),
     new OverworldShuffle($.LimeTreeValley),
     new OverworldShuffle($.KirisaMeadow),
     new OverworldShuffle($.GoaValley),

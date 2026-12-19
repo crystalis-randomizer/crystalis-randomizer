@@ -16,6 +16,7 @@ describeEmu('OverworldShuffle headless jsnesx verification', () => {
     // Warp into each Phase 1 randomized overworld location, step & walk around
     // to verify screen rendering, collisions, and zero CPU faults.
     const targets: Array<[number, number, string]> = [
+      [0x03, 0, 'Valley of Wind'],
       [0x78, 0, 'Goa Valley'],
       [0x90, 0, 'Desert 1'],
       [0x98, 0, 'Desert 2'],
@@ -25,6 +26,7 @@ describeEmu('OverworldShuffle headless jsnesx verification', () => {
     ];
 
     for (const [locId, entrance, _name] of targets) {
+      emu.resetToBase();
       emu.warp(locId, entrance);
       emu.step(20);
       expect(emu.location).toBe(locId);

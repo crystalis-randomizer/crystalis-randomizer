@@ -87,16 +87,16 @@ export class OverworldShuffle implements MazeShuffle {
     for (const [pos, type, dest] of this.orig.exits()) {
       origExits.set(`${pos}:${type}`, dest);
     }
+    // 1. Populate meta's own exits first while this.orig._exits is still intact,
+    //    so transferSpawns() can match every moved exit by destination key.
     for (const pe of this.placedExits) {
       const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
       if (!dest) continue;
-      const [destLocPos, destType] = dest;
-      const destLoc = this.loc.rom.locations[destLocPos >>> 8];
-      meta.attach(pe.newPos, destLoc.meta, destLocPos & 0xff, pe.newType, destType);
+      meta.setExit(pe.newPos, pe.newType, dest);
     }
-    // Transfer flags: preserve exit-attached custom flags (e.g. closed caves,
-    // windmill) by following each moved exit, and default any other custom:true
-    // cave screens to AlwaysTrue so they stay open.
+    // 2. Transfer flags: preserve exit-attached custom flags (e.g. closed caves,
+    //    windmill) by following each moved exit, and default any other custom:true
+    //    cave screens to AlwaysTrue so they stay open.
     meta.freeFlags = new Set(this.orig.freeFlags);
     for (const pe of this.placedExits) {
       const flag = this.orig.customFlags.get(pe.origPos);
@@ -108,7 +108,17 @@ export class OverworldShuffle implements MazeShuffle {
         meta.customFlags.set(pos, this.loc.rom.flags.AlwaysTrue);
       }
     }
+    // 3. Transfer spawns (triggers, windmill objects, chests, NPCs) using both
+    //    this.orig._exits and meta._exits.
     meta.transferSpawns(this.orig, this.lastRandom);
+    // 4. Update all partner locations to point back to meta's new exit positions.
+    for (const pe of this.placedExits) {
+      const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
+      if (!dest) continue;
+      const [destLocPos, destType] = dest;
+      const destLoc = this.loc.rom.locations[destLocPos >>> 8];
+      destLoc.meta.setExit(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
+    }
     this.loc.meta = meta;
   }
 
@@ -178,15 +188,65 @@ export class OverworldShuffle implements MazeShuffle {
       exits.push({pos, type});
     }
 
-    // Detect if original map has oasisLake + oasisCave pair (Desert 1).
+    // Detect if original map has special multi-screen / multi-exit landmarks.
     let hasOasisLake = false;
+    let windmillOrigPos: Pos | undefined = undefined;
     for (const pos of this.orig.allPos()) {
-      if (this.orig.get(pos) === ms.oasisLake) hasOasisLake = true;
+      const s = this.orig.get(pos);
+      if (s === ms.oasisLake) hasOasisLake = true;
+      if (s === ms.outsideWindmill) windmillOrigPos = pos;
+    }
+
+    // 0. If map has outsideWindmill (Valley of Wind), place it as a vertical
+    // northern alcove: outsideWindmill (MMMM) -> [optional valleyBridge (MMMM)]
+    // -> exitN (MMOO, acting as the pass mouth into the open basin).
+    if (windmillOrigPos != null && hasScreen(ts, ms.outsideWindmill) && h >= 5 && w >= 4) {
+      const useBridge = hasScreen(ts, ms.valleyBridge) && h >= 6 && random.next() < 0.7;
+      const mouthY = useBridge ? 2 : 1;
+      const cols = random.shuffle(range(1, w - 2));
+      let placed = false;
+      for (const wx of cols) {
+        // Pin corners above mouthY as M (0) so outsideWindmill & valleyBridge
+        // have MASK_MMMM and exitN at mouthY has MASK_MMOO.
+        const savedCorners = corners.map(r => [...r]);
+        const savedPinned = new Set(pinnedCorners);
+        let ok = true;
+        for (let cy = 0; cy <= mouthY; cy++) {
+          if (!pinCorner(wx, cy, 0) || !pinCorner(wx + 1, cy, 0)) { ok = false; break; }
+        }
+        if (ok && (!pinCorner(wx, mouthY + 1, 1) || !pinCorner(wx + 1, mouthY + 1, 1))) {
+          ok = false;
+        }
+        if (ok) {
+          const wmPos = wx; // row 0, col wx
+          pinnedScreens.set(wmPos, ms.outsideWindmill);
+          if (useBridge) {
+            pinnedScreens.set((1 << 4) | wx, ms.valleyBridge);
+          }
+          pinnedScreens.set((mouthY << 4) | wx, ms.exitN);
+          // Wire all exits that originally sat on outsideWindmill (cave, door, windmill).
+          for (const ex of exits) {
+            if (ex.pos === windmillOrigPos) {
+              placedExits.push({
+                origPos: ex.pos, origType: ex.type,
+                newPos: wmPos, newType: ex.type,
+              });
+            }
+          }
+          placed = true;
+          break;
+        }
+        for (let ry = 0; ry <= h; ry++) corners[ry] = savedCorners[ry];
+        pinnedCorners.clear();
+        for (const pk of savedPinned) pinnedCorners.add(pk);
+      }
+      if (!placed) return undefined;
     }
 
     // 1. Place border edge exits first so they claim valid perimeter slots.
     const deferredCaves: Array<{pos: Pos; type: ConnectionType}> = [];
     for (const ex of random.shuffle([...exits])) {
+      if (windmillOrigPos != null && ex.pos === windmillOrigPos) continue;
       if (ex.type === 'edge:top') {
         const cols = random.shuffle(range(1, w - 2));
         let ok = false;

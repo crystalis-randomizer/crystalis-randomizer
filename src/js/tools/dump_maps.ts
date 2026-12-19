@@ -2,10 +2,10 @@
 //
 // Programmatic API:
 //   import {dumpAreaMapsZip, renderAreaMaps} from './tools/dump_maps';
-//   const zipBytes = dumpAreaMapsZip(romOrBytes, {scale: 4});
+//   const zipBytes = dumpAreaMapsZip(romOrBytes, {scale: 2});
 //
 // CLI usage:
-//   bun src/js/tools/dump_maps.ts Crystalis.nes maps.zip [--scale=4] [--seed=1] [--overworld] [--dungeons]
+//   bun src/js/tools/dump_maps.ts Crystalis.nes maps.zip [--scale=2] [--seed=1] [--overworld] [--dungeons]
 //
 // Intentionally NOT imported by the main web/CLI bundles so it adds 0 bytes to production builds.
 
@@ -28,7 +28,7 @@ const NES_COLORS = [
 ];
 
 export interface DumpMapsOptions {
-  /** Power-of-two scale-down factor (1, 2, 4, 8, ...). Default: 4. */
+  /** Power-of-two scale-down factor (1, 2, 4, 8, ...). Default: 2. */
   scale?: number;
   /** Optional filter of region slugs to render (defaults to all regions). */
   regions?: readonly string[];
@@ -1207,7 +1207,7 @@ export function renderAreaMaps(
   romOrBytes: Rom | Uint8Array,
   options: DumpMapsOptions = {},
 ): RenderedAreaMap[] {
-  const scale = options.scale ?? 4;
+  const scale = options.scale ?? 2;
   if (!Number.isInteger(scale) || scale < 1 || (scale & (scale - 1)) !== 0) {
     throw new Error(`scale must be a positive power of two (got ${scale})`);
   }
@@ -1272,14 +1272,14 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.length < 2 || args.includes('--help') || args.includes('-h')) {
     console.log(
-      'Usage: bun src/js/tools/dump_maps.ts <rom.nes> <out.zip> [--scale=4] [--seed=N] [--overworld] [--dungeons]',
+      'Usage: bun src/js/tools/dump_maps.ts <rom.nes> <out.zip> [--scale=2] [--seed=N] [--overworld] [--dungeons]',
     );
     process.exit(args.length < 2 ? 1 : 0);
   }
   const {readFileSync, writeFileSync} = await import('fs');
   const romPath = args[0];
   const outPath = args[1];
-  let scale = 4;
+  let scale = 2;
   let seed: number | undefined;
   let overworld = false;
   let dungeons = false;

@@ -41,7 +41,7 @@ Options
                      .apcrys file located at PATH.
   --dump-maps[=PATH] Dump area map pseudo-screenshot PNGs into a ZIP file.
                      If PATH is omitted, writes "<output>.maps.zip".
-  --dump-maps-scale=N Power-of-two scale-down factor for --dump-maps (default 4).
+  --dump-maps-scale=N Power-of-two scale-down factor for --dump-maps (default 2).
 
 Flags
   The randomizer supports a number of options, documented in detail
@@ -71,7 +71,7 @@ const main = (...args: string[]) => {
   let force = false;
   let apPatchPath = '';
   let dumpMaps: string | boolean = false;
-  let dumpMapsScale = 4;
+  let dumpMapsScale = 2;
   while (args[0] && args[0].startsWith('--')) {
     let arg = args.shift()!.substring(2);
     let value = undefined;

@@ -34,7 +34,7 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
         ? 'target/map-dumps'
         : process.env.DUMP_MAPS)
       : '';
-    const dumpScale = Number(process.env.DUMP_MAPS_SCALE || 4);
+    const dumpScale = Number(process.env.DUMP_MAPS_SCALE || 2);
 
     for (let seed = 1; seed <= 5; seed++) {
       const log: {spoiler?: any; rom?: Rom} = {};
@@ -149,7 +149,7 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
       },
     });
     const flags = FlagSet.fromConfig(gen).filterRandom(new Random(7));
-    const [shuffled] = await patch.shuffle(orig.slice(), 1, flags);
+    const [shuffled] = await patch.shuffle(orig.slice(), 2, flags);
     // 256KB CHR expansion when shuffleNpcs is enabled -> 786448 bytes
     expect(shuffled.length).toBe(786448);
   }, 20000);

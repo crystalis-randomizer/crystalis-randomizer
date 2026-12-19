@@ -27,6 +27,7 @@ import {
   MtSabreNorthShuffle,
   MtSabreWestShuffle,
 } from '../maze/mountain';
+import {SeaShuffle} from '../maze/sea';
 
 export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   // TODO - consolidate free flags?  Find a list of what's used...
@@ -181,6 +182,7 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     new MtHydraShuffle($.MtHydra),
     new MtSabreWestShuffle($.MtSabreWest_Lower, $.MtSabreWest_Upper),
     new MtSabreNorthShuffle($.MtSabreNorth_Main, $.MtSabreNorth_Middle),
+    new SeaShuffle($.AngrySea),
   );
   shuffles.shuffleAll();
   console.log(String(shuffles));

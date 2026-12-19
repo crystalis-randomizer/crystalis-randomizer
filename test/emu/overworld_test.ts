@@ -31,6 +31,7 @@ describeEmu('OverworldShuffle headless jsnesx verification', () => {
       [0x98, 0, 'Desert 2'],
       [0x42, 0, 'Lime Tree Valley'],
       [0x47, 0, 'Kirisa Meadow'],
+      [0x60, 0, 'Angry Sea'],
       [0x96, 0, 'Sahara Meadow'],
     ];
 

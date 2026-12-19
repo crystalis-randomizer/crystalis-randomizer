@@ -112,13 +112,24 @@ export class OverworldShuffle implements MazeShuffle {
     // 3. Transfer spawns (triggers, windmill objects, chests, NPCs) using both
     //    this.orig._exits and meta._exits.
     meta.transferSpawns(this.orig, this.lastRandom);
-    // 4. Update all partner locations to point back to meta's new exit positions.
+    // 4. Update all partner locations (and self-loops from Area Shuffle) to point
+    //    back to meta's new exit positions.
+    const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
+    for (const pe of this.placedExits) {
+      origToNew.set(`${pe.origPos}:${pe.origType}`, [pe.newPos, pe.newType]);
+    }
     for (const pe of this.placedExits) {
       const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
       if (!dest) continue;
       const [destLocPos, destType] = dest;
-      const destLoc = this.loc.rom.locations[destLocPos >>> 8];
-      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
+      const destLocId = destLocPos >>> 8;
+      if (destLocId === meta.id) {
+        const mapped = origToNew.get(`${destLocPos & 0xff}:${destType}`);
+        if (mapped) meta.setExitOneWay(mapped[0], mapped[1], [(meta.id << 8) | pe.newPos, pe.newType]);
+      } else {
+        const destLoc = this.loc.rom.locations[destLocId];
+        destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
+      }
     }
     this.loc.meta = meta;
   }

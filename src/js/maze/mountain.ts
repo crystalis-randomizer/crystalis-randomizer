@@ -495,12 +495,13 @@ export class MtHydraShuffle implements MazeShuffle {
     if (startPe) {
       const startKey = `${this.loc.id}:${startPe.newPos}`;
       const requiredKeys: string[] = [];
+      const cavePositions = new Set(placed.map(pe => pe.newPos));
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const p = (y << 4) | x;
           const scr = g.pinned.get(p);
           if (scr === ms.mountainFloatingIsland || scr === ms.mountainRiver) continue;
-          if (y === 0 && x > rx && !g.vEdge[0][x]) continue; // Flight-only floating-island ledge
+          if (y === 0 && x > rx && !g.vEdge[0][x] && !cavePositions.has(p)) continue; // Flight-only floating-island ledge
           if (scr || g.maskAt(x, y) !== P_NONE) {
             requiredKeys.push(`${this.loc.id}:${p}`);
           }

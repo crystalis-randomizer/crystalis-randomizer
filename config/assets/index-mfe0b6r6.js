@@ -1,1 +1,0 @@
-import"./check-pac3tnr8.js";import{__chunks}from"./check-86v90xzd.js";import"./check-2dvxb8pn.js";__chunks(import.meta.url,["mfe0b6r6","pac3tnr8","86v90xzd","2dvxb8pn","89qecgb5"],[["./index-mfe0b6r6.js",1,2,3],["./check-pac3tnr8.js"],["./check-86v90xzd.js",1],["./check-2dvxb8pn.js",1,2],["./vanillalabels-89qecgb5.js"]],0);

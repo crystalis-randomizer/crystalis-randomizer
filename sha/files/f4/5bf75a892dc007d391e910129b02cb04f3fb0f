@@ -1,0 +1,3 @@
+import"./check-pac3tnr8.js";import{__chunks}from"./check-cack80rr.js";import{loadRom}from"./check-hngy4sbn.js";__chunks(import.meta.url,["vnbtkqx0","pac3tnr8","cack80rr","hngy4sbn","89qecgb5"],[["./npcs-vnbtkqx0.js",1,2,3],["./check-pac3tnr8.js"],["./check-cack80rr.js",1],["./check-hngy4sbn.js",1,2],["./vanillalabels-89qecgb5.js"]],0);
+var run=async()=>{let showUnused=/unused/.test(window.location.hash),mixPalettes=/(-|no)pal/.test(window.location.hash),usedByTileset={};for(let i=128;i<176;i+=4)usedByTileset[i]=new Set;let rom=await loadRom(),s="";for(let npc of rom.npcs)if(npc.used)s+=`${npc.dump()}
+`;let out=document.createElement("pre");out.textContent=s,document.body.appendChild(out)};run();

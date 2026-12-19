@@ -17,7 +17,11 @@ import { PyramidShuffle } from '../maze/pyramid';
 import { wideArenaExits } from '../rom/screenfix';
 import { KarmineBasementShuffle, karmine } from '../maze/karmine';
 import { MazeShuffles } from '../maze/maze';
-import { OverworldShuffle } from '../maze/overworld';
+import {
+  CordelOverworldShuffle,
+  OverworldShuffle,
+  WaterfallOverworldShuffle,
+} from '../maze/overworld';
 
 export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   // TODO - consolidate free flags?  Find a list of what's used...
@@ -161,6 +165,8 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   );
   if (flags.config.maps.overworldMaps) shuffles.add(
     new OverworldShuffle($.ValleyOfWind),
+    new CordelOverworldShuffle($.CordelPlainWest, $.CordelPlainEast),
+    new WaterfallOverworldShuffle($.WaterfallValleyNorth, $.WaterfallValleySouth),
     new OverworldShuffle($.LimeTreeValley),
     new OverworldShuffle($.KirisaMeadow),
     new OverworldShuffle($.GoaValley),

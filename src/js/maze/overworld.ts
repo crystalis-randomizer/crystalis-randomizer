@@ -92,7 +92,7 @@ export class OverworldShuffle implements MazeShuffle {
     for (const pe of this.placedExits) {
       const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
       if (!dest) continue;
-      meta.setExit(pe.newPos, pe.newType, dest);
+      meta.setExitOneWay(pe.newPos, pe.newType, dest);
     }
     // 2. Transfer flags: preserve exit-attached custom flags (e.g. closed caves,
     //    windmill) by following each moved exit, and default any other custom:true
@@ -117,7 +117,7 @@ export class OverworldShuffle implements MazeShuffle {
       if (!dest) continue;
       const [destLocPos, destType] = dest;
       const destLoc = this.loc.rom.locations[destLocPos >>> 8];
-      destLoc.meta.setExit(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
+      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
     }
     this.loc.meta = meta;
   }
@@ -669,4 +669,700 @@ function range(lo: number, hi: number): number[] {
   const out: number[] = [];
   for (let i = lo; i <= hi; i++) out.push(i);
   return out;
+}
+
+function standardPoolFor(ts: Metatileset, mask: number): Metascreen[] {
+  const ms = ts.rom.metascreens;
+  const raw: Metascreen[] = [];
+  switch (mask) {
+    case MASK_MMMM: raw.push(ms.overworldEmpty); break;
+    case MASK_OOOO:
+      if (hasScreen(ts, ms.open)) raw.push(ms.open, ms.open);
+      if (hasScreen(ts, ms.quicksandOpen)) raw.push(ms.quicksandOpen);
+      if (hasScreen(ts, ms.open_trees)) raw.push(ms.open_trees);
+      break;
+    case MASK_MMMO: raw.push(ms.cornerNW); break;
+    case MASK_MMOM: raw.push(ms.cornerNE, ms.cornerNE_flowers); break;
+    case MASK_MOMM: raw.push(ms.cornerSW); break;
+    case MASK_OMMM: raw.push(ms.cornerSE); break;
+    case MASK_MMOO: raw.push(ms.boundaryN_trees); break;
+    case MASK_OOMM: raw.push(ms.boundaryS, ms.boundaryS_rocks); break;
+    case MASK_MOMO: raw.push(ms.boundaryW, ms.boundaryW_trees); break;
+    case MASK_OMOM: raw.push(ms.boundaryE, ms.boundaryE_rocks); break;
+    case MASK_MOOO: raw.push(ms.bendNW, ms.bendNW_trees); break;
+    case MASK_OMOO: raw.push(ms.bendNE, ms.bendNE_grassRocks); break;
+    case MASK_OOMO: raw.push(ms.bendWS); break;
+    case MASK_OOOM: raw.push(ms.bendSE, ms.bendSE_longGrass); break;
+  }
+  return raw.filter(s => hasScreen(ts, s));
+}
+
+/**
+ * Seamless-pair overworld shuffler for Cordel Plains ($14 West + $15 East, 8x8).
+ * Carves an L-shaped river with a wooden bridge (seamless transition) and an ice
+ * bridge (wall/bridge spawn), pins all 7 external exits, encroaches mountains,
+ * and keeps both halves synced on the identical 8x8 screen grid.
+ */
+export class CordelOverworldShuffle implements MazeShuffle {
+  readonly origWest: Metalocation;
+  readonly origEast: Metalocation;
+  meta: Metalocation | undefined = undefined;
+  metaEast: Metalocation | undefined = undefined;
+  attempt = 0;
+  readonly maxAttempts = 200;
+
+  private placedExits: PlacedExit[] = [];
+  private seamlessPos: Pos = 0;
+  private lastRandom!: Random;
+
+  constructor(readonly locWest: Location, readonly locEast: Location) {
+    this.origWest = locWest.meta;
+    this.origEast = locEast.meta;
+  }
+
+  get badness(): number {
+    return this.attempt / this.maxAttempts;
+  }
+
+  toString(): string {
+    return `CordelOverworldShuffle(${this.locWest}, ${this.locEast}): ${this.attempt}/${this.maxAttempts}`;
+  }
+
+  shuffle(random: Random): void {
+    this.lastRandom = random;
+    this.meta = undefined;
+    this.metaEast = undefined;
+    for (this.attempt = 1; this.attempt <= this.maxAttempts; this.attempt++) {
+      const built = this.tryBuild(random);
+      if (built) {
+        [this.meta, this.metaEast] = built;
+        return;
+      }
+    }
+    throw new Error(`CordelOverworldShuffle failed after ${this.maxAttempts} attempts`);
+  }
+
+  finish(): void {
+    const west = this.meta;
+    const east = this.metaEast;
+    if (!west || !east) return;
+
+    // Sync external exits between West and East first (shuffleAreas only updates
+    // West for x<=4 and East for x>=5, and standardMapEdits adds East Cave 3 to East).
+    this.origEast.reconcileExits(this.origWest);
+    const origExits = new Map<string, readonly [number, ConnectionType]>();
+    for (const m of [this.origWest, this.origEast]) {
+      for (const [pos, type, dest] of m.exits()) {
+        if (!type.startsWith('seamless') && !origExits.has(`${pos}:${type}`)) {
+          origExits.set(`${pos}:${type}`, dest);
+        }
+      }
+    }
+
+    // 1. Populate exits on both West and East while originals are still intact.
+    for (const pe of this.placedExits) {
+      const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
+      if (!dest) continue;
+      west.setExitOneWay(pe.newPos, pe.newType, dest);
+      east.setExitOneWay(pe.newPos, pe.newType, dest);
+    }
+    west.setExitOneWay(this.seamlessPos, 'seamless:down', [(east.id << 8) | this.seamlessPos, 'seamless:up']);
+    east.setExitOneWay(this.seamlessPos, 'seamless:up', [(west.id << 8) | this.seamlessPos, 'seamless:down']);
+
+    // 2. Transfer flags: preserve freeFlags (ice bridge flag) & custom:true caves.
+    west.freeFlags = new Set(this.origWest.freeFlags);
+    east.freeFlags = new Set(this.origEast.freeFlags);
+    for (const pe of this.placedExits) {
+      const wf = this.origWest.customFlags.get(pe.origPos);
+      if (wf) west.customFlags.set(pe.newPos, wf);
+      const ef = this.origEast.customFlags.get(pe.origPos);
+      if (ef) east.customFlags.set(pe.newPos, ef);
+    }
+    for (const m of [west, east]) {
+      for (const pos of m.allPos()) {
+        if (m.get(pos).flag === 'custom:true' && !m.customFlags.has(pos)) {
+          m.customFlags.set(pos, this.locWest.rom.flags.AlwaysTrue);
+        }
+      }
+    }
+
+    // 3. Transfer spawns for both halves (West: ice bridge; East: grass chest + Teleport trigger).
+    west.transferSpawns(this.origWest, this.lastRandom);
+    east.transferSpawns(this.origEast, this.lastRandom);
+
+    // 4. Update partner locations to point back to the moved exits (preserving whether
+    //    the partner originally targeted West or East).
+    for (const pe of this.placedExits) {
+      const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
+      if (!dest) continue;
+      const [destLocPos, destType] = dest;
+      const destLoc = this.locWest.rom.locations[destLocPos >>> 8];
+      const existingBack = destLoc.meta.getExit(destLocPos & 0xff, destType);
+      const targetLocId = existingBack ? (existingBack[0] >>> 8) : west.id;
+      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(targetLocId << 8) | pe.newPos, pe.newType]);
+    }
+
+    this.locWest.meta = west;
+    this.locEast.meta = east;
+  }
+
+  private tryBuild(random: Random): [Metalocation, Metalocation] | undefined {
+    const ts = this.origWest.tileset;
+    const ms = this.locWest.rom.metascreens;
+    const w = this.origWest.width;  // 8
+    const h = this.origWest.height; // 8
+
+    const corners: number[][] = Array.from({length: h + 1}, (_, y) =>
+      Array.from({length: w + 1}, (_, x) =>
+        (y === 0 || y === h || x === 0 || x === w) ? 0 : 1
+      )
+    );
+    const pinnedCorners = new Set<number>();
+    const pinnedScreens = new Map<Pos, Metascreen>();
+    const placedExits: PlacedExit[] = [];
+
+    const pinCorner = (cx: number, cy: number, val: number): boolean => {
+      const k = (cy << 4) | cx;
+      if (pinnedCorners.has(k) && corners[cy][cx] !== val) return false;
+      corners[cy][cx] = val;
+      pinnedCorners.add(k);
+      return true;
+    };
+
+    const pinScreenMask = (sx: number, sy: number, mask: number, scr: Metascreen): boolean => {
+      const pos = (sy << 4) | sx;
+      if (pinnedScreens.has(pos)) return false;
+      const checks: Array<[number, number, number]> = [
+        [sx, sy, (mask >> 3) & 1],
+        [sx + 1, sy, (mask >> 2) & 1],
+        [sx, sy + 1, (mask >> 1) & 1],
+        [sx + 1, sy + 1, mask & 1],
+      ];
+      for (const [cx, cy, v] of checks) {
+        if (cx < 0 || cx > w || cy < 0 || cy > h) return false;
+        const k = (cy << 4) | cx;
+        if (pinnedCorners.has(k) && corners[cy][cx] !== v) return false;
+        if ((cx === 0 || cx === w || cy === 0 || cy === h) && v !== 0) return false;
+      }
+      for (const [cx, cy, v] of checks) pinCorner(cx, cy, v);
+      pinnedScreens.set(pos, scr);
+      return true;
+    };
+
+    const maskAt = (sx: number, sy: number): number =>
+      (corners[sy][sx] << 3) |
+      (corners[sy][sx + 1] << 2) |
+      (corners[sy + 1][sx] << 1) |
+      corners[sy + 1][sx + 1];
+
+    // 1. Carve an L-shaped river:
+    //    (rx, ry) = riverBendSE -> east to (w-1, ry) riverBoundaryE_waterfall (with 1 woodenBridge)
+    //                           -> south to (rx, h-1) riverBoundaryS_waterfall (with 1 riverNS_bridge)
+    const rx = 2 + random.nextInt(Math.max(1, w - 5)); // 2..4
+    const ry = 2 + random.nextInt(Math.max(1, h - 5)); // 2..4
+    const woodenBx = rx + 1 + random.nextInt(w - 2 - rx); // rx+1 .. w-2
+    const iceBy = ry + 1 + random.nextInt(h - 2 - ry);    // ry+1 .. h-2
+
+    if (!pinScreenMask(rx, ry, MASK_OOOO, ms.riverBendSE)) return undefined;
+    for (let x = rx + 1; x <= w - 2; x++) {
+      const scr = x === woodenBx ? ms.riverWE_woodenBridge : ms.riverWE;
+      if (!pinScreenMask(x, ry, MASK_OOOO, scr)) return undefined;
+    }
+    if (!pinScreenMask(w - 1, ry, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
+
+    for (let y = ry + 1; y <= h - 2; y++) {
+      const scr = y === iceBy ? ms.riverNS_bridge : ms.riverNS;
+      if (!pinScreenMask(rx, y, MASK_OOOO, scr)) return undefined;
+    }
+    if (!pinScreenMask(rx, h - 1, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
+
+    const seamlessPos = (ry << 4) | woodenBx;
+
+    // 2. Pin all external exits from both origWest and origEast (deduped).
+    this.origEast.reconcileExits(this.origWest);
+    const exits: Array<{pos: Pos; type: ConnectionType; origScr: Metascreen}> = [];
+    const seenExit = new Set<string>();
+    for (const m of [this.origWest, this.origEast]) {
+      for (const [pos, type] of m.exits()) {
+        if (type.startsWith('seamless')) continue;
+        const k = `${pos}:${type}`;
+        if (seenExit.has(k)) continue;
+        seenExit.add(k);
+        exits.push({pos, type, origScr: m.get(pos)});
+      }
+    }
+
+    const deferredCaves: Array<{pos: Pos; type: ConnectionType}> = [];
+    for (const ex of random.shuffle(exits)) {
+      if (ex.type === 'edge:top') {
+        let ok = false;
+        for (const x of random.shuffle(range(1, w - 2))) {
+          if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
+            placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'edge:bottom') {
+        let ok = false;
+        for (const x of random.shuffle(range(1, w - 2))) {
+          if (x === rx) continue;
+          if (pinScreenMask(x, h - 1, MASK_OOMM, ms.exitS)) {
+            placedExits.push({
+              origPos: ex.pos, origType: ex.type,
+              newPos: ((h - 1) << 4) | x, newType: 'edge:bottom',
+            });
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'edge:right') {
+        let ok = false;
+        for (const y of random.shuffle(range(1, h - 2))) {
+          if (y === ry) continue;
+          if (pinScreenMask(w - 1, y, MASK_OMOM, ms.exitE)) {
+            placedExits.push({
+              origPos: ex.pos, origType: ex.type,
+              newPos: (y << 4) | (w - 1), newType: 'edge:right',
+            });
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'edge:left') {
+        let ok = false;
+        if (ex.origScr === ms.exitW_southwest && pinScreenMask(0, h - 1, MASK_MOMM, ms.exitW_southwest)) {
+          placedExits.push({
+            origPos: ex.pos, origType: ex.type,
+            newPos: (h - 1) << 4, newType: 'edge:left',
+          });
+          ok = true;
+        }
+        if (!ok) {
+          for (const y of random.shuffle(range(1, h - 2))) {
+            if (pinScreenMask(0, y, MASK_MOMO, ms.townExitW)) {
+              placedExits.push({
+                origPos: ex.pos, origType: ex.type,
+                newPos: y << 4, newType: 'edge:left',
+              });
+              ok = true;
+              break;
+            }
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'cave') {
+        deferredCaves.push(ex);
+      } else {
+        return undefined;
+      }
+    }
+
+    // 3. Encroach unpinned mountains while keeping all non-empty screens connected
+    //    and zero diagonal saddles.
+    let origNonEmpty = 0;
+    for (const pos of this.origWest.allPos()) {
+      if (!this.origWest.get(pos).isEmpty()) origNonEmpty++;
+    }
+    const targetOpen = Math.max(30, origNonEmpty - 4 + random.nextInt(9));
+    const countOpen = () => {
+      let c = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (maskAt(x, y) !== MASK_MMMM) c++;
+      return c;
+    };
+    const isConnected = () => {
+      const openCells: number[] = [];
+      const openSet = new Set<number>();
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (maskAt(x, y) !== MASK_MMMM) {
+            const p = (y << 4) | x;
+            openCells.push(p);
+            openSet.add(p);
+          }
+        }
+      }
+      if (openCells.length <= 1) return true;
+      const seen = new Set<number>([openCells[0]]);
+      const q = [openCells[0]];
+      while (q.length) {
+        const cur = q.pop()!;
+        const cx = cur & 0xf, cy = cur >>> 4;
+        const m = maskAt(cx, cy);
+        if (cx + 1 < w && (m & 0b0101)) { const nb = (cy << 4) | (cx + 1); if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); q.push(nb); } }
+        if (cx > 0 && (m & 0b1010)) { const nb = (cy << 4) | (cx - 1); if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); q.push(nb); } }
+        if (cy + 1 < h && (m & 0b0011)) { const nb = ((cy + 1) << 4) | cx; if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); q.push(nb); } }
+        if (cy > 0 && (m & 0b1100)) { const nb = ((cy - 1) << 4) | cx; if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); q.push(nb); } }
+      }
+      return seen.size === openCells.length;
+    };
+
+    for (let step = 0; step < w * h * 2 && countOpen() > targetOpen; step++) {
+      const cands: Array<[number, number]> = [];
+      for (let cy = 1; cy < h; cy++) {
+        for (let cx = 1; cx < w; cx++) {
+          if (corners[cy][cx] !== 1 || pinnedCorners.has((cy << 4) | cx)) continue;
+          cands.push([cx, cy]);
+        }
+      }
+      if (!cands.length) break;
+      let flipped = false;
+      for (const [cx, cy] of random.shuffle(cands)) {
+        corners[cy][cx] = 0;
+        let ok = true;
+        for (let dy = -1; dy <= 0 && ok; dy++) {
+          for (let dx = -1; dx <= 0 && ok; dx++) {
+            const sx = cx + dx, sy = cy + dy;
+            if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+            if (isSaddle(maskAt(sx, sy)) || pinnedScreens.has((sy << 4) | sx)) ok = false;
+          }
+        }
+        if (ok && !isConnected()) ok = false;
+        if (ok) { flipped = true; break; }
+        corners[cy][cx] = 1;
+      }
+      if (!flipped) break;
+    }
+
+    // 4. Place deferred caves.
+    for (const ex of deferredCaves) {
+      const slots: Array<{pos: Pos; scr: Metascreen}> = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const pos = (y << 4) | x;
+          if (pinnedScreens.has(pos)) continue;
+          const m = maskAt(x, y);
+          if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos, scr: ms.boundaryN_cave});
+          if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos, scr: ms.boundaryW_cave});
+          if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos, scr: ms.boundaryE_cave});
+          if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos, scr: ms.cornerSE_cave});
+        }
+      }
+      if (!slots.length) return undefined;
+      const pick = random.pick(slots);
+      pinnedScreens.set(pick.pos, pick.scr);
+      placedExits.push({origPos: ex.pos, origType: ex.type, newPos: pick.pos, newType: 'cave'});
+    }
+
+    // 5. Stamp 1x2 longGrass patches on unpinned OOOO screens.
+    if (hasScreen(ts, ms.longGrassN) && hasScreen(ts, ms.longGrassS)) {
+      const starts: Array<[number, number]> = [];
+      for (let y = 1; y <= h - 3; y++) for (let x = 1; x <= w - 2; x++) starts.push([x, y]);
+      for (const [x, y] of random.shuffle(starts)) {
+        const pN = (y << 4) | x, pS = ((y + 1) << 4) | x;
+        if (!pinnedScreens.has(pN) && !pinnedScreens.has(pS) &&
+            maskAt(x, y) === MASK_OOOO && maskAt(x, y + 1) === MASK_OOOO &&
+            random.next() < 0.45) {
+          pinnedScreens.set(pN, ms.longGrassN);
+          pinnedScreens.set(pS, ms.longGrassS);
+        }
+      }
+    }
+
+    // 6. Populate identical screen grids for both West ($14) and East ($15).
+    const west = new Metalocation(this.locWest.id, ts, h, w);
+    const east = new Metalocation(this.locEast.id, ts, h, w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const pos = (y << 4) | x;
+        let scr = pinnedScreens.get(pos);
+        if (!scr) {
+          const pool = standardPoolFor(ts, maskAt(x, y));
+          if (!pool.length) return undefined;
+          scr = random.pick(pool);
+        }
+        west.set(pos, scr);
+        east.set(pos, scr);
+      }
+    }
+
+    this.placedExits = placedExits;
+    this.seamlessPos = seamlessPos;
+    return [west, east];
+  }
+}
+
+/**
+ * Seamless-pair overworld shuffler for Waterfall Valley ($40 North + $41 South, 5x9).
+ * Splits the 5x9 map into North (rows 0..3) and South (rows 5..8) basins connected
+ * by a randomized chokepoint valleyBridge on row 4, preserving Portoa's slope/bridge
+ * and both north & south rivers with their ice bridges.
+ */
+export class WaterfallOverworldShuffle implements MazeShuffle {
+  readonly origNorth: Metalocation;
+  readonly origSouth: Metalocation;
+  meta: Metalocation | undefined = undefined;
+  metaSouth: Metalocation | undefined = undefined;
+  attempt = 0;
+  readonly maxAttempts = 200;
+
+  private placedNorth: PlacedExit[] = [];
+  private placedSouth: PlacedExit[] = [];
+  private seamlessPos: Pos = 0x42;
+  private lastRandom!: Random;
+
+  constructor(readonly locNorth: Location, readonly locSouth: Location) {
+    this.origNorth = locNorth.meta;
+    this.origSouth = locSouth.meta;
+  }
+
+  get badness(): number {
+    return this.attempt / this.maxAttempts;
+  }
+
+  toString(): string {
+    return `WaterfallOverworldShuffle(${this.locNorth}, ${this.locSouth}): ${this.attempt}/${this.maxAttempts}`;
+  }
+
+  shuffle(random: Random): void {
+    this.lastRandom = random;
+    this.meta = undefined;
+    this.metaSouth = undefined;
+    for (this.attempt = 1; this.attempt <= this.maxAttempts; this.attempt++) {
+      const built = this.tryBuild(random);
+      if (built) {
+        [this.meta, this.metaSouth] = built;
+        return;
+      }
+    }
+    throw new Error(`WaterfallOverworldShuffle failed after ${this.maxAttempts} attempts`);
+  }
+
+  finish(): void {
+    const north = this.meta;
+    const south = this.metaSouth;
+    if (!north || !south) return;
+
+    const origNorthExits = new Map<string, readonly [number, ConnectionType]>();
+    for (const [pos, type, dest] of this.origNorth.exits()) {
+      if (!type.startsWith('seamless')) origNorthExits.set(`${pos}:${type}`, dest);
+    }
+    const origSouthExits = new Map<string, readonly [number, ConnectionType]>();
+    for (const [pos, type, dest] of this.origSouth.exits()) {
+      if (!type.startsWith('seamless')) origSouthExits.set(`${pos}:${type}`, dest);
+    }
+
+    for (const pe of this.placedNorth) {
+      const dest = origNorthExits.get(`${pe.origPos}:${pe.origType}`);
+      if (dest) north.setExitOneWay(pe.newPos, pe.newType, dest);
+    }
+    for (const pe of this.placedSouth) {
+      const dest = origSouthExits.get(`${pe.origPos}:${pe.origType}`);
+      if (dest) south.setExitOneWay(pe.newPos, pe.newType, dest);
+    }
+    north.setExitOneWay(this.seamlessPos, 'seamless:down', [(south.id << 8) | this.seamlessPos, 'seamless:up']);
+    south.setExitOneWay(this.seamlessPos, 'seamless:up', [(north.id << 8) | this.seamlessPos, 'seamless:down']);
+
+    north.freeFlags = new Set(this.origNorth.freeFlags);
+    south.freeFlags = new Set(this.origSouth.freeFlags);
+    for (const pe of this.placedNorth) {
+      const f = this.origNorth.customFlags.get(pe.origPos);
+      if (f) north.customFlags.set(pe.newPos, f);
+    }
+    for (const pe of this.placedSouth) {
+      const f = this.origSouth.customFlags.get(pe.origPos);
+      if (f) south.customFlags.set(pe.newPos, f);
+    }
+    for (const m of [north, south]) {
+      for (const pos of m.allPos()) {
+        if (m.get(pos).flag === 'custom:true' && !m.customFlags.has(pos)) {
+          m.customFlags.set(pos, this.locNorth.rom.flags.AlwaysTrue);
+        }
+      }
+    }
+
+    north.transferSpawns(this.origNorth, this.lastRandom);
+    south.transferSpawns(this.origSouth, this.lastRandom);
+
+    for (const pe of this.placedNorth) {
+      const dest = origNorthExits.get(`${pe.origPos}:${pe.origType}`);
+      if (!dest) continue;
+      const [destLocPos, destType] = dest;
+      const destLoc = this.locNorth.rom.locations[destLocPos >>> 8];
+      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(north.id << 8) | pe.newPos, pe.newType]);
+    }
+    for (const pe of this.placedSouth) {
+      const dest = origSouthExits.get(`${pe.origPos}:${pe.origType}`);
+      if (!dest) continue;
+      const [destLocPos, destType] = dest;
+      const destLoc = this.locSouth.rom.locations[destLocPos >>> 8];
+      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(south.id << 8) | pe.newPos, pe.newType]);
+    }
+
+    this.locNorth.meta = north;
+    this.locSouth.meta = south;
+  }
+
+  private tryBuild(random: Random): [Metalocation, Metalocation] | undefined {
+    const ts = this.origNorth.tileset;
+    const ms = this.locNorth.rom.metascreens;
+    const w = this.origNorth.width;  // 5
+    const h = this.origNorth.height; // 9
+    if (w !== 5 || h !== 9) return undefined;
+
+    // Corners: row 4 is the mountain ridge (corners[4] and corners[5] all 0),
+    // dividing North basin (rows 0..3) and South basin (rows 5..8).
+    const corners: number[][] = Array.from({length: h + 1}, (_, y) =>
+      Array.from({length: w + 1}, (_, x) =>
+        (y === 0 || y === 4 || y === 5 || y === h || x === 0 || x === w) ? 0 : 1
+      )
+    );
+    const pinnedCorners = new Set<number>();
+    const pinnedScreens = new Map<Pos, Metascreen>();
+
+    const pinCorner = (cx: number, cy: number, val: number): boolean => {
+      const k = (cy << 4) | cx;
+      if (pinnedCorners.has(k) && corners[cy][cx] !== val) return false;
+      corners[cy][cx] = val;
+      pinnedCorners.add(k);
+      return true;
+    };
+    const pinScreenMask = (sx: number, sy: number, mask: number, scr: Metascreen): boolean => {
+      const pos = (sy << 4) | sx;
+      if (pinnedScreens.has(pos)) return false;
+      const checks: Array<[number, number, number]> = [
+        [sx, sy, (mask >> 3) & 1],
+        [sx + 1, sy, (mask >> 2) & 1],
+        [sx, sy + 1, (mask >> 1) & 1],
+        [sx + 1, sy + 1, mask & 1],
+      ];
+      for (const [cx, cy, v] of checks) {
+        if (cx < 0 || cx > w || cy < 0 || cy > h) return false;
+        const k = (cy << 4) | cx;
+        if (pinnedCorners.has(k) && corners[cy][cx] !== v) return false;
+        if ((cx === 0 || cx === w || cy === 0 || cy === 4 || cy === 5 || cy === h) && v !== 0) return false;
+      }
+      for (const [cx, cy, v] of checks) pinCorner(cx, cy, v);
+      pinnedScreens.set(pos, scr);
+      return true;
+    };
+    const maskAt = (sx: number, sy: number): number =>
+      (corners[sy][sx] << 3) | (corners[sy][sx + 1] << 2) |
+      (corners[sy + 1][sx] << 1) | corners[sy + 1][sx + 1];
+
+    // 1. Pick north river column nrx in {2, 3} and valleyBridge column bx in {1, 2, 3} != nrx.
+    const nrx = random.pick([2, 3]);
+    const bx = random.pick([1, 2, 3].filter(c => c !== nrx));
+    const seamlessPos = (4 << 4) | bx;
+
+    // Pin chokepoint valleyBridge on row 4 with exitS above (row 3) and exitN below (row 5).
+    pinnedScreens.set(seamlessPos, ms.valleyBridge);
+    if (!pinScreenMask(bx, 3, MASK_OOMM, ms.exitS)) return undefined;
+    if (!pinScreenMask(bx, 5, MASK_MMOO, ms.exitN)) return undefined;
+
+    // 2. Pin North basin Portoa column (col 0, rows 0..2) + river connecting to nrx.
+    //    (0,0) caveAbovePortoa (MMMM)
+    //    (0,1) slopeAbovePortoa (MOMO -> corners (1,1)=1, (1,2)=1)
+    //    (0,2) bridgeToPortoa (MOMO -> corners (1,2)=1, (1,3)=1)
+    pinnedScreens.set(0x00, ms.caveAbovePortoa);
+    pinCorner(0, 0, 0); pinCorner(1, 0, 0); pinCorner(0, 1, 0);
+    if (!pinScreenMask(0, 1, MASK_MOMO, ms.slopeAbovePortoa)) return undefined;
+    if (!pinScreenMask(0, 2, MASK_MOMO, ms.bridgeToPortoa)) return undefined;
+    for (let x = 1; x < nrx; x++) {
+      if (!pinScreenMask(x, 2, MASK_OOOO, ms.riverWE)) return undefined;
+    }
+    if (!pinScreenMask(nrx, 0, MASK_MMOO, ms.boundaryN_waterfallCave)) return undefined;
+    if (!pinScreenMask(nrx, 1, MASK_OOOO, ms.riverNS_bridge)) return undefined;
+    if (!pinScreenMask(nrx, 2, MASK_OOOO, ms.riverBranchNWS)) return undefined;
+    if (!pinScreenMask(nrx, 3, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
+
+    // Wire North exits.
+    const placedNorth: PlacedExit[] = [];
+    const northDeferredCaves: Array<{pos: Pos; type: ConnectionType}> = [];
+    for (const [pos, type] of this.origNorth.exits()) {
+      if (type.startsWith('seamless')) continue;
+      const scr = this.origNorth.get(pos);
+      if (scr === ms.caveAbovePortoa) {
+        placedNorth.push({origPos: pos, origType: type, newPos: 0x00, newType: type});
+      } else if (scr === ms.bridgeToPortoa) {
+        placedNorth.push({origPos: pos, origType: type, newPos: 0x20, newType: type});
+      } else if (scr === ms.boundaryN_waterfallCave) {
+        placedNorth.push({origPos: pos, origType: type, newPos: nrx, newType: type});
+      } else if (type === 'cave') {
+        northDeferredCaves.push({pos, type});
+      } else {
+        return undefined;
+      }
+    }
+
+    // 3. Pin South basin (rows 5..8): river at srx in {1, 2, 3} with ice bridge at row 7.
+    const srx = random.pick([1, 2, 3]);
+    if (!pinScreenMask(srx, 6, MASK_OOOO, ms.riverBendSE)) return undefined;
+    for (let x = srx + 1; x <= 3; x++) {
+      if (!pinScreenMask(x, 6, MASK_OOOO, ms.riverWE)) return undefined;
+    }
+    if (!pinScreenMask(4, 6, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
+    if (!pinScreenMask(srx, 7, MASK_OOOO, ms.riverNS_bridge)) return undefined;
+    if (!pinScreenMask(srx, 8, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
+
+    // Wire South exits (Lime Tree Valley edge:left + Kirisa Plant Cave 1 cave).
+    const placedSouth: PlacedExit[] = [];
+    const southDeferredCaves: Array<{pos: Pos; type: ConnectionType}> = [];
+    for (const [pos, type] of this.origSouth.exits()) {
+      if (type.startsWith('seamless')) continue;
+      if (type === 'edge:left') {
+        if (!pinScreenMask(0, 8, MASK_MOMM, ms.exitW_southwest)) return undefined;
+        placedSouth.push({origPos: pos, origType: type, newPos: 0x80, newType: 'edge:left'});
+      } else if (type === 'cave') {
+        southDeferredCaves.push({pos, type});
+      } else {
+        return undefined;
+      }
+    }
+
+    // 4. Place deferred caves in North (rows 0..3) and South (rows 5..8).
+    const placeCavesInRows = (
+      caves: Array<{pos: Pos; type: ConnectionType}>,
+      yMin: number,
+      yMax: number,
+      out: PlacedExit[],
+    ): boolean => {
+      for (const ex of caves) {
+        const slots: Array<{pos: Pos; scr: Metascreen}> = [];
+        for (let y = yMin; y <= yMax; y++) {
+          for (let x = 0; x < w; x++) {
+            const p = (y << 4) | x;
+            if (pinnedScreens.has(p)) continue;
+            const m = maskAt(x, y);
+            if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos: p, scr: ms.boundaryN_cave});
+            if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos: p, scr: ms.boundaryW_cave});
+            if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos: p, scr: ms.boundaryE_cave});
+            if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos: p, scr: ms.cornerSE_cave});
+          }
+        }
+        if (!slots.length) return false;
+        const pick = random.pick(slots);
+        pinnedScreens.set(pick.pos, pick.scr);
+        out.push({origPos: ex.pos, origType: ex.type, newPos: pick.pos, newType: 'cave'});
+      }
+      return true;
+    };
+    if (!placeCavesInRows(northDeferredCaves, 0, 3, placedNorth)) return undefined;
+    if (!placeCavesInRows(southDeferredCaves, 5, 8, placedSouth)) return undefined;
+
+    // 5. Populate identical 5x9 grids for North ($40) and South ($41).
+    const north = new Metalocation(this.locNorth.id, ts, h, w);
+    const south = new Metalocation(this.locSouth.id, ts, h, w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const pos = (y << 4) | x;
+        let scr = pinnedScreens.get(pos);
+        if (!scr) {
+          const pool = standardPoolFor(ts, maskAt(x, y));
+          if (!pool.length) return undefined;
+          scr = random.pick(pool);
+        }
+        north.set(pos, scr);
+        south.set(pos, scr);
+      }
+    }
+
+    this.placedNorth = placedNorth;
+    this.placedSouth = placedSouth;
+    this.seamlessPos = seamlessPos;
+    return [north, south];
+  }
 }

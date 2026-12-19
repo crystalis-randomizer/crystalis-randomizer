@@ -415,7 +415,7 @@ export abstract class DataTuple implements Iterable<number> {
   }
 
   clone(): this {
-    return new (this.constructor as any)(this.data);
+    return new (this.constructor as any)([...this.data]);
   }
 
   protected prop(...bits: [number, number?, number?][]): number {

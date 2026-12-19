@@ -17,6 +17,10 @@ describeEmu('OverworldShuffle headless jsnesx verification', () => {
     // to verify screen rendering, collisions, and zero CPU faults.
     const targets: Array<[number, number, string]> = [
       [0x03, 0, 'Valley of Wind'],
+      [0x14, 0, 'Cordel Plain West'],
+      [0x15, 0, 'Cordel Plain East'],
+      [0x40, 0, 'Waterfall Valley North'],
+      [0x41, 0, 'Waterfall Valley South'],
       [0x78, 0, 'Goa Valley'],
       [0x90, 0, 'Desert 1'],
       [0x98, 0, 'Desert 2'],

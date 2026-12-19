@@ -18,7 +18,41 @@ export function shuffleMonsters(rom: Rom, flags: FlagSet, random: Random, fromAr
     if (loc.used) pool.populate(loc);
   }
   pool.shuffle(random, graphics, fromArchipelago);
+  // Locations with 4+ walls/bridges (e.g., Oasis Cave Main, Goa Fortress - Sabera)
+  // stream their walls lazily into slots $1a..$1d, freeing normal slots $0d..$19
+  // for additional enemies cloned from the location's already-shuffled pool.
+  populateLazyWallDungeons(rom, random);
   // console.log(`report: ${JSON.stringify(report, null, 2)}`);
+}
+
+function populateLazyWallDungeons(rom: Rom, random: Random): void {
+  for (const loc of rom.locations) {
+    if (!loc?.used) continue;
+    const walls = loc.spawns.filter(s => s.isWall());
+    if (walls.length < 4) continue;
+    const normal = loc.spawns.filter(s => !s.isWall());
+    const targetNormal = 11; // leave 2 slots of headroom below $1a
+    if (normal.length >= targetNormal) continue;
+    const templates = normal.filter(s => {
+      if (!s.used || !s.isMonster()) return false;
+      const meta = SCALED_MONSTERS.get(s.monsterId);
+      return meta?.type === 'm' && loc.rom.objects[s.monsterId] instanceof Monster;
+    });
+    if (!templates.length) continue;
+    const placer = loc.monsterPlacer(random);
+    const toAdd = targetNormal - normal.length;
+    for (let i = 0; i < toAdd; i++) {
+      const tpl = templates[i % templates.length];
+      const monster = loc.rom.objects[tpl.monsterId] as Monster;
+      const pos = placer(monster);
+      if (pos == null) break;
+      const clone = tpl.clone();
+      clone.screen = pos >>> 8;
+      clone.tile = pos & 0xff;
+      clone.timed = false;
+      loc.spawns.push(clone);
+    }
+  }
 }
 
 interface MonsterConstraint {

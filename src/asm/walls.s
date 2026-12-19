@@ -79,3 +79,164 @@ SpawnWall:
 .reloc
 WallElements:
   .byte $0e,$0d,$0b,$07
+
+
+;;; ====================================================================
+;;; Lazy Off-Screen Wall/Bridge Eviction & Streaming
+;;; ====================================================================
+;;; Locations with 4+ walls/bridges split them out of the normal $0d..$19
+;;; spawn slots and append them immediately after the $ff terminator in
+;;; NpcData[$6c], terminated by a second $ff.  Only walls/bridges within
+;;; the active 2x2 camera screen window ($03..$03+1, $05..$05+1) are
+;;; materialized into dedicated slots $1a..$1d.  Runs ONLY on room load
+;;; and camera screen-boundary crossing (5-17 cycles/frame otherwise).
+
+.org $e0bd ; in AnimateBackgroundAndRespawn, replacing `jsr AnimateBackground`
+  jsr AnimateBackgroundAndLazyWalls
+
+.reloc
+AnimateBackgroundAndLazyWalls:
+  jsr AnimateBackground
+  jmp MaybeUpdateLazyWalls
+
+.reloc
+InitLazyWalls:
+  ;; Called from CheckForNpcSpawn when ($10),y == #$ff.
+  ;; Check byte after $ff: if != $ff, lazy walls begin at Y+1.
+  iny
+  lda ($10),y
+  cmp #$ff
+  beq @None
+  sty LazyWallOffset
+  lda #$ff
+  sta LastWallCamX
+  lda #$00
+  sta LazyWallSlotIdx+0
+  sta LazyWallSlotIdx+1
+  sta LazyWallSlotIdx+2
+  sta LazyWallSlotIdx+3
+  rts
+@None:
+  lda #$00
+  sta LazyWallOffset
+  rts
+
+.reloc
+MaybeUpdateLazyWalls:
+  lda LazyWallOffset
+  beq @DoneEarly
+  lda $03               ; camera ScreenXHi
+  cmp LastWallCamX
+  bne @Update
+  lda $05               ; camera ScreenYHi
+  cmp LastWallCamY
+  bne @Update
+@DoneEarly:
+  rts
+@Update:
+  lda $03
+  sta LastWallCamX
+  lda $05
+  sta LastWallCamY
+  ;; 1. Evict any lazy wall in slots $1a..$1d that is dead or scrolled out of
+  ;;    the 2x2 camera screen window [$03..$03+1] x [$05..$05+1].
+  ldx #$1a
+@EvictLoop:
+  lda $04a0,x
+  beq @EvictClear
+  lda $90,x
+  sec
+  sbc $03
+  cmp #$02
+  bcs @EvictDo
+  lda $d0,x
+  sec
+  sbc $05
+  cmp #$02
+  bcc @EvictNext
+@EvictDo:
+  lda #$00
+  sta $04a0,x
+@EvictClear:
+  lda #$00
+  sta LazyWallSlotIdx-$1a,x
+@EvictNext:
+  inx
+  cpx #$1e
+  bne @EvictLoop
+  ;; 2. Bank in NpcData (Bank 6) and load NpcData[$6c] pointer into ($10).
+  jsr BankSwitch16k_Bank6
+  lda CurrentLocation
+  asl
+  tay
+  lda NpcData,y
+  sta $10
+  lda NpcData+1,y
+  sta $11
+  bcc +
+   lda NpcDataPart2,y
+   sta $10
+   lda NpcDataPart2+1,y
+   sta $11
++ lda $11
+  bpl @Done
+  ;; 3. Scan lazy wall entries starting at LazyWallOffset and spawn any
+  ;;    in-range wall not already active in $1a..$1d.
+  ldy LazyWallOffset
+@ScanLoop:
+  lda ($10),y           ; npc[0] = (sy << 4) | yt
+  cmp #$ff
+  beq @Done
+  lsr
+  lsr
+  lsr
+  lsr
+  sec
+  sbc $05
+  cmp #$02
+  bcs @Skip4
+  iny
+  lda ($10),y           ; npc[1] = (sx << 4) | xt
+  dey
+  lsr
+  lsr
+  lsr
+  lsr
+  and #$07
+  sec
+  sbc $03
+  cmp #$02
+  bcs @Skip4
+  ;; In range: check if already active in $1a..$1d and locate first free slot.
+  lda #$ff
+  sta $15
+  ldx #$1a
+@CheckSlot:
+  lda $04a0,x
+  beq @SlotFree
+  tya
+  cmp LazyWallSlotIdx-$1a,x
+  beq @Skip4
+  bne @NextSlot
+@SlotFree:
+  bit $15
+  bpl @NextSlot
+  stx $15
+@NextSlot:
+  inx
+  cpx #$1e
+  bne @CheckSlot
+  ldx $15
+  bmi @Skip4            ; all 4 wall slots currently occupied
+  tya
+  sta LazyWallSlotIdx-$1a,x
+  jsr TryNpcSpawn       ; reads 4 bytes at ($10),y and advances Y by 4
+  jmp @ScanLoop
+@Skip4:
+  iny
+  iny
+  iny
+  iny
+  jmp @ScanLoop
+@Done:
+  rts

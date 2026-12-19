@@ -817,8 +817,18 @@ export class Location extends Entity {
     const spritePat = this.spawns.length ? this.spritePatterns : [0xff, 0xff];
     const mapData: Expr[] = [];
     // write NPC data first, if present...
-    const npcData = [0, ...spritePal, ...spritePat,
-                     ...concatIterables(this.spawns), 0xff];
+    // Locations with 4+ walls/bridges split them into a lazy wall section after
+    // the $ff terminator (streamed on demand into slots $1a..$1d by walls.s),
+    // freeing slots $0d..$19 for enemies.
+    const wallSpawns = this.spawns.filter(s => s.isWall());
+    const normalSpawns = this.spawns.filter(s => !s.isWall());
+    const useLazyWalls = wallSpawns.length >= 4 && normalSpawns.length <= 13;
+    const npcData = useLazyWalls
+      ? [0, ...spritePal, ...spritePat,
+         ...concatIterables(normalSpawns), 0xff,
+         ...concatIterables(wallSpawns), 0xff]
+      : [0, ...spritePal, ...spritePat,
+         ...concatIterables(this.spawns), 0xff, 0xff];
     a.segment('0c', '0d');
     a.reloc(`NpcData_${id}`);
     const $npcData = a.pc();

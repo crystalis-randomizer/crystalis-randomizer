@@ -16,10 +16,13 @@
 
 FREE "fe" [$ca2e, $ca5f)
 
-.reloc                               ; smudge from $3ca2e to $3ca5f
+.reloc                               ; smudge from $3ca2e to $3ca31
 OVERRIDE
 MainGameModeJump_01_LocationChange:
         <@3ca2e _3e3e9@>
+;;; smudge off
+        jsr MaybeUpdateLazyWalls
+;;; smudge from $3ca31 to $3ca5f
         <@3ca31@> ; 8000 -> 34000
         <@3ca33 BankSwitch8k_8000@>
         <@3ca36@> ; object = player
@@ -92,8 +95,10 @@ WarpMenuNametableData:
 ;;; Code to run on new location just before spawning NPCs
 ;;; TODO - this might want to move out to a different file?
 LocationChangePreSpawnHook:
+  <@37cdc@>
+  <@37cde LazyWallOffset@>
     .ifdef _WARP_FLAGS_TABLE
-  <@37cd9 SetWarpFlagForLocation@>
+  <@37cf9 SetWarpFlagForLocation@>
     .endif
   jmp $e144 ; LoadNpcDataForCurrentLocation
 
@@ -227,9 +232,11 @@ FREE_UNTIL $a4c6 ; currently saves ~12 bytes?
 ;;; but this value is never read.  Start by changing all jumps to $7e148
 ;;; to instead jump to $7e144.  Then we grab some space and have a nonzero
 ;;; value in $18 return early.  This is in ReadMapDataGraphicsTable.
+.org $e193  ; beq $e1ae when CheckForNpcSpawn hits $ff terminator
+  <@364bb @EndNpcSpawn@>
 .org $e19a  ; in the middle of CheckForNpcSpawn
   <@1fd51@>
-  <@1fdeb $e1ae@> ; >rts
+  <@1fdeb $e1ae@> ; >rts (ReloadLocationGraphics only)
   <@1fea7@>  ; npc[1]: sign bit indicates a timer spawn
   <@2002e@>
   <@20180@>
@@ -237,7 +244,9 @@ FREE_UNTIL $a4c6 ; currently saves ~12 bytes?
   <@3e110@> ; TryNpcSpawn
   <@3e122@>
   <@3e1ab@> ; Check next NPC spawn.
-FREE_UNTIL $e1ae
+@EndNpcSpawn:
+  <@3e236 InitLazyWalls@>
+.assert * = $e1ae
 
 .ifndef _WARP_FLAGS_TABLE ; Note: _WARP_FLAGS_TABLE patches this differently.
 .org $e6ff
@@ -252,23 +261,23 @@ FREE_UNTIL $e1ae
 .import OopsSlotTownTable
 
 .org $d5c9
-  jsr OatsWarpLookup
-  jmp *+5
+  <@3e288 OatsWarpLookup@>
+  <@3e2b2 *+5@>
 FREE_UNTIL $d5d1
 
 .reloc
 OatsWarpLookup:
-  lda ArchipelagoItemMetaData
-  and #$0f
-  tax
-  lda OopsSlotTownTable,x
-  sta $6c ; CurrentLocation
-  lda #$00
-  sta $6d ; CurrentEntrance
-  rts
+  <@3e2ba ArchipelagoItemMetaData@>
+  <@3e428@>
+  <@3e4c9@>
+  <@3e717 OopsSlotTownTable@>
+  <@3eb5d@> ; CurrentLocation
+  <@3eb91@>
+  <@3f082@> ; CurrentEntrance
+  <@3f0a3@>
 .else
 .org $d5c9
-  <@3e246 thunderSwordWarpLocation@>
+  <@3f0a4 thunderSwordWarpLocation@>
 .org $d5cd
-  <@3e256 thunderSwordWarpEntrance@>
+  <@3f0ae thunderSwordWarpEntrance@>
 .endif ; _ARCHIPELAGO

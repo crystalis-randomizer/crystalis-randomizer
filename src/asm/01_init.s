@@ -174,6 +174,10 @@ ObjectExp = $520
 ; and count down.
 PlayerMaxExp = $706 ; unused
 
+LazyWallOffset = $61ef          ; added in rando (0=none, else NpcData byte offset)
+LastWallCamX = $61f0            ; added in rando (cached camera ScreenXHi, $ff=dirty)
+LastWallCamY = $61f1            ; added in rando (cached camera ScreenYHi)
+LazyWallSlotIdx = $61f2         ; added in rando (4 bytes $61f2..$61f5 for slots $1a..$1d)
 PlayerPrevLocation = $61f6      ; added in rando (location of stashed position)
 PlayerPrevXLo = $61f7           ; added in rando (previous-frame player position)
 PlayerPrevXHi = $61f8           ; added in rando

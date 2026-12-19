@@ -993,7 +993,7 @@ export class Metalocation {
    */
   transferSpawns(that: Metalocation, random: Random) {
     // Start by building a map between exits and specific screen types.
-    const reverseExits = new Map<ExitSpec, [number, number]>(); // map to y,x
+    const reverseExits = new Map<string, [number, number]>(); // map to y,x
     const pits = new Map<Pos, number>(); // maps to dir (0 = vert, 1 = horiz)
     const statues: Array<[Pos, number]> = []; // array of spawn [screen, coord]
     // Array of [old y, old x, new y, new x, max distance (squared), type]
@@ -1050,11 +1050,15 @@ export class Metalocation {
         const y0 = pos >>> 4;
         const x1 = spec.exits[0] & 0xf;
         const y1 = spec.exits[0] >>> 4;
+        const exitKey = `${exit[0]}:${exit[1]}`;
         if (loc === this) {
-          reverseExits.set(exit, [y0 << 4 | y1, x0 << 4 | x1]);
+          reverseExits.set(exitKey, [y0 << 4 | y1, x0 << 4 | x1]);
         } else if ((exit[0] >>> 8) !== this.id) { // skip self-exits
-          const [ny, nx] = reverseExits.get(exit)!;
-          map.push([y0 << 4 | y1, x0 << 4 | x1, ny, nx, 25, 'exit']); // 5 tiles
+          const mapped = reverseExits.get(exitKey);
+          if (mapped) {
+            const [ny, nx] = mapped;
+            map.push([y0 << 4 | y1, x0 << 4 | x1, ny, nx, 25, 'exit']); // 5 tiles
+          }
         }
       }
     }
@@ -1079,6 +1083,35 @@ export class Metalocation {
       random.shuffle(poi);
     }
     const allPoi = [...iters.concat(...ppoi)];
+    // Fallback POIs for overworld/unannotated screens: sample interior walkable
+    // tiles (with 4 walkable neighbors) so chests/NPCs always land safely.
+    const fallbackPoi: Array<[number, number]> = [];
+    const effects = this.tileset.tileset.effects().effects;
+    for (const pos of this.allPos()) {
+      const scr = this._screens[pos];
+      if (scr.isEmpty() || scr.data.poi?.length) continue;
+      const raw = this.rom.screens.getScreen(scr.sid);
+      const candidates: Array<[number, number]> = [];
+      for (let ty = 3; ty <= 11; ty++) {
+        for (let tx = 3; tx <= 12; tx++) {
+          const i = (ty << 4) | tx;
+          if ((effects[raw.tiles[i]] & 0x06) !== 0) continue;
+          if ((effects[raw.tiles[i - 1]] & 0x06) !== 0) continue;
+          if ((effects[raw.tiles[i + 1]] & 0x06) !== 0) continue;
+          if ((effects[raw.tiles[i - 16]] & 0x06) !== 0) continue;
+          if ((effects[raw.tiles[i + 16]] & 0x06) !== 0) continue;
+          candidates.push([((pos & 0xf0) << 4) + (ty << 4), ((pos & 0x0f) << 8) + (tx << 4) + 8]);
+        }
+      }
+      if (candidates.length) {
+        random.shuffle(candidates);
+        // Up to 2 well-spaced fallback POIs per screen
+        fallbackPoi.push(candidates[0]);
+        if (candidates.length > 8) fallbackPoi.push(candidates[Math.floor(candidates.length / 2)]);
+      }
+    }
+    random.shuffle(fallbackPoi);
+    allPoi.push(...fallbackPoi);
     // Iterate over the spawns, look for NPC/chest/trigger.
     const loc = this.rom.locations[this.id];
     

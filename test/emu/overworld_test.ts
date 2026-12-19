@@ -1,0 +1,39 @@
+import {describe, expect, it} from 'bun:test';
+import {ConfigGenerator} from '../../src/js/config';
+import {FlagSet} from '../../src/js/flagset';
+import {BTN, CrystalisHarness, HAS_EMU_DEPS} from './harness';
+
+const describeEmu = HAS_EMU_DEPS ? describe : describe.skip;
+
+describeEmu('OverworldShuffle headless jsnesx verification', () => {
+  it('boots and warps cleanly into randomized Goa Valley, Desert 1, Desert 2, and Lime Tree Valley', async () => {
+    const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
+      maps: {overworldMaps: true},
+    }));
+    const emu = await CrystalisHarness.create({flags, seed: 1});
+    emu.bootToGameplay();
+
+    // Warp into each Phase 1 randomized overworld location, step & walk around
+    // to verify screen rendering, collisions, and zero CPU faults.
+    const targets: Array<[number, number, string]> = [
+      [0x78, 0, 'Goa Valley'],
+      [0x90, 0, 'Desert 1'],
+      [0x98, 0, 'Desert 2'],
+      [0x42, 0, 'Lime Tree Valley'],
+      [0x47, 0, 'Kirisa Meadow'],
+      [0x96, 0, 'Sahara Meadow'],
+    ];
+
+    for (const [locId, entrance, _name] of targets) {
+      emu.warp(locId, entrance);
+      emu.step(20);
+      expect(emu.location).toBe(locId);
+      // Walk a short pattern in each direction to exercise terrain/scroll/collision.
+      emu.step(20, [BTN.DOWN]);
+      emu.step(20, [BTN.RIGHT]);
+      emu.step(20, [BTN.UP]);
+      emu.step(20, [BTN.LEFT]);
+      expect(emu.fault).toBeNull();
+    }
+  });
+});

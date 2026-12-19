@@ -1,0 +1,612 @@
+import {Location} from '../rom/location';
+import {Metalocation, Pos} from '../rom/metalocation';
+import {Metascreen} from '../rom/metascreen';
+import {ConnectionType} from '../rom/metascreendata';
+import {Metatileset} from '../rom/metatileset';
+import {Random} from '../random';
+import {MazeShuffle} from './maze';
+
+// 4-bit corner bitmask for a screen:
+//   bit 3 (8) = NW, bit 2 (4) = NE, bit 1 (2) = SW, bit 0 (1) = SE
+//   0 = Mountain (M), 1 = Open (O)
+const MASK_MMMM = 0b0000;
+const MASK_MMMO = 0b0001; // cornerNW ("  >v")
+const MASK_MMOM = 0b0010; // cornerNE (" v< ")
+const MASK_MMOO = 0b0011; // boundaryN (" vov")
+const MASK_MOMM = 0b0100; // cornerSW (">  ^")
+const MASK_MOMO = 0b0101; // boundaryW ("> >o")
+const MASK_MOOM = 0b0110; // saddle NW+SE mountain (forbidden)
+const MASK_MOOO = 0b0111; // bendNW (">voo")
+const MASK_OMMM = 0b1000; // cornerSE ("<^  ")
+const MASK_OMMO = 0b1001; // saddle NE+SW mountain (forbidden)
+const MASK_OMOM = 0b1010; // boundaryE ("<o< ")
+const MASK_OMOO = 0b1011; // bendNE ("<oov")
+const MASK_OOMM = 0b1100; // boundaryS ("o^ ^")
+const MASK_OOMO = 0b1101; // bendWS ("o^>o")
+const MASK_OOOM = 0b1110; // bendSE ("oo<^")
+const MASK_OOOO = 0b1111; // open ("oooo")
+
+function isSaddle(mask: number): boolean {
+  return mask === MASK_MOOM || mask === MASK_OMMO;
+}
+
+function hasScreen(ts: Metatileset, s: Metascreen): boolean {
+  return ts.getMetascreens(s.sid).includes(s);
+}
+
+interface PlacedExit {
+  origPos: Pos;
+  origType: ConnectionType;
+  newPos: Pos;
+  newType: ConnectionType;
+}
+
+/**
+ * Corner-lattice mountain-encroachment shuffler for overworld maps
+ * (grass, river, and desert metatilesets).
+ */
+export class OverworldShuffle implements MazeShuffle {
+  readonly orig: Metalocation;
+  meta: Metalocation | undefined = undefined;
+  attempt = 0;
+  readonly maxAttempts = 200;
+
+  private placedExits: PlacedExit[] = [];
+  private lastRandom!: Random;
+
+  constructor(readonly loc: Location) {
+    this.orig = loc.meta;
+  }
+
+  get badness(): number {
+    return this.attempt / this.maxAttempts;
+  }
+
+  toString(): string {
+    return `OverworldShuffle(${this.loc}): ${this.attempt}/${this.maxAttempts}`;
+  }
+
+  shuffle(random: Random): void {
+    this.lastRandom = random;
+    this.meta = undefined;
+    for (this.attempt = 1; this.attempt <= this.maxAttempts; this.attempt++) {
+      const built = this.tryBuild(random);
+      if (built) {
+        this.meta = built;
+        return;
+      }
+    }
+    throw new Error(`OverworldShuffle(${this.loc}) failed after ${this.maxAttempts} attempts`);
+  }
+
+  finish(): void {
+    const meta = this.meta;
+    if (!meta) return;
+    // Snapshot original exits before mutating partnerships.
+    const origExits = new Map<string, readonly [number, ConnectionType]>();
+    for (const [pos, type, dest] of this.orig.exits()) {
+      origExits.set(`${pos}:${type}`, dest);
+    }
+    for (const pe of this.placedExits) {
+      const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
+      if (!dest) continue;
+      const [destLocPos, destType] = dest;
+      const destLoc = this.loc.rom.locations[destLocPos >>> 8];
+      meta.attach(pe.newPos, destLoc.meta, destLocPos & 0xff, pe.newType, destType);
+    }
+    // Transfer flags: preserve exit-attached custom flags (e.g. closed caves,
+    // windmill) by following each moved exit, and default any other custom:true
+    // cave screens to AlwaysTrue so they stay open.
+    meta.freeFlags = new Set(this.orig.freeFlags);
+    for (const pe of this.placedExits) {
+      const flag = this.orig.customFlags.get(pe.origPos);
+      if (flag) meta.customFlags.set(pe.newPos, flag);
+    }
+    for (const pos of meta.allPos()) {
+      const scr = meta.get(pos);
+      if (scr.flag === 'custom:true' && !meta.customFlags.has(pos)) {
+        meta.customFlags.set(pos, this.loc.rom.flags.AlwaysTrue);
+      }
+    }
+    meta.transferSpawns(this.orig, this.lastRandom);
+    this.loc.meta = meta;
+  }
+
+  private tryBuild(random: Random): Metalocation | undefined {
+    const ts = this.orig.tileset;
+    const ms = this.loc.rom.metascreens;
+    const w = this.orig.width;
+    const h = this.orig.height;
+
+    // Tiny maps (e.g., 2x3 Kirisa Meadow or 3x2 Sahara Meadow) have very few
+    // interior corners; keep their bounding box and let encroachment vary
+    // whatever interior corners exist.
+    const corners: number[][] = Array.from({length: h + 1}, (_, y) =>
+      Array.from({length: w + 1}, (_, x) =>
+        (y === 0 || y === h || x === 0 || x === w) ? 0 : 1
+      )
+    );
+
+    const pinnedCorners = new Set<number>();
+    const pinnedScreens = new Map<Pos, Metascreen>();
+    const placedExits: PlacedExit[] = [];
+
+    const pinCorner = (cx: number, cy: number, val: number): boolean => {
+      const k = (cy << 4) | cx;
+      if (pinnedCorners.has(k) && corners[cy][cx] !== val) return false;
+      corners[cy][cx] = val;
+      pinnedCorners.add(k);
+      return true;
+    };
+
+    const pinScreenMask = (sx: number, sy: number, mask: number, scr: Metascreen): boolean => {
+      const pos = (sy << 4) | sx;
+      if (pinnedScreens.has(pos)) return false;
+      const nw = (mask >> 3) & 1;
+      const ne = (mask >> 2) & 1;
+      const sw = (mask >> 1) & 1;
+      const se = mask & 1;
+      // Check compatibility before mutating.
+      const checks: Array<[number, number, number]> = [
+        [sx, sy, nw],
+        [sx + 1, sy, ne],
+        [sx, sy + 1, sw],
+        [sx + 1, sy + 1, se],
+      ];
+      for (const [cx, cy, v] of checks) {
+        if (cx < 0 || cx > w || cy < 0 || cy > h) return false;
+        const k = (cy << 4) | cx;
+        if (pinnedCorners.has(k) && corners[cy][cx] !== v) return false;
+        // Outer perimeter must remain mountain (0).
+        if ((cx === 0 || cx === w || cy === 0 || cy === h) && v !== 0) return false;
+      }
+      for (const [cx, cy, v] of checks) pinCorner(cx, cy, v);
+      pinnedScreens.set(pos, scr);
+      return true;
+    };
+
+    const maskAt = (sx: number, sy: number): number =>
+      (corners[sy][sx] << 3) |
+      (corners[sy][sx + 1] << 2) |
+      (corners[sy + 1][sx] << 1) |
+      corners[sy + 1][sx + 1];
+
+    // Gather original non-seamless exits.
+    const exits: Array<{pos: Pos; type: ConnectionType}> = [];
+    for (const [pos, type] of this.orig.exits()) {
+      if (type.startsWith('seamless')) continue;
+      exits.push({pos, type});
+    }
+
+    // Detect if original map has oasisLake + oasisCave pair (Desert 1).
+    let hasOasisLake = false;
+    for (const pos of this.orig.allPos()) {
+      if (this.orig.get(pos) === ms.oasisLake) hasOasisLake = true;
+    }
+
+    // 1. Place border edge exits first so they claim valid perimeter slots.
+    const deferredCaves: Array<{pos: Pos; type: ConnectionType}> = [];
+    for (const ex of random.shuffle([...exits])) {
+      if (ex.type === 'edge:top') {
+        const cols = random.shuffle(range(1, w - 2));
+        let ok = false;
+        for (const x of cols) {
+          if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
+            placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'edge:bottom') {
+        const origScr = this.orig.get(ex.pos);
+        const scr = origScr === ms.townExitS ? ms.townExitS : ms.exitS;
+        const cols = random.shuffle(range(1, w - 2));
+        let ok = false;
+        for (const x of cols) {
+          if (pinScreenMask(x, h - 1, MASK_OOMM, scr)) {
+            placedExits.push({
+              origPos: ex.pos, origType: ex.type,
+              newPos: ((h - 1) << 4) | x, newType: 'edge:bottom',
+            });
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'edge:right') {
+        const rows = random.shuffle(range(1, h - 2));
+        let ok = false;
+        for (const y of rows) {
+          if (pinScreenMask(w - 1, y, MASK_OMOM, ms.exitE)) {
+            placedExits.push({
+              origPos: ex.pos, origType: ex.type,
+              newPos: (y << 4) | (w - 1), newType: 'edge:right',
+            });
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'edge:left') {
+        const hasTownExitW = hasScreen(ts, ms.townExitW);
+        let ok = false;
+        if (hasTownExitW) {
+          for (const y of random.shuffle(range(1, h - 2))) {
+            if (pinScreenMask(0, y, MASK_MOMO, ms.townExitW)) {
+              placedExits.push({
+                origPos: ex.pos, origType: ex.type,
+                newPos: y << 4, newType: 'edge:left',
+              });
+              ok = true;
+              break;
+            }
+          }
+        }
+        if (!ok && hasScreen(ts, ms.exitW_southwest)) {
+          // exitW_southwest has edges ">* ^" (MASK_MOMM), sits at bottom-left corner.
+          if (pinScreenMask(0, h - 1, MASK_MOMM, ms.exitW_southwest)) {
+            placedExits.push({
+              origPos: ex.pos, origType: ex.type,
+              newPos: (h - 1) << 4, newType: 'edge:left',
+            });
+            ok = true;
+          }
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'fortress') {
+        if (hasScreen(ts, ms.fortressTownEntrance)) {
+          // Goa Valley fortress entrance: north-facing MMOO boundary.
+          const cols = random.shuffle(range(1, w - 2));
+          let ok = false;
+          for (const x of cols) {
+            if (pinScreenMask(x, 0, MASK_MMOO, ms.fortressTownEntrance)) {
+              placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'fortress'});
+              ok = true;
+              break;
+            }
+          }
+          if (!ok) return undefined;
+        } else if (hasScreen(ts, ms.pyramidEntrance)) {
+          // Desert 2 pyramid: interior OOOO screen.
+          const pos = this.pickInteriorPin(w, h, MASK_OOOO, ms.pyramidEntrance, pinScreenMask, random);
+          if (pos == null) return undefined;
+          placedExits.push({origPos: ex.pos, origType: ex.type, newPos: pos, newType: 'fortress'});
+        } else {
+          return undefined;
+        }
+      } else if (ex.type === 'stair:down' && hasScreen(ts, ms.cryptEntrance)) {
+        const pos = this.pickInteriorPin(w, h, MASK_OOOO, ms.cryptEntrance, pinScreenMask, random);
+        if (pos == null) return undefined;
+        placedExits.push({origPos: ex.pos, origType: ex.type, newPos: pos, newType: 'stair:down'});
+      } else if (ex.type === 'stair:up' && hasScreen(ts, ms.oasisCave) && hasOasisLake) {
+        // Place 2-screen vertical pair: oasisLake (OOOO) above oasisCave (OOMO).
+        const candidates: Array<[number, number]> = [];
+        for (let y = 1; y <= h - 3; y++) {
+          for (let x = 1; x <= w - 2; x++) {
+            candidates.push([x, y]);
+          }
+        }
+        let ok = false;
+        for (const [x, y] of random.shuffle(candidates)) {
+          const kLake = (y << 4) | x;
+          const kCave = ((y + 1) << 4) | x;
+          if (pinnedScreens.has(kLake) || pinnedScreens.has(kCave)) continue;
+          // Check SW corner of oasisCave (x, y+2) can be M (0).
+          const swKey = ((y + 2) << 4) | x;
+          if (pinnedCorners.has(swKey) && corners[y + 2][x] !== 0) continue;
+          // Snapshot pinnedCorners/corners in case second pin fails.
+          const savedCorners = corners.map(r => [...r]);
+          const savedPinned = new Set(pinnedCorners);
+          if (pinScreenMask(x, y, MASK_OOOO, ms.oasisLake) &&
+              pinScreenMask(x, y + 1, MASK_OOMO, ms.oasisCave)) {
+            placedExits.push({origPos: ex.pos, origType: ex.type, newPos: kCave, newType: 'stair:up'});
+            ok = true;
+            break;
+          }
+          // Rollback
+          for (let ry = 0; ry <= h; ry++) corners[ry] = savedCorners[ry];
+          pinnedCorners.clear();
+          for (const pk of savedPinned) pinnedCorners.add(pk);
+          pinnedScreens.delete(kLake);
+          pinnedScreens.delete(kCave);
+        }
+        if (!ok) return undefined;
+      } else if (ex.type === 'cave') {
+        deferredCaves.push(ex);
+      } else {
+        return undefined;
+      }
+    }
+
+    // Ensure no saddle was already introduced by pinning (e.g. oasisCave).
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (isSaddle(maskAt(x, y))) return undefined;
+      }
+    }
+
+    // 2. Mountain encroachment & island nucleation.
+    let origNonEmpty = 0;
+    for (const pos of this.orig.allPos()) {
+      if (!this.orig.get(pos).isEmpty()) origNonEmpty++;
+    }
+    const minTarget = Math.max(4, Math.floor(origNonEmpty * 0.85));
+    const maxTarget = Math.min(w * h, Math.ceil(origNonEmpty * 1.15));
+    const targetOpen = minTarget + random.nextInt(Math.max(1, maxTarget - minTarget + 1));
+
+    const countOpen = () => {
+      let c = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (maskAt(x, y) !== MASK_MMMM) c++;
+        }
+      }
+      return c;
+    };
+
+    const isConnected = () => {
+      const openCells: number[] = [];
+      const openSet = new Set<number>();
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (maskAt(x, y) !== MASK_MMMM) {
+            const p = (y << 4) | x;
+            openCells.push(p);
+            openSet.add(p);
+          }
+        }
+      }
+      if (openCells.length <= 1) return true;
+      const seen = new Set<number>([openCells[0]]);
+      const queue = [openCells[0]];
+      while (queue.length) {
+        const cur = queue.pop()!;
+        const cx = cur & 0xf;
+        const cy = cur >>> 4;
+        const m = maskAt(cx, cy);
+        // Right neighbor reachable if NE or SE corner is open.
+        if (cx + 1 < w && (m & 0b0101)) {
+          const nb = (cy << 4) | (cx + 1);
+          if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); queue.push(nb); }
+        }
+        // Left neighbor reachable if NW or SW corner is open.
+        if (cx > 0 && (m & 0b1010)) {
+          const nb = (cy << 4) | (cx - 1);
+          if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); queue.push(nb); }
+        }
+        // Bottom neighbor reachable if SW or SE corner is open.
+        if (cy + 1 < h && (m & 0b0011)) {
+          const nb = ((cy + 1) << 4) | cx;
+          if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); queue.push(nb); }
+        }
+        // Top neighbor reachable if NW or NE corner is open.
+        if (cy > 0 && (m & 0b1100)) {
+          const nb = ((cy - 1) << 4) | cx;
+          if (openSet.has(nb) && !seen.has(nb)) { seen.add(nb); queue.push(nb); }
+        }
+      }
+      return seen.size === openCells.length;
+    };
+
+    // Iteratively encroach mountains inward until targetOpen is reached.
+    for (let step = 0; step < w * h * 2 && countOpen() > targetOpen; step++) {
+      const adjacentToM: Array<[number, number]> = [];
+      const interiorOnly: Array<[number, number]> = [];
+      for (let cy = 1; cy < h; cy++) {
+        for (let cx = 1; cx < w; cx++) {
+          if (corners[cy][cx] !== 1) continue;
+          if (pinnedCorners.has((cy << 4) | cx)) continue;
+          const touchesM =
+              corners[cy - 1][cx] === 0 || corners[cy + 1][cx] === 0 ||
+              corners[cy][cx - 1] === 0 || corners[cy][cx + 1] === 0;
+          (touchesM ? adjacentToM : interiorOnly).push([cx, cy]);
+        }
+      }
+      if (!adjacentToM.length && !interiorOnly.length) break;
+      // 80% encroach from existing mountains, 20% nucleate interior mountain islands.
+      const pool = (interiorOnly.length && (!adjacentToM.length || random.next() < 0.2))
+          ? interiorOnly : adjacentToM;
+      let flipped = false;
+      for (const [cx, cy] of random.shuffle(pool)) {
+        corners[cy][cx] = 0;
+        let ok = true;
+        // Check all 4 adjacent screens for saddles or pinned screen violations.
+        for (let dy = -1; dy <= 0 && ok; dy++) {
+          for (let dx = -1; dx <= 0 && ok; dx++) {
+            const sx = cx + dx;
+            const sy = cy + dy;
+            if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+            const m = maskAt(sx, sy);
+            if (isSaddle(m)) ok = false;
+            if (pinnedScreens.has((sy << 4) | sx)) ok = false;
+          }
+        }
+        if (ok && !isConnected()) ok = false;
+        if (ok) {
+          flipped = true;
+          break;
+        }
+        corners[cy][cx] = 1;
+      }
+      if (!flipped) break;
+    }
+
+    // 3. Place deferred cave exits onto compatible boundary or interior screens.
+    const caveCandidatesForMask = (mask: number): Metascreen[] => {
+      const out: Metascreen[] = [];
+      if (mask === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) out.push(ms.boundaryN_cave);
+      if (mask === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) out.push(ms.boundaryW_cave);
+      if (mask === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) out.push(ms.boundaryE_cave);
+      if (mask === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) out.push(ms.cornerSE_cave);
+      if (mask === MASK_OOOO && hasScreen(ts, ms.desertCaveEntrance)) out.push(ms.desertCaveEntrance);
+      return out;
+    };
+
+    for (const ex of deferredCaves) {
+      const slots: Array<{pos: Pos; scr: Metascreen}> = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const pos = (y << 4) | x;
+          if (pinnedScreens.has(pos)) continue;
+          for (const scr of caveCandidatesForMask(maskAt(x, y))) {
+            slots.push({pos, scr});
+          }
+        }
+      }
+      if (!slots.length) return undefined;
+      const pick = random.pick(slots);
+      pinnedScreens.set(pick.pos, pick.scr);
+      placedExits.push({origPos: ex.pos, origType: ex.type, newPos: pick.pos, newType: 'cave'});
+    }
+
+    // 4. Stamp coherent terrain patches on unpinned OOOO screens before filling defaults.
+    // 4a. 2x2 short-grass meadows (grass tileset).
+    if (hasScreen(ts, ms.shortGrassNW) && hasScreen(ts, ms.shortGrassNE) &&
+        hasScreen(ts, ms.shortGrassSW) && hasScreen(ts, ms.shortGrassSE)) {
+      const starts: Array<[number, number]> = [];
+      for (let y = 1; y <= h - 3; y++) {
+        for (let x = 1; x <= w - 3; x++) {
+          starts.push([x, y]);
+        }
+      }
+      for (const [x, y] of random.shuffle(starts)) {
+        const coords: Array<[number, number, Metascreen]> = [
+          [x, y, ms.shortGrassNW],
+          [x + 1, y, ms.shortGrassNE],
+          [x, y + 1, ms.shortGrassSW],
+          [x + 1, y + 1, ms.shortGrassSE],
+        ];
+        if (coords.every(([cx, cy]) =>
+          !pinnedScreens.has((cy << 4) | cx) && maskAt(cx, cy) === MASK_OOOO
+        )) {
+          if (random.next() < 0.7) {
+            for (const [cx, cy, scr] of coords) {
+              pinnedScreens.set((cy << 4) | cx, scr);
+            }
+          }
+        }
+      }
+    }
+
+    // 4b. 1x2 vertical tall-grass patches (river tileset).
+    if (hasScreen(ts, ms.longGrassN) && hasScreen(ts, ms.longGrassS)) {
+      const starts: Array<[number, number]> = [];
+      for (let y = 1; y <= h - 3; y++) {
+        for (let x = 1; x <= w - 2; x++) {
+          starts.push([x, y]);
+        }
+      }
+      for (const [x, y] of random.shuffle(starts)) {
+        const pN = (y << 4) | x;
+        const pS = ((y + 1) << 4) | x;
+        if (!pinnedScreens.has(pN) && !pinnedScreens.has(pS) &&
+            maskAt(x, y) === MASK_OOOO && maskAt(x, y + 1) === MASK_OOOO &&
+            random.next() < 0.5) {
+          pinnedScreens.set(pN, ms.longGrassN);
+          pinnedScreens.set(pS, ms.longGrassS);
+        }
+      }
+    }
+
+    // 4c. Ensure desert maps that originally had quicksand keep at least 1
+    // quicksandOpen screen so quicksand-only monsters (e.g. Sand Blob) can spawn.
+    if (hasScreen(ts, ms.quicksandOpen)) {
+      let origQuicksand = 0;
+      for (const pos of this.orig.allPos()) {
+        if (this.orig.get(pos) === ms.quicksandOpen) origQuicksand++;
+      }
+      if (origQuicksand > 0) {
+        const openSlots: Pos[] = [];
+        for (let y = 1; y <= h - 2; y++) {
+          for (let x = 1; x <= w - 2; x++) {
+            const p = (y << 4) | x;
+            if (!pinnedScreens.has(p) && maskAt(x, y) === MASK_OOOO) openSlots.push(p);
+          }
+        }
+        if (openSlots.length) {
+          const count = Math.min(openSlots.length, Math.max(1, Math.min(origQuicksand, 2)));
+          for (const p of random.shuffle(openSlots).slice(0, count)) {
+            pinnedScreens.set(p, ms.quicksandOpen);
+          }
+        }
+      }
+    }
+
+    // 5. Fill all remaining screens from the tileset's corner-mask pools.
+    const meta = new Metalocation(this.loc.id, ts, h, w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const pos = (y << 4) | x;
+        let scr = pinnedScreens.get(pos);
+        if (!scr) {
+          const pool = this.standardPool(ts, maskAt(x, y));
+          if (!pool.length) return undefined;
+          scr = random.pick(pool);
+        }
+        meta.set(pos, scr);
+      }
+    }
+
+    // 6. Verify single walkable component via corner-lattice connectivity
+    // (overworld metascreens don't define cave-style `connect` strings, so
+    // `meta.traverse()` is empty; `isConnected()` already guarantees all
+    // non-empty screens share open edges in a single component).
+    if (!isConnected()) return undefined;
+
+    this.placedExits = placedExits;
+    return meta;
+  }
+
+  private pickInteriorPin(
+    w: number,
+    h: number,
+    mask: number,
+    scr: Metascreen,
+    pin: (sx: number, sy: number, mask: number, scr: Metascreen) => boolean,
+    random: Random,
+  ): Pos | undefined {
+    const coords: Array<[number, number]> = [];
+    for (let y = 1; y <= h - 2; y++) {
+      for (let x = 1; x <= w - 2; x++) {
+        coords.push([x, y]);
+      }
+    }
+    for (const [x, y] of random.shuffle(coords)) {
+      if (pin(x, y, mask, scr)) return (y << 4) | x;
+    }
+    return undefined;
+  }
+
+  private standardPool(ts: Metatileset, mask: number): Metascreen[] {
+    const ms = this.loc.rom.metascreens;
+    const raw: Metascreen[] = [];
+    switch (mask) {
+      case MASK_MMMM: raw.push(ms.overworldEmpty); break;
+      case MASK_OOOO:
+        if (hasScreen(ts, ms.open)) raw.push(ms.open, ms.open);
+        if (hasScreen(ts, ms.quicksandOpen)) raw.push(ms.quicksandOpen);
+        if (hasScreen(ts, ms.open_trees)) raw.push(ms.open_trees);
+        break;
+      case MASK_MMMO: raw.push(ms.cornerNW); break;
+      case MASK_MMOM: raw.push(ms.cornerNE, ms.cornerNE_flowers); break;
+      case MASK_MOMM: raw.push(ms.cornerSW); break;
+      case MASK_OMMM: raw.push(ms.cornerSE); break;
+      case MASK_MMOO: raw.push(ms.boundaryN_trees); break;
+      case MASK_OOMM: raw.push(ms.boundaryS, ms.boundaryS_rocks); break;
+      case MASK_MOMO: raw.push(ms.boundaryW, ms.boundaryW_trees); break;
+      case MASK_OMOM: raw.push(ms.boundaryE, ms.boundaryE_rocks); break;
+      case MASK_MOOO: raw.push(ms.bendNW, ms.bendNW_trees); break;
+      case MASK_OMOO: raw.push(ms.bendNE, ms.bendNE_grassRocks); break;
+      case MASK_OOMO: raw.push(ms.bendWS); break;
+      case MASK_OOOM: raw.push(ms.bendSE, ms.bendSE_longGrass); break;
+    }
+    return raw.filter(s => hasScreen(ts, s));
+  }
+}
+
+function range(lo: number, hi: number): number[] {
+  const out: number[] = [];
+  for (let i = lo; i <= hi; i++) out.push(i);
+  return out;
+}

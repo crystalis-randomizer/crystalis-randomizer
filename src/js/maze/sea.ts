@@ -224,13 +224,25 @@ export class SeaShuffle implements MazeShuffle {
       if (!pinScreenMask(x, wfY, MASK_OOOO, scr)) return undefined;
     }
 
-    // 3. Pin Boat House + Boat Channel at SE corner (6,8) and (7,8) so the Portoa boat
-    //    route stays intact, with cornerSW at (5,8) and matching row 7 water transition.
-    if (!pinScreenMask(6, 8, MASK_OMMM, ms.beachCabinEntrance)) return undefined;
-    pinnedScreens.set(0x87, ms.boatChannel);
-    pinCorner(7, 8, 0); pinCorner(8, 8, 0); pinCorner(7, 9, 0); pinCorner(8, 9, 0);
-    if (!pinScreenMask(5, 8, MASK_MOMM, ms.cornerSW)) return undefined;
-    if (!pinScreenMask(7, 7, MASK_OMMM, ms.cornerSE)) return undefined;
+    // 3. Pin Boat House + Boat Channel at east edge (6, boatY) and (7, boatY)
+    //    with boatY randomized in {6, 7, 8} (or {7, 8} when wfY == 3), so the
+    //    Portoa boat channel can land on different rows while staying below the waterfall.
+    const boatY = random.pick(wfY <= 2 ? [6, 7, 8] : [7, 8]);
+    const boatHousePos: Pos = (boatY << 4) | 6;
+    const boatChanPos: Pos = (boatY << 4) | 7;
+    if (!pinScreenMask(6, boatY, MASK_OMMM, ms.beachCabinEntrance)) return undefined;
+    pinnedScreens.set(boatChanPos, ms.boatChannel);
+    pinCorner(7, boatY, 0); pinCorner(8, boatY, 0);
+    pinCorner(7, boatY + 1, 0); pinCorner(8, boatY + 1, 0);
+    if (!pinScreenMask(5, boatY, MASK_MOMM, ms.cornerSW)) return undefined;
+    if (!pinScreenMask(7, boatY - 1, MASK_OMMM, ms.cornerSE)) return undefined;
+    // If boatY < 8, keep solid peninsula land below (6..7, boatY+1..8) so the boat
+    // channel doesn't expose an open bottom edge.
+    for (let y = boatY + 1; y < h; y++) {
+      pinCorner(6, y + 1, 0);
+      pinCorner(7, y + 1, 0);
+      pinCorner(8, y + 1, 0);
+    }
 
     // 4. Pin Ocean Shrine anywhere below the waterfall (y in wfY+1 .. 6, x in 0..w-1).
     const shrineY = wfY + 1 + random.nextInt(Math.max(1, 6 - wfY));
@@ -377,9 +389,9 @@ export class SeaShuffle implements MazeShuffle {
       if (scr === ms.beachExitN) {
         placed.push({origPos: pos, origType: type, newPos: swanX, newType: type});
       } else if (scr === ms.boatChannel) {
-        placed.push({origPos: pos, origType: type, newPos: 0x87, newType: type});
+        placed.push({origPos: pos, origType: type, newPos: boatChanPos, newType: type});
       } else if (scr === ms.beachCabinEntrance) {
-        placed.push({origPos: pos, origType: type, newPos: 0x86, newType: type});
+        placed.push({origPos: pos, origType: type, newPos: boatHousePos, newType: type});
       } else if (scr === ms.lighthouseEntrance) {
         placed.push({origPos: pos, origType: type, newPos: joelPos, newType: type});
       } else if (scr === ms.beachCave) {

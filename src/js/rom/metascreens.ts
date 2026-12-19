@@ -135,8 +135,12 @@ export class Metascreens extends EntityBase {
     const dest = this.screensById.get(newId);
     if (dest.length) throw new Error(`ID already used: ${hex1(newId)}: ${dest.join(', ')}`);
     let sourceDefinition: Uint8Array|undefined;
+    const kept: Metascreen[] = [];
     for (const screen of this.getById(oldId)) {
-      if (tilesets && !screen.tilesets().some(t => tilesets.has(t))) continue;
+      if (tilesets && !screen.tilesets().some(t => tilesets.has(t))) {
+        kept.push(screen);
+        continue;
+      }
       if (screen.data.definition) {
         sourceDefinition = screen.data.definition(this.rom);
         screen.data.definition = undefined;
@@ -144,7 +148,11 @@ export class Metascreens extends EntityBase {
       screen.unsafeSetId(newId);
       dest.push(screen);
     }
-    this.screensById.delete(oldId);
+    if (kept.length) {
+      this.screensById.set(oldId, kept);
+    } else {
+      this.screensById.delete(oldId);
+    }
     // TODO - should this be encapsulated in Screens? probably...
     const oldScreen = this.rom.screens.getScreen(oldId);
     if (oldId >= 0 && newId < 0) { // back up the old screen
@@ -158,7 +166,7 @@ export class Metascreens extends EntityBase {
         clone.tiles = Array.from(sourceDefinition);
       }
     }
-    this.rom.locations.renumberScreen(oldId, newId);
+    this.rom.locations.renumberScreen(oldId, newId, tilesets);
     // update the `used` bit on the old screen if we've taken out all the uses.
     for (const t of this.rom.metatilesets) {
       for (const s of t) {
@@ -1368,7 +1376,7 @@ export class Metascreens extends EntityBase {
     feature: ['consolidate'],
     edges: '   s',
     connect: 'e',
-    exits: [],
+    exits: [rightEdge({top: 7, height: 4, shift: -0.5})],
     poi: [[0]],
   });
   readonly swampE_door = this.metascreen({
@@ -1472,6 +1480,7 @@ export class Metascreens extends EntityBase {
     feature: ['consolidate'],
     edges: ' s  ',
     connect: '6',
+    exits: [leftEdge({top: 7, height: 4, shift: -0.5})],
     poi: [[0]],
   });
   readonly swampW_door = this.metascreen({
@@ -1582,6 +1591,7 @@ export class Metascreens extends EntityBase {
     feature: ['consolidate'],
     edges: 's   ',
     connect: '2',
+    exits: [topEdge({left: 6, width: 4})],
     poi: [[0]],
     definition: constant(readScreen(
         `.  .  .  .  cf f6 c7 ad c4 b7 f6 cc .  .  .  .
@@ -1612,6 +1622,7 @@ export class Metascreens extends EntityBase {
     feature: ['consolidate'],
     edges: '  s ',
     connect: 'a',
+    exits: [bottomEdge({left: 6, width: 4})],
     poi: [[0]],
     definition: constant(readScreen(
         `.  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
@@ -3003,6 +3014,153 @@ export class Metascreens extends EntityBase {
     tilesets: {sea: {}},
     edges: 'n >v', // n = "narrow"
     exits: [topEdge({left: 9})],
+  });
+  // Synthesized sea beach exits for S/W/E edges (allocated in Plane 6).
+  readonly beachExitS = this.metascreen({
+    id: ~0x80,
+    icon: icon`
+      |   |
+      |▄╲▄|
+      |█ █|`,
+    placement: 'manual',
+    tile: 'ooo| bo| x ',
+    tilesets: {sea: {}},
+    edges: 'o^n^',
+    exits: [bottomEdge({left: 7})],
+    definition: (rom: Rom) => readScreen(
+        `S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  80 80 80 80 S  S  S  S  S  S
+         S  S  S  S  S  ff f7 b1 b1 f7 fe S  S  S  S  S
+         S  S  S  S  S  a9 a5 a5 a5 a5 a8 S  S  S  S  S
+         S  S  S  S  S  d9 a5 a5 a5 a5 d9 S  S  S  S  S
+         S  S  S  S  S  d9 ac a5 a5 af d9 S  S  S  S  S
+         S  S  S  S  S  d9 ac a5 a5 af d9 S  S  S  S  S
+         S  S  S  S  S  d9 ac a5 a5 af d9 S  S  S  S  S
+         S  S  S  S  S  d9 ac a5 a5 af d9 S  S  S  S  S
+         S  S  S  S  S  d9 ac a5 a5 af d9 S  S  S  S  S
+         S  S  S  S  S  d9 ac a5 a5 af d9 S  S  S  S  S`,
+      ['S', rom.metascreens.boundaryS]),
+  });
+  readonly beachExitW = this.metascreen({
+    id: ~0x81,
+    icon: icon`
+      |█▌ |
+      |── |
+      |█▌ |`,
+    placement: 'manual',
+    tile: '  o|xbo|  o',
+    tilesets: {sea: {}},
+    edges: '>n>o',
+    exits: [leftEdge({top: 6, height: 2})],
+    definition: (rom: Rom) => readScreen(
+        `W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         d9 d9 d9 d9 d9 d9 d9 a5 a5 a7 c5 80 80 80 80 80
+         a5 a5 a5 a5 a5 a5 a5 a5 a6 a8 f7 80 80 80 80 80
+         a5 a5 a5 a5 a5 a5 a5 a5 a5 a8 f7 80 80 80 80 80
+         d9 d9 d9 d9 d9 d9 d9 a9 b1 b1 fc 80 80 80 80 80
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,
+      ['W', rom.metascreens.boundaryW]),
+  });
+  readonly beachExitE = this.metascreen({
+    id: ~0x82,
+    icon: icon`
+      | ▐█|
+      | ──|
+      | ▐█|`,
+    placement: 'manual',
+    tile: 'o  |obx|o  ',
+    tilesets: {sea: {}},
+    edges: '<o<n',
+    exits: [rightEdge({top: 6, height: 2})],
+    definition: (rom: Rom) => readScreen(
+        `E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         80 80 80 80 80 fb a5 a5 a5 d9 d9 d9 d9 d9 d9 d9
+         80 80 80 80 80 f7 a5 a5 a5 a5 a5 a5 a5 a5 a5 a5
+         80 80 80 80 80 f7 a5 a5 a5 a5 a5 a5 a5 a5 a5 a5
+         80 80 80 80 80 fd b1 b1 a8 d9 d9 d9 d9 d9 d9 d9
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E
+         E  E  E  E  E  E  E  E  E  E  E  E  E  E  E  E`,
+      ['E', rom.metascreens.boundaryE]),
+  });
+  // Synthesized left-only mountain edge exit (allocated in Plane 4).
+  readonly mountainExitW = this.metascreen({
+    id: ~0x83,
+    icon: icon`
+      |   |
+      |─╴ |
+      |   |`,
+    tile: '   |xx |   ',
+    tilesets: {mountain: {}, mountainRiver: {}},
+    edges: ' p  ',
+    exits: [leftEdge({top: 6, height: 4})],
+    definition: (rom: Rom) => readScreen(
+        `L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  33 33 33 33 33 33 33 33
+         L  L  L  L  L  L  L  01 3d 34 33 33 33 33 33 33
+         L  L  L  L  L  L  L  01 01 35 33 33 33 33 33 33
+         L  L  L  L  L  L  L  01 0c 35 33 33 33 33 33 33
+         L  L  L  L  L  L  L  0c 14 33 33 33 33 33 33 33
+         L  L  L  L  L  L  L  31 3a 33 33 33 33 33 33 33
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R
+         L  L  L  L  L  L  L  L  R  R  R  R  R  R  R  R`,
+      ['L', rom.metascreens.mountainPathWE],
+      ['R', rom.metascreens.mountainEmpty]),
+  });
+  // Synthesized left-hand recessed choke-point cave alcove (allocated in Plane 6).
+  readonly boundaryW_insetCave = this.metascreen({
+    id: ~0x84,
+    icon: icon`
+      |█▌ |
+      |█∩ |
+      |█▌ |`,
+    tile: ' oo| <o| oo',
+    tilesets: {grass: {}, river: {}, desert: {}},
+    edges: '> >o',
+    exits: [cave(0x77)],
+    definition: (rom: Rom) => readScreen(
+        `W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  9a 9a ca 82 9a W  W  W  W  W  W
+         W  W  W  W  W  9a ca 00 00 82 c1 c8 f9 80 80 80
+         W  W  W  W  W  c5 d3 0a 0a 8b 8e 9e f7 f9 80 80
+         W  W  W  W  W  c8 f7 f7 f7 f7 f7 f7 f8 fc 80 80
+         W  W  W  W  W  c9 8d f7 f7 f7 fc 80 80 80 80 80
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,
+      ['W', rom.metascreens.boundaryW]),
   });
   readonly whirlpoolOpen = this.metascreen({
     id: 0xc6,

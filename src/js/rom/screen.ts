@@ -184,6 +184,7 @@ export class Screens extends Array<Screen> {
 
   write(): Module[] {
     const a = this.rom.assembler();
+    a.opts.overwriteMode = 'allow';
     for (const screen of this) {
       if (screen?.used) screen.assemble(a);
     }

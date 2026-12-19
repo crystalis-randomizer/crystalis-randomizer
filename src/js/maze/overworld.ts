@@ -262,11 +262,31 @@ export class OverworldShuffle implements MazeShuffle {
       if (ex.type === 'edge:top') {
         const cols = random.shuffle(range(1, w - 2));
         let ok = false;
-        for (const x of cols) {
-          if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
-            placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
-            ok = true;
-            break;
+        const tryBridge = h >= 5 && hasScreen(ts, ms.valleyBridge) && random.next() < 0.6;
+        if (tryBridge) {
+          for (const x of cols) {
+            const savedC = corners.map(r => [...r]);
+            const savedP = new Set(pinnedCorners);
+            if (pinScreenMask(x, 0, MASK_MMMM, ms.valleyBridge) &&
+                pinScreenMask(x, 1, MASK_MMOO, ms.exitN)) {
+              placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
+              ok = true;
+              break;
+            }
+            for (let ry = 0; ry <= h; ry++) corners[ry] = savedC[ry];
+            pinnedCorners.clear();
+            for (const pk of savedP) pinnedCorners.add(pk);
+            pinnedScreens.delete(x);
+            pinnedScreens.delete(0x10 | x);
+          }
+        }
+        if (!ok) {
+          for (const x of cols) {
+            if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
+              placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
+              ok = true;
+              break;
+            }
           }
         }
         if (!ok) return undefined;
@@ -509,6 +529,7 @@ export class OverworldShuffle implements MazeShuffle {
       const out: Metascreen[] = [];
       if (mask === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) out.push(ms.boundaryN_cave);
       if (mask === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) out.push(ms.boundaryW_cave);
+      if (mask === MASK_MOMO && hasScreen(ts, ms.boundaryW_insetCave)) out.push(ms.boundaryW_insetCave);
       if (mask === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) out.push(ms.boundaryE_cave);
       if (mask === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) out.push(ms.cornerSE_cave);
       if (mask === MASK_OOOO && hasScreen(ts, ms.desertCaveEntrance)) out.push(ms.desertCaveEntrance);
@@ -907,6 +928,39 @@ export class CordelOverworldShuffle implements MazeShuffle {
         let ok = false;
         const xPool = ex.isSabreNorth ? [6] : [...range(1, rx2 - 1), 6];
         for (const x of random.shuffle(xPool)) {
+          const savedC = corners.map(r => [...r]);
+          const savedP = new Set(pinnedCorners);
+          const savedS = new Map(pinnedScreens);
+          // Emit signature vanilla Cordel narrow features:
+          // - On East (x=6): constricted 3-screen choke neck (exitN -> exitS -> exitN)
+          //   or valleyBridge -> exitN (when ry >= 2).
+          // - On West (x < rx2): valleyBridge -> exitN (when ry >= 2).
+          if (x === 6 && random.next() < 0.55 &&
+              pinScreenMask(6, 0, MASK_MMOO, ms.exitN) &&
+              pinScreenMask(6, 1, MASK_OOMM, ms.exitS) &&
+              pinScreenMask(6, 2, MASK_MMOO, ms.exitN)) {
+            placedExits.push({origPos: ex.pos, origType: ex.type, newPos: 6, newType: 'edge:top'});
+            partitionCount.east++;
+            ok = true;
+            break;
+          }
+          for (let r = 0; r <= h; r++) corners[r] = [...savedC[r]];
+          pinnedCorners.clear(); for (const pk of savedP) pinnedCorners.add(pk);
+          pinnedScreens.clear(); for (const [k, v] of savedS) pinnedScreens.set(k, v);
+
+          if ((x === 6 || ry >= 2) && random.next() < 0.7 &&
+              pinScreenMask(x, 0, MASK_MMMM, ms.valleyBridge) &&
+              pinScreenMask(x, 1, MASK_MMOO, ms.exitN)) {
+            placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
+            if (x >= rx2 + 1) partitionCount.east++;
+            else partitionCount.west++;
+            ok = true;
+            break;
+          }
+          for (let r = 0; r <= h; r++) corners[r] = [...savedC[r]];
+          pinnedCorners.clear(); for (const pk of savedP) pinnedCorners.add(pk);
+          pinnedScreens.clear(); for (const [k, v] of savedS) pinnedScreens.set(k, v);
+
           if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
             placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
             if (x >= rx2 + 1) partitionCount.east++;
@@ -1062,6 +1116,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
           const m = maskAt(x, y);
           if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos, scr: ms.boundaryN_cave, part});
           if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos, scr: ms.boundaryW_cave, part});
+          if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_insetCave)) slots.push({pos, scr: ms.boundaryW_insetCave, part});
           if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos, scr: ms.boundaryE_cave, part});
           if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos, scr: ms.cornerSE_cave, part});
         }
@@ -1376,6 +1431,7 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
           const m = maskAt(x, y);
           if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos: p, scr: ms.boundaryN_cave});
           if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos: p, scr: ms.boundaryW_cave});
+          if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_insetCave)) slots.push({pos: p, scr: ms.boundaryW_insetCave});
           if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos: p, scr: ms.boundaryE_cave});
           if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos: p, scr: ms.cornerSE_cave});
         }

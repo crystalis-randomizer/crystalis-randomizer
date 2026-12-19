@@ -771,13 +771,13 @@ BidirectionalBoatAction:
    jmp @SailEast
 + cmp #$04
   beq @ParkedCooldown
-  ;; State 2: parked & ready at Angry Sea beach (x=$0680, y=$0890).
+  ;; State 2: parked & ready at Angry Sea beach (x=$0680, y=boatY:$90).
   ;; Board when player walks into the boat from the beach.
   lda $90
   cmp #$06
   bne @Done
   lda $d0
-  cmp #$08
+  cmp $d0,x
   bne @Done
   lda $b0
   cmp #$84
@@ -794,13 +794,13 @@ BidirectionalBoatAction:
   jmp @SailEast
 
 @ParkedCooldown:
-  ;; State 4: wait until player steps away from (x=$0680, y=$0888) after
+  ;; State 4: wait until player steps away from (x=$0680, y=boatY:$88) after
   ;; disembarking so they don't immediately re-board.
   lda $90
   cmp #$06
   bne @SetReady
   lda $d0
-  cmp #$08
+  cmp $d0,x
   bne @SetReady
   lda $b0
   cmp #$78
@@ -823,19 +823,20 @@ BidirectionalBoatAction:
   beq @InitPortoa
   cmp #$60 ; LOC_ANGRY_SEA
   bne @Done
-  ;; Angry Sea: player entering on screen (7,8) ($90==7 && $d0==8) is arriving
-  ;; westbound from Portoa via the boat channel (immune to entrance renumbering).
+  ;; Angry Sea: player entering on screen (7, boatY) ($90==7 && $d0==$d0,x) is arriving
+  ;; westbound from Portoa via the boat channel (immune to entrance renumbering & boatY).
   lda $90
   cmp #$07
   bne @InitAngrySeaBeach
   lda $d0
-  cmp #$08
+  cmp $d0,x
   bne @InitAngrySeaBeach
   lda #$01
   sta $0640,x
   jmp @SailWest
 @InitAngrySeaBeach:
   ;; Spawn boat on Boat House beach only if boat is unlocked (Flag $21: ReturnedFogLamp).
+  ;; Keep $d0,x untouched so it preserves whichever row boatChannel was placed on.
   lda $6484
   and #$02
   beq @GoIdle
@@ -845,8 +846,6 @@ BidirectionalBoatAction:
   sta $90,x
   lda #$90
   sta $b0,x
-  lda #$08
-  sta $d0,x
   lda #$02
   sta $0640,x
   rts

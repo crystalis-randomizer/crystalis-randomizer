@@ -467,16 +467,27 @@ export class Locations extends Array<Location> {
     }
   }
 
-  renumberScreen(oldId: number, newId: number) {
+  renumberScreen(oldId: number, newId: number, tilesets?: Set<unknown>) {
     const locs = this.locsByScreen.get(oldId);
-    this.locsByScreen.set(newId, locs);
-    this.locsByScreen.delete(oldId);
+    const moved: Location[] = [];
+    const kept: Location[] = [];
     for (const loc of locs) {
+      if (tilesets && !tilesets.has(loc.meta.tileset)) {
+        kept.push(loc);
+        continue;
+      }
+      moved.push(loc);
       for (const row of loc.screens) {
         for (let i = 0; i < row.length; i++) {
           if (row[i] === oldId) row[i] = newId;
         }
       }
+    }
+    this.locsByScreen.set(newId, moved);
+    if (kept.length) {
+      this.locsByScreen.set(oldId, kept);
+    } else {
+      this.locsByScreen.delete(oldId);
     }
   }
 

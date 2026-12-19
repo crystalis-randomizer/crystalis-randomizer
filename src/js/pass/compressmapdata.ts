@@ -52,12 +52,12 @@ export function moveScreensIntoExpandedRom(rom: Rom) {
   rom.moveScreens([swamp], 4);
   rom.moveScreens([house], 4);
   rom.moveScreens([town], 4);
-  rom.moveScreens([lime], 4);
   rom.moveScreens([shrine], 4);
   rom.moveScreens([tower], 4);
   rom.moveScreens([mountain, mountainRiver], 4);
+  rom.moveScreens([sea, lime, grass, river, desert], 6);
   rom.moveScreens([cave, pyramid, fortress, labyrinth, iceCave], 5);
-  const [] = [sea, dolphinCave, grass, river, desert];
+  const [] = [dolphinCave];
 }
 
 const [] = [Location];

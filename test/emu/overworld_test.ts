@@ -6,7 +6,7 @@ import {BTN, CrystalisHarness, HAS_EMU_DEPS} from './harness';
 const describeEmu = HAS_EMU_DEPS ? describe : describe.skip;
 
 describeEmu('OverworldShuffle headless jsnesx verification', () => {
-  it('boots and warps cleanly into randomized Goa Valley, Desert 1, Desert 2, and Lime Tree Valley', async () => {
+  it('boots and warps cleanly into all 11 randomized overworld locations', async () => {
     const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
       maps: {overworldMaps: true},
     }));

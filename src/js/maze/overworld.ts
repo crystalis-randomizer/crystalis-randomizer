@@ -584,11 +584,10 @@ export class OverworldShuffle implements MazeShuffle {
             if (!pinnedScreens.has(p) && maskAt(x, y) === MASK_OOOO) openSlots.push(p);
           }
         }
-        if (openSlots.length) {
-          const count = Math.min(openSlots.length, Math.max(1, Math.min(origQuicksand, 2)));
-          for (const p of random.shuffle(openSlots).slice(0, count)) {
-            pinnedScreens.set(p, ms.quicksandOpen);
-          }
+        if (!openSlots.length) return undefined;
+        const count = Math.min(openSlots.length, Math.max(1, Math.min(origQuicksand, 2)));
+        for (const p of random.shuffle(openSlots).slice(0, count)) {
+          pinnedScreens.set(p, ms.quicksandOpen);
         }
       }
     }
@@ -639,29 +638,7 @@ export class OverworldShuffle implements MazeShuffle {
   }
 
   private standardPool(ts: Metatileset, mask: number): Metascreen[] {
-    const ms = this.loc.rom.metascreens;
-    const raw: Metascreen[] = [];
-    switch (mask) {
-      case MASK_MMMM: raw.push(ms.overworldEmpty); break;
-      case MASK_OOOO:
-        if (hasScreen(ts, ms.open)) raw.push(ms.open, ms.open);
-        if (hasScreen(ts, ms.quicksandOpen)) raw.push(ms.quicksandOpen);
-        if (hasScreen(ts, ms.open_trees)) raw.push(ms.open_trees);
-        break;
-      case MASK_MMMO: raw.push(ms.cornerNW); break;
-      case MASK_MMOM: raw.push(ms.cornerNE, ms.cornerNE_flowers); break;
-      case MASK_MOMM: raw.push(ms.cornerSW); break;
-      case MASK_OMMM: raw.push(ms.cornerSE); break;
-      case MASK_MMOO: raw.push(ms.boundaryN_trees); break;
-      case MASK_OOMM: raw.push(ms.boundaryS, ms.boundaryS_rocks); break;
-      case MASK_MOMO: raw.push(ms.boundaryW, ms.boundaryW_trees); break;
-      case MASK_OMOM: raw.push(ms.boundaryE, ms.boundaryE_rocks); break;
-      case MASK_MOOO: raw.push(ms.bendNW, ms.bendNW_trees); break;
-      case MASK_OMOO: raw.push(ms.bendNE, ms.bendNE_grassRocks); break;
-      case MASK_OOMO: raw.push(ms.bendWS); break;
-      case MASK_OOOM: raw.push(ms.bendSE, ms.bendSE_longGrass); break;
-    }
-    return raw.filter(s => hasScreen(ts, s));
+    return standardPoolFor(ts, mask);
   }
 }
 
@@ -690,9 +667,9 @@ function standardPoolFor(ts: Metatileset, mask: number): Metascreen[] {
     case MASK_MOMO: raw.push(ms.boundaryW, ms.boundaryW_trees); break;
     case MASK_OMOM: raw.push(ms.boundaryE, ms.boundaryE_rocks); break;
     case MASK_MOOO: raw.push(ms.bendNW, ms.bendNW_trees); break;
-    case MASK_OMOO: raw.push(ms.bendNE, ms.bendNE_grassRocks); break;
+    case MASK_OMOO: raw.push(ms.bendNE); break;
     case MASK_OOMO: raw.push(ms.bendWS); break;
-    case MASK_OOOM: raw.push(ms.bendSE, ms.bendSE_longGrass); break;
+    case MASK_OOOM: raw.push(ms.bendSE); break;
   }
   return raw.filter(s => hasScreen(ts, s));
 }
@@ -1255,11 +1232,11 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
 
     // 2. Pin North basin Portoa column (col 0, rows 0..2) + river connecting to nrx.
     //    (0,0) caveAbovePortoa (MMMM)
-    //    (0,1) slopeAbovePortoa (MOMO -> corners (1,1)=1, (1,2)=1)
+    //    (0,1) slopeAbovePortoa (MMMO -> corners (1,1)=0, (1,2)=1)
     //    (0,2) bridgeToPortoa (MOMO -> corners (1,2)=1, (1,3)=1)
     pinnedScreens.set(0x00, ms.caveAbovePortoa);
     pinCorner(0, 0, 0); pinCorner(1, 0, 0); pinCorner(0, 1, 0);
-    if (!pinScreenMask(0, 1, MASK_MOMO, ms.slopeAbovePortoa)) return undefined;
+    if (!pinScreenMask(0, 1, MASK_MMMO, ms.slopeAbovePortoa)) return undefined;
     if (!pinScreenMask(0, 2, MASK_MOMO, ms.bridgeToPortoa)) return undefined;
     for (let x = 1; x < nrx; x++) {
       if (!pinScreenMask(x, 2, MASK_OOOO, ms.riverWE)) return undefined;

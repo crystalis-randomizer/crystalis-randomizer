@@ -679,6 +679,7 @@ async function shuffleInternal(rom: Uint8Array,
   patchGraphics(rom.subarray(0x10), sprites);
 
   // TODO - optional flags can possibly go here, but MUST NOT use parsed.prg!
+  if (log) log.rom = parsed;
   return [rom, crc];
 }
 

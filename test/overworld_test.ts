@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'bun:test';
-import {existsSync, readFileSync} from 'fs';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'fs';
 import {ConfigGenerator} from '../src/js/config';
 import {FlagSet} from '../src/js/flagset';
 import {compressMapData, moveScreensIntoExpandedRom} from '../src/js/pass/compressmapdata';
@@ -29,11 +29,24 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
     });
     const flags = FlagSet.fromConfig(gen).filterRandom(new Random(7));
 
+    const dumpDir = process.env.DUMP_MAPS
+      ? (process.env.DUMP_MAPS === '1' || process.env.DUMP_MAPS === 'true'
+        ? 'target/map-dumps'
+        : process.env.DUMP_MAPS)
+      : '';
+    const dumpScale = Number(process.env.DUMP_MAPS_SCALE || 4);
+
     for (let seed = 1; seed <= 5; seed++) {
-      const log: {spoiler?: any} = {};
+      const log: {spoiler?: any; rom?: Rom} = {};
       const [shuffled] = await patch.shuffle(orig.slice(), seed, flags, undefined, log);
       expect(shuffled.length).toBe(655376);
       expect(log.spoiler).toBeDefined();
+      if (dumpDir && log.rom && seed <= 2) {
+        const {dumpAreaMapsZip} = await import('../src/js/tools/dump_maps');
+        mkdirSync(dumpDir, {recursive: true});
+        const zip = dumpAreaMapsZip(log.rom, {scale: dumpScale});
+        writeFileSync(`${dumpDir}/overworld-seed${seed}-scale${dumpScale}.zip`, zip);
+      }
     }
   }, 30000);
 

@@ -39,6 +39,9 @@ Options
   --apPatch=PATH     Ignore other seed and flags input, and read
                      settings and predetermined shuffle from an
                      .apcrys file located at PATH.
+  --dump-maps[=PATH] Dump area map pseudo-screenshot PNGs into a ZIP file.
+                     If PATH is omitted, writes "<output>.maps.zip".
+  --dump-maps-scale=N Power-of-two scale-down factor for --dump-maps (default 4).
 
 Flags
   The randomizer supports a number of options, documented in detail
@@ -67,6 +70,8 @@ const main = (...args: string[]) => {
   let output = '%n_%c';
   let force = false;
   let apPatchPath = '';
+  let dumpMaps: string | boolean = false;
+  let dumpMapsScale = 4;
   while (args[0] && args[0].startsWith('--')) {
     let arg = args.shift()!.substring(2);
     let value = undefined;
@@ -106,6 +111,15 @@ const main = (...args: string[]) => {
     } else if (arg == 'apPatch' && value) {
       apPatchPath = value;
       if (!outputSet) output = apPatchPath.replace(/\.apcrys|$/, '');
+    } else if (arg == 'dump-maps') {
+      if (value != null && !value.endsWith('.nes') && !value.startsWith('--')) {
+        dumpMaps = value;
+      } else {
+        dumpMaps = true;
+        if (value != null) args.unshift(value);
+      }
+    } else if (arg == 'dump-maps-scale' && value) {
+      dumpMapsScale = Number(value);
     } else {
       console.error(`Bad argument: ${arg}`);
       usage(1);
@@ -139,16 +153,27 @@ const main = (...args: string[]) => {
     const s = patch.parseSeed(seed);
     console.log(`Seed: ${s.toString(16)}`);
     const orig = rom.slice();
+    const log: Record<string, any> = {};
     const [shuffled, c] =
-        await patch.shuffle(orig, s, flagset, undefined, undefined, undefined, predetermined);
+        await patch.shuffle(orig, s, flagset, undefined, dumpMaps ? log : undefined, undefined, predetermined);
     const n = args[0].replace('.nes', '');
     const f = String(flagset).replace(/ /g, '');
     const v = version.VERSION;
-    const filename = fillTemplate(output, {c, n, s, v, f, '%': '%'}) + '.nes';
+    const base = fillTemplate(output, {c, n, s, v, f, '%': '%'});
+    const filename = base + '.nes';
     await new Promise(
         (resolve, reject) => fs.writeFile(
             filename, shuffled, (err) => err ? reject(err) : resolve('')));
     console.log(`Wrote ${filename}`);
+    if (dumpMaps && log.rom) {
+      const {dumpAreaMapsZip} = await import('./tools/dump_maps');
+      const zipPath = typeof dumpMaps === 'string'
+        ? fillTemplate(dumpMaps, {c, n, s, v, f, '%': '%'})
+        : `${base}.maps.zip`;
+      const zip = dumpAreaMapsZip(log.rom, {scale: dumpMapsScale});
+      fs.writeFileSync(zipPath, zip);
+      console.log(`Wrote ${zipPath} (${(zip.length / 1024).toFixed(1)} KB)`);
+    }
   }));
 };
 

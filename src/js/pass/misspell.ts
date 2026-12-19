@@ -59,7 +59,7 @@ const CHARACTERS: ReadonlyMap<string, string[]> = new Map([
   ['Rage', ['Steve']],
   ['Sabera', ['Flamelord']],
   ['Stom', ['Steve', 'Mado']],
-  ['Tornel', ['Steve']],
+  ['Tornel', ['Steve', 'Toenail']],
   ['Zebu', ['Steve', 'Pervy Old Man']],
 ]);
 

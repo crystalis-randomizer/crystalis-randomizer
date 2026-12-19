@@ -1,1 +1,0 @@
-import"./check-g4a06sg3.js";import{__chunks}from"./check-1kehyq7b.js";import"./check-sqg2syez.js";__chunks(import.meta.url,["rw07c7x2","g4a06sg3","1kehyq7b","sqg2syez","89qecgb5"],[["./classic-rw07c7x2.js",1,2,3],["./check-g4a06sg3.js"],["./check-1kehyq7b.js",1],["./check-sqg2syez.js",1,2],["./vanillalabels-89qecgb5.js"]],0);

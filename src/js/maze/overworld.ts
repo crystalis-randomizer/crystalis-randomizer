@@ -39,6 +39,7 @@ interface PlacedExit {
   origType: ConnectionType;
   newPos: Pos;
   newType: ConnectionType;
+  origSide?: 'N' | 'S';
 }
 
 /**
@@ -869,10 +870,10 @@ export class CordelOverworldShuffle implements MazeShuffle {
 
     const seamlessPos = (ry << 4) | woodenBx;
 
-    // 2. Pin all external exits from both origWest and origEast (deduped) into
-    //    their proper region (West, South-Central pocket, or East).
+    // 2. Flexibly partition external exits across the 3 river regions (West, Pocket, East),
+    //    ensuring every partition gets at least 1 exit!
     this.origEast.reconcileExits(this.origWest);
-    const exits: Array<{pos: Pos; type: ConnectionType; origScr: Metascreen; isEast: boolean}> = [];
+    const exits: Array<{pos: Pos; type: ConnectionType; origScr: Metascreen; isSabreNorth: boolean}> = [];
     const seenExit = new Set<string>();
     for (const m of [this.origWest, this.origEast]) {
       for (const [pos, type] of m.exits()) {
@@ -880,32 +881,48 @@ export class CordelOverworldShuffle implements MazeShuffle {
         const k = `${pos}:${type}`;
         if (seenExit.has(k)) continue;
         seenExit.add(k);
-        // In vanilla Cordel, East exits have x >= 5 (Swamp at 37, Sabre North at 06).
-        const isEast = (pos & 0xf) >= 5;
-        exits.push({pos, type, origScr: m.get(pos), isEast});
+        // Mt. Sabre North (vanilla pos $06) carries CordelPlainEast's Teleport trigger ($ba);
+        // keep it on East so the trigger stays on CordelPlainEast without moving spawns.
+        const dest = m.getExit(pos, type);
+        const isSabreNorth = dest ? (dest[0] >>> 8) === 0x28 : (pos === 0x06);
+        exits.push({pos, type, origScr: m.get(pos), isSabreNorth});
       }
     }
 
+    const partitionCount = {west: 0, pocket: 0, east: 0};
     const deferredCaves: Array<{pos: Pos; type: ConnectionType}> = [];
     for (const ex of random.shuffle(exits)) {
       if (ex.type === 'edge:top') {
         let ok = false;
-        const xPool = ex.isEast ? [6] : range(1, rx2 - 1);
+        const xPool = ex.isSabreNorth ? [6] : [...range(1, rx2 - 1), 6];
         for (const x of random.shuffle(xPool)) {
           if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
             placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
+            if (x >= rx2 + 1) partitionCount.east++;
+            else partitionCount.west++;
             ok = true;
             break;
           }
         }
         if (!ok) return undefined;
       } else if (ex.type === 'edge:bottom') {
-        // Amazones sits in the South-Central ice-bridge pocket (col 3, row h-1).
-        if (!pinScreenMask(woodenBx, h - 1, MASK_OOMM, ms.exitS)) return undefined;
-        placedExits.push({
-          origPos: ex.pos, origType: ex.type,
-          newPos: ((h - 1) << 4) | woodenBx, newType: 'edge:bottom',
-        });
+        // Can go in West (x=1), Pocket (x=3), or East (x=5..6)!
+        let ok = false;
+        const xPool = [1, woodenBx, 5, 6];
+        for (const x of random.shuffle(xPool)) {
+          if (pinScreenMask(x, h - 1, MASK_OOMM, ms.exitS)) {
+            placedExits.push({
+              origPos: ex.pos, origType: ex.type,
+              newPos: ((h - 1) << 4) | x, newType: 'edge:bottom',
+            });
+            if (x === woodenBx) partitionCount.pocket++;
+            else if (x < rx) partitionCount.west++;
+            else partitionCount.east++;
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return undefined;
       } else if (ex.type === 'edge:right') {
         let ok = false;
         for (const y of random.shuffle(range(1, h - 2))) {
@@ -914,6 +931,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
               origPos: ex.pos, origType: ex.type,
               newPos: (y << 4) | (w - 1), newType: 'edge:right',
             });
+            partitionCount.east++;
             ok = true;
             break;
           }
@@ -926,6 +944,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
             origPos: ex.pos, origType: ex.type,
             newPos: (h - 1) << 4, newType: 'edge:left',
           });
+          partitionCount.west++;
           ok = true;
         }
         if (!ok) {
@@ -935,6 +954,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
                 origPos: ex.pos, origType: ex.type,
                 newPos: y << 4, newType: 'edge:left',
               });
+              partitionCount.west++;
               ok = true;
               break;
             }
@@ -1014,24 +1034,35 @@ export class CordelOverworldShuffle implements MazeShuffle {
       if (!flipped) break;
     }
 
-    // 4. Place deferred caves (Sealed Cave 8) on the West half (x < rx) so no bridge is required.
+    // 4. Place deferred caves across any partition, guaranteeing the Ice-Bridge
+    //    pocket (and every other partition) gets at least 1 exit!
     for (const ex of deferredCaves) {
-      const slots: Array<{pos: Pos; scr: Metascreen}> = [];
+      const needPocket = partitionCount.pocket === 0;
+      const slots: Array<{pos: Pos; scr: Metascreen; part: 'west' | 'pocket' | 'east'}> = [];
       for (let y = 0; y < h; y++) {
-        for (let x = 0; x < rx; x++) {
+        for (let x = 0; x < w; x++) {
           const pos = (y << 4) | x;
           if (pinnedScreens.has(pos)) continue;
+          const part: 'west' | 'pocket' | 'east' =
+            x >= rx2 + 1 ? 'east'
+            : (x > rx && y >= ry + 2) ? 'pocket'
+            : 'west';
+          if (needPocket && part !== 'pocket') continue;
           const m = maskAt(x, y);
-          if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos, scr: ms.boundaryN_cave});
-          if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos, scr: ms.boundaryW_cave});
-          if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos, scr: ms.boundaryE_cave});
-          if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos, scr: ms.cornerSE_cave});
+          if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos, scr: ms.boundaryN_cave, part});
+          if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos, scr: ms.boundaryW_cave, part});
+          if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos, scr: ms.boundaryE_cave, part});
+          if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos, scr: ms.cornerSE_cave, part});
         }
       }
       if (!slots.length) return undefined;
       const pick = random.pick(slots);
       pinnedScreens.set(pick.pos, pick.scr);
+      partitionCount[pick.part]++;
       placedExits.push({origPos: ex.pos, origType: ex.type, newPos: pick.pos, newType: 'cave'});
+    }
+    if (partitionCount.west === 0 || partitionCount.pocket === 0 || partitionCount.east === 0) {
+      return undefined;
     }
 
     // 5. Stamp 1x2 longGrass patches on unpinned OOOO screens.
@@ -1132,12 +1163,17 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
       if (!type.startsWith('seamless')) origSouthExits.set(`${pos}:${type}`, dest);
     }
 
+    const getOrigDest = (pe: PlacedExit, defaultSide: 'N' | 'S') =>
+      (pe.origSide ?? defaultSide) === 'N'
+        ? origNorthExits.get(`${pe.origPos}:${pe.origType}`)
+        : origSouthExits.get(`${pe.origPos}:${pe.origType}`);
+
     for (const pe of this.placedNorth) {
-      const dest = origNorthExits.get(`${pe.origPos}:${pe.origType}`);
+      const dest = getOrigDest(pe, 'N');
       if (dest) north.setExitOneWay(pe.newPos, pe.newType, dest);
     }
     for (const pe of this.placedSouth) {
-      const dest = origSouthExits.get(`${pe.origPos}:${pe.origType}`);
+      const dest = getOrigDest(pe, 'S');
       if (dest) south.setExitOneWay(pe.newPos, pe.newType, dest);
     }
     north.setExitOneWay(this.seamlessPos, 'seamless:down', [(south.id << 8) | this.seamlessPos, 'seamless:up']);
@@ -1146,11 +1182,13 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
     north.freeFlags = new Set(this.origNorth.freeFlags);
     south.freeFlags = new Set(this.origSouth.freeFlags);
     for (const pe of this.placedNorth) {
-      const f = this.origNorth.customFlags.get(pe.origPos);
+      const src = (pe.origSide ?? 'N') === 'N' ? this.origNorth : this.origSouth;
+      const f = src.customFlags.get(pe.origPos);
       if (f) north.customFlags.set(pe.newPos, f);
     }
     for (const pe of this.placedSouth) {
-      const f = this.origSouth.customFlags.get(pe.origPos);
+      const src = (pe.origSide ?? 'S') === 'N' ? this.origNorth : this.origSouth;
+      const f = src.customFlags.get(pe.origPos);
       if (f) south.customFlags.set(pe.newPos, f);
     }
     for (const m of [north, south]) {
@@ -1165,14 +1203,14 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
     south.transferSpawns(this.origSouth, this.lastRandom);
 
     for (const pe of this.placedNorth) {
-      const dest = origNorthExits.get(`${pe.origPos}:${pe.origType}`);
+      const dest = getOrigDest(pe, 'N');
       if (!dest) continue;
       const [destLocPos, destType] = dest;
       const destLoc = this.locNorth.rom.locations[destLocPos >>> 8];
       destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(north.id << 8) | pe.newPos, pe.newType]);
     }
     for (const pe of this.placedSouth) {
-      const dest = origSouthExits.get(`${pe.origPos}:${pe.origType}`);
+      const dest = getOrigDest(pe, 'S');
       if (!dest) continue;
       const [destLocPos, destType] = dest;
       const destLoc = this.locSouth.rom.locations[destLocPos >>> 8];
@@ -1305,35 +1343,54 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
       }
     }
 
-    // 4. Place deferred caves in North (rows 0..3) and South (rows 5..8).
-    const placeCavesInRows = (
-      caves: Array<{pos: Pos; type: ConnectionType}>,
+    // 4. Shuffle deferred caves across North (rows 0..3) and South (rows 5..8),
+    //    ensuring the east side of each river's ice bridge gets a cave so every
+    //    water-separated sub-region has something interesting!
+    const allDeferredCaves: Array<{pos: Pos; type: ConnectionType; origSide: 'N' | 'S'}> = random.shuffle([
+      ...northDeferredCaves.map(c => ({...c, origSide: 'N' as const})),
+      ...southDeferredCaves.map(c => ({...c, origSide: 'S' as const})),
+    ]);
+    const placeOneCave = (
+      ex: {pos: Pos; type: ConnectionType; origSide: 'N' | 'S'},
       yMin: number,
       yMax: number,
+      xMin: number,
       out: PlacedExit[],
     ): boolean => {
-      for (const ex of caves) {
-        const slots: Array<{pos: Pos; scr: Metascreen}> = [];
-        for (let y = yMin; y <= yMax; y++) {
-          for (let x = 0; x < w; x++) {
-            const p = (y << 4) | x;
-            if (pinnedScreens.has(p)) continue;
-            const m = maskAt(x, y);
-            if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos: p, scr: ms.boundaryN_cave});
-            if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos: p, scr: ms.boundaryW_cave});
-            if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos: p, scr: ms.boundaryE_cave});
-            if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos: p, scr: ms.cornerSE_cave});
-          }
+      const slots: Array<{pos: Pos; scr: Metascreen}> = [];
+      for (let y = yMin; y <= yMax; y++) {
+        for (let x = xMin; x < w; x++) {
+          const p = (y << 4) | x;
+          if (pinnedScreens.has(p)) continue;
+          const m = maskAt(x, y);
+          if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos: p, scr: ms.boundaryN_cave});
+          if (m === MASK_MOMO && hasScreen(ts, ms.boundaryW_cave)) slots.push({pos: p, scr: ms.boundaryW_cave});
+          if (m === MASK_OMOM && hasScreen(ts, ms.boundaryE_cave)) slots.push({pos: p, scr: ms.boundaryE_cave});
+          if (m === MASK_OMMM && hasScreen(ts, ms.cornerSE_cave)) slots.push({pos: p, scr: ms.cornerSE_cave});
         }
-        if (!slots.length) return false;
-        const pick = random.pick(slots);
-        pinnedScreens.set(pick.pos, pick.scr);
-        out.push({origPos: ex.pos, origType: ex.type, newPos: pick.pos, newType: 'cave'});
       }
+      if (!slots.length) return false;
+      const pick = random.pick(slots);
+      pinnedScreens.set(pick.pos, pick.scr);
+      out.push({origPos: ex.pos, origType: ex.type, newPos: pick.pos, newType: 'cave', origSide: ex.origSide});
       return true;
     };
-    if (!placeCavesInRows(northDeferredCaves, 0, 3, placedNorth)) return undefined;
-    if (!placeCavesInRows(southDeferredCaves, 5, 8, placedSouth)) return undefined;
+    let placedEastNorth = false;
+    let placedEastSouth = false;
+    for (const ex of allDeferredCaves) {
+      if (!placedEastNorth && placeOneCave(ex, 0, 3, nrx + 1, placedNorth)) {
+        placedEastNorth = true;
+      } else if (!placedEastSouth && placeOneCave(ex, 7, 8, srx + 1, placedSouth)) {
+        placedEastSouth = true;
+      } else {
+        const goNorth = random.next() < 0.5;
+        if (goNorth) {
+          if (!placeOneCave(ex, 0, 3, 0, placedNorth) && !placeOneCave(ex, 5, 8, 0, placedSouth)) return undefined;
+        } else {
+          if (!placeOneCave(ex, 5, 8, 0, placedSouth) && !placeOneCave(ex, 0, 3, 0, placedNorth)) return undefined;
+        }
+      }
+    }
 
     // 5. Populate identical 5x9 grids for North ($40) and South ($41).
     const north = new Metalocation(this.locNorth.id, ts, h, w);

@@ -19,11 +19,16 @@ upload.addEventListener('change', () => {
       document.getElementById('flags').textContent = wm.flags;
     }
     document.getElementById('checksum').textContent = wm.crc;
-    const {query, permalink} = buildCheckPermalink(wm);
+    const {query, permalink, rerollLink} = buildCheckPermalink(wm);
     document.getElementById('query').textContent = query;
     const link = document.getElementById('permalink');
     link.href = permalink;
     link.textContent = permalink;
+    const reroll = document.getElementById('reroll');
+    if (reroll) {
+      reroll.href = rerollLink;
+      reroll.textContent = rerollLink;
+    }
   });
   reader.readAsArrayBuffer(file);
 });

@@ -1,12 +1,11 @@
 import {crc32} from './crc32';
 
 /**
- * Self-identifying v2 ROM watermark embedded at the end of Plane 6 ($6f800..$6ffff,
- * 2 KB unused PRG region) so `/check` can recover the exact version, seed, CRC,
- * preset name, and full encoded ConfigGenerator string from any shuffled ROM.
+ * Self-identifying v2 ROM watermark appended in trailing overdump space past
+ * the end of CHR (0 bytes of PRG consumed!) so `/check` can recover the exact
+ * version, seed, CRC, preset name, and full encoded ConfigGenerator string
+ * from any shuffled ROM.
  */
-export const WATERMARK_PRG_OFFSET = 0x6f800;
-export const WATERMARK_MAX_BYTES = 0x800; // 2048 bytes ($6f800..$6ffff)
 const MAGIC = [0x43, 0x52, 0x59, 0x52, 0x32, 0x57, 0x4d, 0x00]; // "CRYR2WM\0"
 
 export interface V2Watermark {
@@ -44,6 +43,21 @@ export function configHashFromBytes(bytes: Uint8Array): string {
 }
 
 /**
+ * Computes the standard iNES file size (header + trainer + PRG + CHR) for a
+ * `.nes` buffer, or returns `undefined` if no iNES header is present.
+ */
+export function inesExpectedSize(rom: Uint8Array): number | undefined {
+  if (
+    rom.length < 16 ||
+    rom[0] !== 0x4e || rom[1] !== 0x45 ||
+    rom[2] !== 0x53 || rom[3] !== 0x1a
+  ) {
+    return undefined;
+  }
+  return 16 + (rom[6] & 4 ? 512 : 0) + (rom[4] << 14) + (rom[5] << 13);
+}
+
+/**
  * Sanitizes a preset/module label for the NES Name-Entry computer font
  * (uppercase ASCII A-Z, 0-9, space, and safe punctuation).
  */
@@ -57,9 +71,9 @@ export function sanitizeBootLabel(name: string): string {
 
 /**
  * Formats the 4x23-char Name-Entry computer config block:
- *   Row 1: "  CONFIG      PRESET   "
- *   Row 2: "  <8-HEX>     <NAME9>  "
- *   Row 3-4 (optional, only if name > 9 chars): wrapped remainder.
+ *   Row 1: "  CONFIG     PRESET    "
+ *   Row 2: "  <8-HEX>   <NAME10>   "
+ *   Row 3-4 (optional, only if name > 10 chars): wrapped remainder.
  */
 export function formatBootConfigBlock(cfgHash: string, rawName?: string): {
   row1: string;
@@ -69,17 +83,17 @@ export function formatBootConfigBlock(cfgHash: string, rawName?: string): {
 } {
   const hashUpper = cfgHash.slice(0, 8).toUpperCase().padEnd(8, '0');
   const label = sanitizeBootLabel(rawName || 'CUSTOM') || 'CUSTOM';
-  const row1 = '  CONFIG      PRESET   ';
-  const firstWidth = 9; // cols 14..22 (aligned with SEED / PRESET)
+  const row1 = '  CONFIG     PRESET    ';
+  const firstWidth = 10; // cols 13..22 (fits e.g. "STANDARD+4" on a single line)
   if (label.length <= firstWidth) {
-    const row2 = `  ${hashUpper}    ${label.padEnd(firstWidth, ' ')}`;
+    const row2 = `  ${hashUpper}   ${label.padEnd(firstWidth, ' ')}`;
     return {row1, row2};
   }
   // Prefer breaking at a space within firstWidth so words don't split mid-word.
   let split = label.lastIndexOf(' ', firstWidth);
   if (split <= 0) split = firstWidth;
   const firstPart = label.slice(0, split).trim().padEnd(firstWidth, ' ');
-  const row2 = `  ${hashUpper}    ${firstPart}`;
+  const row2 = `  ${hashUpper}   ${firstPart}`;
   const rest = label.slice(split).trim();
   const row3 = `  ${rest.slice(0, 21)}`.padEnd(23, ' ');
   const row4 = rest.length > 21
@@ -89,15 +103,14 @@ export function formatBootConfigBlock(cfgHash: string, rawName?: string): {
 }
 
 /**
- * Writes a v2 watermark payload into `rom` (full iNES file with 16-byte header)
- * at PRG offset `WATERMARK_PRG_OFFSET` ($6f800).
+ * Appends a self-identifying v2 watermark (`CRYR2WM\0` + uint16be length + UTF-8 JSON)
+ * in trailing overdump space past the end of CHR, returning a new Uint8Array.
+ * Consumes 0 bytes of PRG/CHR ROM space.
  */
-export function writeWatermark(
+export function appendWatermark(
   rom: Uint8Array,
   info: Omit<V2Watermark, 'format'>,
-): boolean {
-  const base = 0x10 + WATERMARK_PRG_OFFSET;
-  if (rom.length < base + WATERMARK_MAX_BYTES) return false;
+): Uint8Array {
   const payloadObj: Record<string, string> = {
     v: info.version,
     seed: info.seed,
@@ -107,29 +120,32 @@ export function writeWatermark(
   };
   if (info.name) payloadObj.name = info.name;
   const payload = new TextEncoder().encode(JSON.stringify(payloadObj));
-  if (MAGIC.length + 2 + payload.length > WATERMARK_MAX_BYTES) return false;
-  for (let i = 0; i < MAGIC.length; i++) rom[base + i] = MAGIC[i];
-  rom[base + MAGIC.length] = (payload.length >>> 8) & 0xff;
-  rom[base + MAGIC.length + 1] = payload.length & 0xff;
-  rom.set(payload, base + MAGIC.length + 2);
-  return true;
+  if (payload.length > 0xffff) return rom;
+  const out = new Uint8Array(rom.length + MAGIC.length + 2 + payload.length);
+  out.set(rom, 0);
+  const base = rom.length;
+  for (let i = 0; i < MAGIC.length; i++) out[base + i] = MAGIC[i];
+  out[base + MAGIC.length] = (payload.length >>> 8) & 0xff;
+  out[base + MAGIC.length + 1] = payload.length & 0xff;
+  out.set(payload, base + MAGIC.length + 2);
+  return out;
 }
 
-function matchMagic(prg: Uint8Array, offset: number): boolean {
-  if (offset < 0 || offset + MAGIC.length + 2 > prg.length) return false;
+function matchMagic(buf: Uint8Array, offset: number): boolean {
+  if (offset < 0 || offset + MAGIC.length + 2 > buf.length) return false;
   for (let i = 0; i < MAGIC.length; i++) {
-    if (prg[offset + i] !== MAGIC[i]) return false;
+    if (buf[offset + i] !== MAGIC[i]) return false;
   }
   return true;
 }
 
-function tryReadV2At(prg: Uint8Array, offset: number): V2Watermark | undefined {
-  if (!matchMagic(prg, offset)) return undefined;
-  const len = (prg[offset + MAGIC.length] << 8) | prg[offset + MAGIC.length + 1];
-  if (len <= 0 || offset + MAGIC.length + 2 + len > prg.length) return undefined;
+function tryReadV2At(buf: Uint8Array, offset: number): V2Watermark | undefined {
+  if (!matchMagic(buf, offset)) return undefined;
+  const len = (buf[offset + MAGIC.length] << 8) | buf[offset + MAGIC.length + 1];
+  if (len <= 0 || offset + MAGIC.length + 2 + len > buf.length) return undefined;
   try {
     const json = new TextDecoder().decode(
-      prg.subarray(offset + MAGIC.length + 2, offset + MAGIC.length + 2 + len),
+      buf.subarray(offset + MAGIC.length + 2, offset + MAGIC.length + 2 + len),
     );
     const parsed = JSON.parse(json);
     if (typeof parsed?.cfg !== 'string' || typeof parsed?.seed !== 'string') return undefined;
@@ -156,31 +172,30 @@ function readIntercalated(arr: Uint8Array, index: number, len: number): string {
 }
 
 /**
- * Reads either a v2 watermark (`CRYR2WM\0`) or falls back to the legacy v1
- * Name-Entry computer interleaved ASCII watermark. Accepts either a full `.nes`
- * buffer (with 16-byte iNES header) or raw PRG bytes.
+ * Reads either a v2 watermark (`CRYR2WM\0`, checked first in trailing overdump
+ * space past CHR, then scanned across the file) or falls back to the legacy v1
+ * Name-Entry computer interleaved ASCII watermark (`$277d4..$2788d`).
  */
 export function readWatermark(romOrPrg: Uint8Array): WatermarkInfo {
-  const hasHeader =
-    romOrPrg.length >= 16 &&
-    romOrPrg[0] === 0x4e && romOrPrg[1] === 0x45 &&
-    romOrPrg[2] === 0x53 && romOrPrg[3] === 0x1a;
-  const prg = hasHeader ? romOrPrg.subarray(16) : romOrPrg;
+  const expected = inesExpectedSize(romOrPrg);
+  const prg = expected != null ? romOrPrg.subarray(16) : romOrPrg;
 
-  // Fast path: check canonical Plane 6 offset ($6f800).
-  const direct = tryReadV2At(prg, WATERMARK_PRG_OFFSET);
-  if (direct) return direct;
+  // 1. Fast path: trailing overdump watermark immediately after CHR.
+  if (expected != null && romOrPrg.length > expected) {
+    const trailing = tryReadV2At(romOrPrg, expected);
+    if (trailing) return trailing;
+  }
 
-  // Fallback scan in case a future ROM moved the watermark block.
-  const scanLimit = Math.min(prg.length, 0x80000) - (MAGIC.length + 2);
+  // 2. Fallback scan across buffer (covers any alternate offset).
+  const scanLimit = romOrPrg.length - (MAGIC.length + 2);
   for (let off = 0; off <= scanLimit; off++) {
-    if (prg[off] === MAGIC[0] && prg[off + 1] === MAGIC[1]) {
-      const found = tryReadV2At(prg, off);
+    if (romOrPrg[off] === MAGIC[0] && romOrPrg[off + 1] === MAGIC[1]) {
+      const found = tryReadV2At(romOrPrg, off);
       if (found) return found;
     }
   }
 
-  // Legacy v1 fallback: read interleaved boot-screen text at $277d4..$2788d.
+  // 3. Legacy v1 fallback: read interleaved boot-screen text at $277d4..$2788d.
   const version = readIntercalated(prg, 0x277d4, 12).replace(/\s+$/, '').toLowerCase();
   const seed = readIntercalated(prg, 0x277ec, 8).trim().toLowerCase();
   let flags = readIntercalated(prg, 0x277ff, 23) + readIntercalated(prg, 0x27800, 23);
@@ -192,17 +207,34 @@ export function readWatermark(romOrPrg: Uint8Array): WatermarkInfo {
 }
 
 /**
- * Builds the query string and permalink URL for `/check`.
+ * Builds the query strings, exact-seed permalink, and same-config reroll link
+ * (without seed/crc) for `/check`.
  */
-export function buildCheckPermalink(wm: WatermarkInfo): {query: string; permalink: string} {
+export function buildCheckPermalink(wm: WatermarkInfo): {
+  query: string;
+  permalink: string;
+  rerollQuery: string;
+  rerollLink: string;
+} {
   const sha = /\./.test(wm.version) ? wm.version : `sha/${wm.version}`;
   if (wm.format === 'v2') {
-    const parts = [`cfg=${wm.cfg}`];
-    if (wm.name) parts.push(`name=${encodeURIComponent(wm.name)}`);
-    parts.push(`seed=${wm.seed}`, `crc=${wm.crc}`);
-    const query = parts.join('&');
-    return {query, permalink: `https://crystalisrandomizer.com/${sha}/#${query}`};
+    const baseParts = [`cfg=${wm.cfg}`];
+    if (wm.name) baseParts.push(`name=${encodeURIComponent(wm.name)}`);
+    const rerollQuery = baseParts.join('&');
+    const query = [...baseParts, `seed=${wm.seed}`, `crc=${wm.crc}`].join('&');
+    return {
+      query,
+      permalink: `https://crystalisrandomizer.com/${sha}/#${query}`,
+      rerollQuery,
+      rerollLink: `https://crystalisrandomizer.com/${sha}/#${rerollQuery}`,
+    };
   }
-  const query = `flags=${wm.flags.replace(/ /g, '')}&seed=${wm.seed}&crc=${wm.crc}`;
-  return {query, permalink: `https://crystalisrandomizer.com/${sha}/#${query}`};
+  const rerollQuery = `flags=${wm.flags.replace(/ /g, '')}`;
+  const query = `${rerollQuery}&seed=${wm.seed}&crc=${wm.crc}`;
+  return {
+    query,
+    permalink: `https://crystalisrandomizer.com/${sha}/#${query}`,
+    rerollQuery,
+    rerollLink: `https://crystalisrandomizer.com/${sha}/#${rerollQuery}`,
+  };
 }

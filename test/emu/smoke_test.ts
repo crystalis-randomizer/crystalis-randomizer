@@ -8,7 +8,7 @@ const describeEmu = HAS_EMU_DEPS ? describe : describe.skip;
 describeEmu('Headless jsnesx harness', () => {
   it('boots a randomized ROM to gameplay and warps without CPU faults', async () => {
     const emu = await CrystalisHarness.create({flags: '@Standard', seed: 1});
-    expect(emu.rom.length).toBe(655376);
+    expect(emu.rom.length).toBeGreaterThan(655376);
     emu.bootToGameplay();
     expect(emu.mainLoopMode).toBe(1);
     expect(emu.gameMode).toBe(8);
@@ -31,8 +31,8 @@ describeEmu('Headless jsnesx harness', () => {
       towns: {shuffleNpcs: true},
     }));
     const emu = await CrystalisHarness.create({flags, seed: 1});
-    // 16-byte header + 512KB PRG + 256KB CHR = 786448 bytes
-    expect(emu.rom.length).toBe(786448);
+    // 16-byte header + 512KB PRG + 256KB CHR = 786448 bytes + trailing v2 watermark
+    expect(emu.rom.length).toBeGreaterThan(786448);
     emu.bootToGameplay();
     expect(emu.mainLoopMode).toBe(1);
     expect(emu.gameMode).toBe(8);

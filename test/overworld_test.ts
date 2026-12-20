@@ -39,7 +39,8 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
     for (let seed = 1; seed <= 5; seed++) {
       const log: {spoiler?: any; rom?: Rom} = {};
       const [shuffled] = await patch.shuffle(orig.slice(), seed, flags, undefined, log);
-      expect(shuffled.length).toBe(655376);
+      // 16B header + 512KB PRG + 128KB CHR = 655376, plus trailing v2 watermark.
+      expect(shuffled.length).toBeGreaterThan(655376);
       expect(log.spoiler).toBeDefined();
       if (dumpDir && log.rom && seed <= 2) {
         const {dumpAreaMapsZip} = await import('../src/js/tools/dump_maps');
@@ -150,7 +151,7 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
     });
     const flags = FlagSet.fromConfig(gen).filterRandom(new Random(7));
     const [shuffled] = await patch.shuffle(orig.slice(), 3, flags);
-    // 256KB CHR expansion when shuffleNpcs is enabled -> 786448 bytes
-    expect(shuffled.length).toBe(786448);
+    // 256KB CHR expansion when shuffleNpcs is enabled -> 786448 bytes + trailing v2 watermark
+    expect(shuffled.length).toBeGreaterThan(786448);
   }, 20000);
 });

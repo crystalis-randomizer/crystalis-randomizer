@@ -44,10 +44,10 @@ import { Sprite } from './characters';
 import { ShuffleData } from './appatch';
 import { Config, ConfigGenerator } from './config';
 import {
+  appendWatermark,
   bytesToBase64Url,
   configHashFromBytes,
   formatBootConfigBlock,
-  writeWatermark,
 } from './watermark';
 import { Shuffle } from './shuffle';
 import { updateWalls } from './pass/walls';
@@ -702,18 +702,6 @@ async function shuffleInternal(rom: Uint8Array,
   fixSkippableExits(parsed);
 
   parsed.writeData();
-  // Embed the full v2 watermark at $6f800 (end of Plane 6) after writeData().
-  const wmVersion = version.STATUS === 'unstable'
-    ? version.HASH.substring(0, 7).padStart(7, '0').toLowerCase()
-    : version.VERSION.substring(0, 12).trim().toLowerCase();
-  writeWatermark(rom, {
-    version: wmVersion,
-    seed: originalSeed.toString(16).padStart(8, '0').toLowerCase(),
-    crc: crc.toString(16).padStart(8, '0').toLowerCase(),
-    cfg: cfgEncoded,
-    cfgHash,
-    name: displayPresetName,
-  });
   if (log && parsed.debugInfo) {
     const {VANILLA_LABELS} = await import('./vanillalabels');
     const {labels, modules} = parsed.debugInfo;
@@ -725,9 +713,22 @@ async function shuffleInternal(rom: Uint8Array,
   const sprites = spriteReplacements ? spriteReplacements : [];
   patchGraphics(rom.subarray(0x10), sprites);
 
+  // Append the full v2 watermark in trailing overdump space past the end of CHR (0 bytes of PRG).
+  const wmVersion = version.STATUS === 'unstable'
+    ? version.HASH.substring(0, 7).padStart(7, '0').toLowerCase()
+    : version.VERSION.substring(0, 12).trim().toLowerCase();
+  const outRom = appendWatermark(rom, {
+    version: wmVersion,
+    seed: originalSeed.toString(16).padStart(8, '0').toLowerCase(),
+    crc: crc.toString(16).padStart(8, '0').toLowerCase(),
+    cfg: cfgEncoded,
+    cfgHash,
+    name: displayPresetName,
+  });
+
   // TODO - optional flags can possibly go here, but MUST NOT use parsed.prg!
   if (log) log.rom = parsed;
-  return [rom, crc];
+  return [outRom, crc];
 }
 
 function misc(rom: Rom, flags: FlagSet, random: Random, predetermined?: ShuffleData) {

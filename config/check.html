@@ -12,37 +12,268 @@
 var __VERSION__ = {
   'STATUS': 'unstable',
   'VERSION': 'config',
-  'LABEL': 'config 9cd31b5',
-  'HASH': '9cd31b549e61e9347da0c37bc830360b72d815c9',
-  'DATE': new Date(1797802123000),
-  'PREV': '0b74c6f',
+  'LABEL': 'config 66e2ae8',
+  'HASH': '66e2ae80ab530eec4db25eea05588b2829d13c86',
+  'DATE': new Date(1797802930000),
+  'PREV': '9cd31b5',
 };
 if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
 </script>
-<title>Crystalis Randomizer</title>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystalis Randomizer — Check ROM</title>
 
+<style>
+  :root {
+    --bg: #0c131d;
+    --panel: #111b28;
+    --panel-alt: #0b111a;
+    --border: #254060;
+    --accent: #3aa0ff;
+    --accent-hover: #62b8ff;
+    --green: #2cc971;
+    --gold: #f5c84c;
+    --text: #e8f0fa;
+    --muted: #8fa6c2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at top, #13243a 0%, var(--bg) 65%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.5;
+    padding: 32px 16px;
+  }
+  main {
+    max-width: 780px;
+    margin: 0 auto;
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 28px 30px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+  .header-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 14px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    letter-spacing: 0.02em;
+    color: #fff;
+  }
+  .subtitle {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 28px 20px;
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    background: var(--panel-alt);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: #102033;
+  }
+  .dropzone .btn {
+    display: inline-block;
+    padding: 10px 20px;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #061322;
+    font-weight: 700;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    transition: background 0.15s;
+  }
+  .dropzone:hover .btn { background: var(--accent-hover); }
+  .dropzone .hint {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .results {
+    margin-top: 24px;
+    display: none;
+  }
+  .results.visible { display: block; }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .badge {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(58, 160, 255, 0.16);
+    border: 1px solid var(--accent);
+    color: var(--accent-hover);
+  }
+  .badge.v1 {
+    background: rgba(245, 200, 76, 0.14);
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+  .info-grid {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .info-grid dt, .info-grid dd {
+    margin: 0;
+    padding: 10px 14px;
+    background: var(--panel-alt);
+    font-size: 0.9rem;
+  }
+  .info-grid dt {
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .info-grid dd {
+    font-family: var(--mono);
+    color: var(--text);
+    word-break: break-all;
+  }
+  .info-grid dd a {
+    color: var(--accent-hover);
+    text-decoration: none;
+  }
+  .info-grid dd a:hover { text-decoration: underline; }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .action-btn.primary {
+    background: var(--accent);
+    color: #061322;
+  }
+  .action-btn.primary:hover { background: var(--accent-hover); }
+  .action-btn.secondary {
+    background: rgba(44, 201, 113, 0.14);
+    border-color: var(--green);
+    color: var(--green);
+  }
+  .action-btn.secondary:hover { background: rgba(44, 201, 113, 0.25); }
+  .action-btn.ghost {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--muted);
+  }
+  .action-btn.ghost:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  @media (max-width: 560px) {
+    .card { padding: 20px 16px; }
+    .info-grid { grid-template-columns: 1fr; }
+    .info-grid dt { padding-bottom: 2px; }
+    .info-grid dd { padding-top: 2px; }
+  }
+</style>
 
-
+<link rel="stylesheet" crossorigin href="./assets/check-jmbn2zzj.css"><script type="module" crossorigin src="./assets/check-ch80zdsr.js"></script><link rel="modulepreload" crossorigin href="./assets/check-2f1t3ph2.js"><link rel="modulepreload" crossorigin href="./assets/check-nvmcytm3.js"></head>
+<body>
 <main>
-  <section>
-    <h1>Check ROM</h1>
-    <div>
-      <p><label class="file-picker button">
-        Select Shuffled Crystalis ROM File
-        <input type="file" accept=".nes" id="pick-file" style="display: none;">
-      </label>
-      <h2>Information</h2>
-      <ul>
-        <li>Filename: <span id="filename"></span>
-        <li>Version: <span id="hash"></span>
-        <li>Seed: <span id="seed"></span>
-        <li>Flags: <span id="flags"></span>
-        <li>Checksum: <span id="checksum"></span>
-        <li>Query: <span id="query"></span>
-        <li>Permalink: <a id="permalink"></a>
-        <li>Reroll (new seed): <a id="reroll"></a>
-      </ul>
+  <section class="card">
+    <div class="header-row">
+      <h1>Check Shuffled ROM</h1>
+      <p class="subtitle">Crystalis Randomizer</p>
+    </div>
+
+    <label class="dropzone" id="dropzone">
+      <span class="btn">Select Shuffled Crystalis ROM (.nes)</span>
+      <span class="hint">or drag &amp; drop a .nes file anywhere in this box</span>
+      <input type="file" accept=".nes" id="pick-file" style="display: none;">
+    </label>
+
+    <div class="results" id="results">
+      <div class="section-head">
+        <h2>ROM Information</h2>
+        <span class="badge" id="format-badge"></span>
+      </div>
+
+      <dl class="info-grid">
+        <dt>Filename</dt>
+        <dd id="filename"></dd>
+        <dt>Version</dt>
+        <dd id="hash"></dd>
+        <dt>Seed</dt>
+        <dd id="seed"></dd>
+        <dt>Flags / Config</dt>
+        <dd id="flags"></dd>
+        <dt>Checksum</dt>
+        <dd id="checksum"></dd>
+        <dt>Query</dt>
+        <dd id="query"></dd>
+        <dt>Permalink</dt>
+        <dd><a id="permalink"></a></dd>
+        <dt>Reroll (new seed)</dt>
+        <dd><a id="reroll"></a></dd>
+      </dl>
+
+      <div class="actions">
+        <a class="action-btn primary" id="open-permalink">Open Same Seed</a>
+        <a class="action-btn secondary" id="open-reroll">Reroll New Seed</a>
+        <button type="button" class="action-btn ghost" id="copy-query">Copy Query</button>
+      </div>
     </div>
   </section>
 </main>
-<link rel="stylesheet" crossorigin href="./assets/check-jmbn2zzj.css"><script type="module" crossorigin src="./assets/check-r6r33akh.js"></script><link rel="modulepreload" crossorigin href="./assets/check-2f1t3ph2.js"><link rel="modulepreload" crossorigin href="./assets/check-nvmcytm3.js">
+</body>
+</html>

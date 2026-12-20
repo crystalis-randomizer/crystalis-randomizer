@@ -1,3 +1,0 @@
-import"./check-chbs87hd.js";import{__chunks}from"./check-2p6dqtba.js";import{loadRom}from"./check-wj3rg8he.js";__chunks(import.meta.url,["xj8w6t6q","chbs87hd","2p6dqtba","wj3rg8he","89qecgb5"],[["./npcs-xj8w6t6q.js",1,2,3],["./check-chbs87hd.js"],["./check-2p6dqtba.js",1],["./check-wj3rg8he.js",1,2],["./vanillalabels-89qecgb5.js"]],0);
-var run=async()=>{let showUnused=/unused/.test(window.location.hash),mixPalettes=/(-|no)pal/.test(window.location.hash),usedByTileset={};for(let i=128;i<176;i+=4)usedByTileset[i]=new Set;let rom=await loadRom(),s="";for(let npc of rom.npcs)if(npc.used)s+=`${npc.dump()}
-`;let out=document.createElement("pre");out.textContent=s,document.body.appendChild(out)};run();

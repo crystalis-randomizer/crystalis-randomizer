@@ -12,10 +12,10 @@
 var __VERSION__ = {
   'STATUS': 'unstable',
   'VERSION': 'experimental',
-  'LABEL': 'experimental 756366f',
-  'HASH': '756366fac4e90944bb3d3502a12c8422ab3e8bdc',
-  'DATE': new Date(1797803447000),
-  'PREV': '8a21d14',
+  'LABEL': 'experimental 91d1a70',
+  'HASH': '91d1a70811b7e8fb50c76c3f2971d318f1e54ec2',
+  'DATE': new Date(1797804053000),
+  'PREV': '756366f',
 };
 if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
 </script>
@@ -28,30 +28,8 @@ if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
 <link rel="icon" href="./assets/favicon-ehybr84n.ico">
 
 <style>
-  .check-body {
-    display: grid;
-    grid-template-rows: 24px minmax(0, 1fr) 24px;
-    grid-template-columns: 48px minmax(0, 1fr) 48px;
-    width: 100%;
-    height: 100%;
-    min-width: 0;
-    min-height: 0;
-  }
-  .check-body .topleft { background: url("images/border-top-left.png") no-repeat; }
-  .check-body .topmid { background: repeat-x url("images/border-top.png"); }
-  .check-body .topright { background: url("images/border-top-right.png") no-repeat; }
-  .check-body .left { background: repeat-y url("images/border-left.png"); }
-  .check-body .right { background: repeat-y url("images/border-right.png"); }
-  .check-body .botleft { background: url("images/border-bottom-left.png") no-repeat; }
-  .check-body .botmid { background: repeat-x url("images/border-bottom.png"); }
-  .check-body .botright { background: url("images/border-bottom-right.png") no-repeat; }
-  .check-body .mid {
-    background: #000;
-    color: #fff;
+  .body.single-pane .mid {
     padding: 20px 24px;
-    overflow-y: auto;
-    min-width: 0;
-    min-height: 0;
   }
   .check-wrap {
     max-width: 820px;
@@ -193,13 +171,6 @@ if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
     text-decoration: none;
   }
   @media (max-width: 720px) {
-    .header {
-      grid-template-columns: 1fr;
-    }
-    .header .left, .header .right { display: none; }
-    .check-body {
-      grid-template-columns: 16px minmax(0, 1fr) 16px;
-    }
     .info-grid {
       grid-template-columns: 1fr;
     }
@@ -214,7 +185,7 @@ if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
   }
 </style>
 
-<link rel="stylesheet" crossorigin href="./assets/check-vfcgc8tt.css"><script type="module" crossorigin src="./assets/check-88mp954n.js"></script><link rel="modulepreload" crossorigin href="./assets/check-jjyd71p8.js"><link rel="modulepreload" crossorigin href="./assets/check-nvmcytm3.js"></head>
+<link rel="stylesheet" crossorigin href="./assets/check-tsg43xr1.css"><script type="module" crossorigin src="./assets/check-88mp954n.js"></script><link rel="modulepreload" crossorigin href="./assets/check-jjyd71p8.js"><link rel="modulepreload" crossorigin href="./assets/check-nvmcytm3.js"></head>
 <body>
   <div class="main">
     <div class="header">
@@ -226,7 +197,7 @@ if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
       <div class="right"><img src="./assets/right-animated-tpaymqkt.gif" alt=""></div>
     </div>
 
-    <div class="check-body">
+    <div class="body single-pane">
       <div class="topleft"></div>
       <div class="topmid"></div>
       <div class="topright"></div>

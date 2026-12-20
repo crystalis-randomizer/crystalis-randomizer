@@ -2,7 +2,7 @@ import { assemble, Assembler, Cpu, SourceContents, type Module } from 'js65';
 import { formatErrors, smudge, symbols } from './asmutil';
 import { mergeLabels } from './mesenlabels';
 import { crc32 } from './crc32';
-import { FlagSet } from './flagset';
+import { FlagSet, Preset } from './flagset';
 import { Graph } from './logic/graph';
 import { World } from './logic/world';
 import { compressMapData, moveScreensIntoExpandedRom } from './pass/compressmapdata';
@@ -42,7 +42,13 @@ import { shuffleAreas } from './pass/shuffleareas';
 import { checkTriggers } from './pass/checktriggers';
 import { Sprite } from './characters';
 import { ShuffleData } from './appatch';
-import { Config } from './config';
+import { Config, ConfigGenerator } from './config';
+import {
+  bytesToBase64Url,
+  configHashFromBytes,
+  formatBootConfigBlock,
+  writeWatermark,
+} from './watermark';
 import { Shuffle } from './shuffle';
 import { updateWalls } from './pass/walls';
 
@@ -249,7 +255,7 @@ export async function shuffle(rom: Uint8Array,
                               seed: number,
                               originalFlags: FlagSet,
                               spriteReplacements?: Sprite[],
-                              log?: {spoiler?: Spoiler, labels?: string, rom?: Rom},
+                              log?: {spoiler?: Spoiler, labels?: string, rom?: Rom, presetName?: string},
                               progress?: ProgressTracker,
                               predetermined?: ShuffleData,
                             ): Promise<readonly [Uint8Array, number]> {
@@ -295,7 +301,7 @@ async function shuffleInternal(rom: Uint8Array,
                                originalFlags: FlagSet,
                                originalSeed: number,
                                random: Random,
-                               log: {spoiler?: Spoiler, labels?: string, rom?: Rom}|undefined,
+                               log: {spoiler?: Spoiler, labels?: string, rom?: Rom, presetName?: string}|undefined,
                                progress: ProgressTracker|undefined,
                                spriteReplacements: Sprite[]|undefined,
                                origPrg: Uint8Array,
@@ -650,7 +656,35 @@ async function shuffleInternal(rom: Uint8Array,
 
   const hasGraphics = spriteReplacements?.some((spr) => Sprite.isCustom(spr)) || false;
 
-  const crc = stampVersionSeedAndHash(rom, originalSeed, originalFlagString, prgCopy, hasGraphics, predetermined);
+  // Serialize seed-affecting config (options stripped) for both the Name-Entry
+  // boot screen hash/label and the full v2 ROM watermark read by /check.
+  const seedCfg = ConfigGenerator.fromBinary(originalFlags.configGen.toBinary());
+  seedCfg.options = undefined;
+  const seedCfgBytes = seedCfg.toBinary();
+  const cfgEncoded = bytesToBase64Url(seedCfgBytes);
+  const cfgHash = configHashFromBytes(seedCfgBytes);
+  let displayPresetName = log?.presetName;
+  if (!displayPresetName) {
+    if (predetermined?.fromArchipelago) {
+      displayPresetName = 'Archipelago';
+    } else if (seedCfg.hideConfig) {
+      displayPresetName = 'Hidden';
+    } else {
+      for (const p of Preset.all()) {
+        const pg = ConfigGenerator.fromBinary(new FlagSet(p.flagString).configGen.toBinary());
+        pg.options = undefined;
+        if (configHashFromBytes(pg.toBinary()) === cfgHash) {
+          displayPresetName = p.name;
+          break;
+        }
+      }
+    }
+  }
+  const bootPresetName = displayPresetName || 'Custom';
+
+  const crc = stampVersionSeedAndHash(
+      rom, originalSeed, originalFlagString, prgCopy, hasGraphics, predetermined,
+      {cfgHash, presetName: bootPresetName});
 
   // Do optional randomization now...
   if (!config.fun.randomizeMusic && config.options.fun.randomizeMusic) {
@@ -668,6 +702,18 @@ async function shuffleInternal(rom: Uint8Array,
   fixSkippableExits(parsed);
 
   parsed.writeData();
+  // Embed the full v2 watermark at $6f800 (end of Plane 6) after writeData().
+  const wmVersion = version.STATUS === 'unstable'
+    ? version.HASH.substring(0, 7).padStart(7, '0').toLowerCase()
+    : version.VERSION.substring(0, 12).trim().toLowerCase();
+  writeWatermark(rom, {
+    version: wmVersion,
+    seed: originalSeed.toString(16).padStart(8, '0').toLowerCase(),
+    crc: crc.toString(16).padStart(8, '0').toLowerCase(),
+    cfg: cfgEncoded,
+    cfgHash,
+    name: displayPresetName,
+  });
   if (log && parsed.debugInfo) {
     const {VANILLA_LABELS} = await import('./vanillalabels');
     const {labels, modules} = parsed.debugInfo;
@@ -834,7 +880,8 @@ export function stampVersionSeedAndHash(rom: Uint8Array,
                                         flagString: string,
                                         early: Uint8Array,
                                         hasGraphics: boolean,
-                                        predetermined?: ShuffleData): number {
+                                        predetermined?: ShuffleData,
+                                        v2Meta?: {cfgHash: string; presetName?: string}): number {
   // Use up to 26 bytes starting at PRG $25ea8
   // Would be nice to store (1) commit, (2) flags, (3) seed, (4) hash
   // We can use base64 encoding to help some...
@@ -871,28 +918,24 @@ export function stampVersionSeedAndHash(rom: Uint8Array,
   embed(0x277cf, intercalate('  VERSION     SEED      ',
                              `  ${hash}${seedStr}`));
 
-  // if (flagString.length > 36) flagString = flagString.replace(/ /g, '');
-  let extraFlags;
-  if (flagString.length > 46) {
-    if (flagString.length > 92) throw new Error('Flag string way too long!');
-    extraFlags = flagString.substring(46, 92).padEnd(46, ' ');
-    flagString = flagString.substring(0, 46);
-  }
-  // if (flagString.length <= 36) {
-  //   // attempt to break it more favorably
-
-  // }
-  //   flagString = ['FLAGS ',
-  //                 flagString.substring(0, 18).padEnd(18, ' '),
-  //                 '      ',
-
-  // }
-
-  flagString = flagString.padEnd(46, ' ');
-
-  embed(0x277ff, intercalate(flagString.substring(0, 23), flagString.substring(23)));
-  if (extraFlags) {
-    embed(0x2782f, intercalate(extraFlags.substring(0, 23), extraFlags.substring(23)));
+  if (v2Meta) {
+    const blk = formatBootConfigBlock(v2Meta.cfgHash, v2Meta.presetName);
+    embed(0x277ff, intercalate(blk.row1, blk.row2));
+    if (blk.row3) {
+      embed(0x2782f, intercalate(blk.row3, blk.row4 || ' '.repeat(23)));
+    }
+  } else {
+    let extraFlags;
+    if (flagString.length > 46) {
+      if (flagString.length > 92) throw new Error('Flag string way too long!');
+      extraFlags = flagString.substring(46, 92).padEnd(46, ' ');
+      flagString = flagString.substring(0, 46);
+    }
+    flagString = flagString.padEnd(46, ' ');
+    embed(0x277ff, intercalate(flagString.substring(0, 23), flagString.substring(23)));
+    if (extraFlags) {
+      embed(0x2782f, intercalate(extraFlags.substring(0, 23), extraFlags.substring(23)));
+    }
   }
   if (hasGraphics) {
     // 7e is the SP char denoting a Sprite Pack was applied

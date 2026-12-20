@@ -870,7 +870,7 @@ function App() {
       const flags = FlagSet.fromConfig(runGen, baseFlags);
       const effectiveFlags = apPatch ? apPatch.flags : flags;
       const parsedSeed = patch.parseSeed(apPatch ? apPatch.seed : seed);
-      const log: {spoiler?: any} = {};
+      const log: {spoiler?: any; presetName?: string} = {presetName};
       let spriteList: Sprite[] | undefined;
       try {
         const sp = await CharacterSet.get('simea').get(selectedSprite);

@@ -65,15 +65,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   overflow: hidden;
   white-space: nowrap;
+  container-type: inline-size;
+  min-width: 0;
 }
 
 .header .title {
-  font-size: 20px;
-  letter-spacing: 1px;
+  font-size: clamp(9px, 3.6cqi, 20px);
+  letter-spacing: clamp(0px, 0.2cqi, 1px);
   padding-bottom: 16px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header .hash-pill {
@@ -84,6 +89,7 @@ body {
   background: #000;
   color: #88d8ff;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .header .hash-pill:hover {
@@ -110,6 +116,20 @@ body {
   height: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+.body.single-pane {
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+}
+
+@media (max-width: 760px) {
+  .header {
+    grid-template-columns: 1fr;
+  }
+  .header .left,
+  .header .right {
+    display: none;
+  }
 }
 
 .body .topleft { background: url("../images/border-top-left.png") no-repeat; }

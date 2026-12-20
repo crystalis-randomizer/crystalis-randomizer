@@ -81,6 +81,59 @@ body {
   text-overflow: ellipsis;
 }
 
+.header .header-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.header .version-pill {
+  font-family: "Crystalis", monospace;
+  font-size: 8px;
+  padding: 4px 7px;
+  margin: 0;
+  border: 2px solid #0070ec;
+  background: #000;
+  color: #88d8ff;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.header .version-pill.pinned {
+  border-color: #f0a820;
+  background: #281800;
+  color: #ffe066;
+}
+
+.header .version-pill.pinned:hover {
+  background: #482c00;
+  color: #fff;
+}
+
+.header .version-pill.beta {
+  border-color: #38c070;
+  background: #002010;
+  color: #70f8a0;
+}
+
+.header .version-pill.beta:hover {
+  background: #003c1e;
+  color: #fff;
+}
+
+.header .version-pill.rc {
+  border-color: #f08030;
+  background: #281000;
+  color: #ffb878;
+}
+
+.header .version-pill.stable:hover,
+.header .version-pill.rc:hover {
+  background: #003880;
+  color: #fff;
+}
+
 .header .hash-pill {
   font-size: 8px;
   padding: 4px 8px;

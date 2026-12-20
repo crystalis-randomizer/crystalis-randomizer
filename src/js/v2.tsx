@@ -1,4 +1,9 @@
+import leftAnimAsset from '../images/left-animated.gif';
+import rightAnimAsset from '../images/right-animated.gif';
 import {render} from 'preact';
+
+const leftAnimUrl = new URL(leftAnimAsset, import.meta.url).href;
+const rightAnimUrl = new URL(rightAnimAsset, import.meta.url).href;
 import {useEffect, useMemo, useState} from 'preact/hooks';
 import {CharacterSet, generateThumbnailImage, parseNssFile, Sprite} from './characters';
 import {Config, ConfigGenerator, ModuleGenerator} from './config';
@@ -2880,22 +2885,61 @@ function App() {
     </div>
   );
 
+  const shaPathMatch = typeof window !== 'undefined'
+    ? window.location.pathname.match(/\/sha\/([0-9a-f]+)/i)
+    : null;
+  const isPinnedCommit = Boolean((globalThis as any).CR_PERMALINK) || Boolean(shaPathMatch);
+  const shortSha = (shaPathMatch?.[1] || version.HASH || 'HEAD').slice(0, 7);
+  const versionBadge = isPinnedCommit
+    ? {
+        text: `PINNED ${shortSha}`,
+        cls: 'version-pill pinned',
+        title: `Pinned commit ${shortSha} (permalink, not latest). Click for About.`,
+      }
+    : version.STATUS === 'rc'
+      ? {
+          text: `RC ${version.VERSION}`,
+          cls: 'version-pill rc',
+          title: `Release candidate ${version.VERSION} (${shortSha})`,
+        }
+      : version.STATUS === 'unstable'
+        ? {
+            text: version.VERSION === 'HEAD' ? 'DEV' : `BETA · ${version.VERSION}`,
+            cls: 'version-pill beta',
+            title: `Branch build: ${version.LABEL} (${shortSha})`,
+          }
+        : {
+            text: `v${version.VERSION}`,
+            cls: 'version-pill stable',
+            title: `Release v${version.VERSION} (${shortSha})`,
+          };
+
   return (
     <div class="main">
       <div class="header">
-        <div class="left"><img src="images/left-animated.gif" alt="" /></div>
+        <div class="left"><img src={leftAnimUrl} alt="" /></div>
         <div class="mid">
           <span class="title">Crystalis Randomizer</span>
-          <button
-            type="button"
-            class={isHidden ? 'hash-pill hidden-mode' : 'hash-pill'}
-            title={`Click to view Summary (hash: ${verifyHash})`}
-            onClick={() => setTab('summary')}
-          >
-            {isHidden ? '🔒 ' : ''}{headerLabel}
-          </button>
+          <div class="header-pills">
+            <button
+              type="button"
+              class={versionBadge.cls}
+              title={versionBadge.title}
+              onClick={() => setTab('about')}
+            >
+              {versionBadge.text}
+            </button>
+            <button
+              type="button"
+              class={isHidden ? 'hash-pill hidden-mode' : 'hash-pill'}
+              title={`Click to view Summary (hash: ${verifyHash})`}
+              onClick={() => setTab('summary')}
+            >
+              {isHidden ? '🔒 ' : ''}{headerLabel}
+            </button>
+          </div>
         </div>
-        <div class="right"><img src="images/right-animated.gif" alt="" /></div>
+        <div class="right"><img src={rightAnimUrl} alt="" /></div>
       </div>
 
       <div class="body">

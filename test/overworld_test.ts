@@ -149,7 +149,7 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
       },
     });
     const flags = FlagSet.fromConfig(gen).filterRandom(new Random(7));
-    const [shuffled] = await patch.shuffle(orig.slice(), 2, flags);
+    const [shuffled] = await patch.shuffle(orig.slice(), 3, flags);
     // 256KB CHR expansion when shuffleNpcs is enabled -> 786448 bytes
     expect(shuffled.length).toBe(786448);
   }, 20000);

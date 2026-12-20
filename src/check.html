@@ -4,101 +4,100 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crystalis Randomizer — Check ROM</title>
-<link rel="stylesheet" href="css/main.css">
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="css/v2.css">
 <style>
-  :root {
-    --bg: #0c131d;
-    --panel: #111b28;
-    --panel-alt: #0b111a;
-    --border: #254060;
-    --accent: #3aa0ff;
-    --accent-hover: #62b8ff;
-    --green: #2cc971;
-    --gold: #f5c84c;
-    --text: #e8f0fa;
-    --muted: #8fa6c2;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  .check-body {
+    display: grid;
+    grid-template-rows: 24px minmax(0, 1fr) 24px;
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    background: radial-gradient(circle at top, #13243a 0%, var(--bg) 65%);
-    color: var(--text);
-    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    line-height: 1.5;
-    padding: 32px 16px;
+  .check-body .topleft { background: url("images/border-top-left.png") no-repeat; }
+  .check-body .topmid { background: repeat-x url("images/border-top.png"); }
+  .check-body .topright { background: url("images/border-top-right.png") no-repeat; }
+  .check-body .left { background: repeat-y url("images/border-left.png"); }
+  .check-body .right { background: repeat-y url("images/border-right.png"); }
+  .check-body .botleft { background: url("images/border-bottom-left.png") no-repeat; }
+  .check-body .botmid { background: repeat-x url("images/border-bottom.png"); }
+  .check-body .botright { background: url("images/border-bottom-right.png") no-repeat; }
+  .check-body .mid {
+    background: #000;
+    color: #fff;
+    padding: 20px 24px;
+    overflow-y: auto;
+    min-width: 0;
+    min-height: 0;
   }
-  main {
-    max-width: 780px;
+  .check-wrap {
+    max-width: 820px;
     margin: 0 auto;
-    background: transparent;
-    border: none;
-    padding: 0;
   }
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 28px 30px;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-  }
-  .header-row {
+  .check-heading {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
+    border-bottom: 2px solid #0070ec;
+    padding-bottom: 10px;
     margin-bottom: 18px;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 14px;
   }
-  h1 {
+  .check-heading h1 {
     margin: 0;
-    font-size: 1.5rem;
-    letter-spacing: 0.02em;
-    color: #fff;
+    font-size: 16px;
+    color: #ffe066;
+    letter-spacing: 1px;
   }
-  .subtitle {
-    margin: 0;
-    font-size: 0.85rem;
-    color: var(--muted);
-  }
-  .dropzone {
+  .check-dropzone {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    padding: 28px 20px;
-    border: 2px dashed var(--border);
-    border-radius: 8px;
-    background: var(--panel-alt);
+    gap: 12px;
+    padding: 26px 18px;
+    border: 2px dashed #0070ec;
+    background: #040c18;
     text-align: center;
     cursor: pointer;
-    transition: border-color 0.15s, background 0.15s;
   }
-  .dropzone:hover, .dropzone.dragover {
-    border-color: var(--accent);
-    background: #102033;
+  .check-dropzone:hover,
+  .check-dropzone.dragover {
+    border-color: #88d8ff;
+    background: #081c38;
   }
-  .dropzone .btn {
+  .check-btn {
     display: inline-block;
-    padding: 10px 20px;
-    border-radius: 6px;
-    background: var(--accent);
-    color: #061322;
-    font-weight: 700;
-    font-size: 0.95rem;
-    letter-spacing: 0.01em;
-    transition: background 0.15s;
+    font-family: "Crystalis", monospace;
+    font-size: 11px;
+    padding: 9px 16px;
+    border: 2px solid #88d8ff;
+    background: #0058c8;
+    color: #fff;
+    text-decoration: none;
+    cursor: pointer;
   }
-  .dropzone:hover .btn { background: var(--accent-hover); }
-  .dropzone .hint {
-    font-size: 0.82rem;
-    color: var(--muted);
+  .check-btn:hover {
+    background: #0070ec;
+    color: #ffe066;
+  }
+  .check-btn.secondary {
+    border-color: #0070ec;
+    background: #000;
+    color: #88d8ff;
+  }
+  .check-btn.secondary:hover {
+    background: #003880;
+    color: #fff;
+  }
+  .check-hint {
+    font-size: 9px;
+    color: #88a8c8;
   }
   .results {
-    margin-top: 24px;
+    margin-top: 22px;
     display: none;
   }
   .results.visible { display: block; }
@@ -106,150 +105,161 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
-  h2 {
+  .section-head h2 {
     margin: 0;
-    font-size: 1rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
+    font-size: 12px;
+    color: #88d8ff;
   }
   .badge {
-    font-family: var(--mono);
-    font-size: 0.75rem;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(58, 160, 255, 0.16);
-    border: 1px solid var(--accent);
-    color: var(--accent-hover);
+    font-size: 9px;
+    padding: 3px 8px;
+    border: 2px solid #0070ec;
+    background: #001c40;
+    color: #88d8ff;
   }
   .badge.v1 {
-    background: rgba(245, 200, 76, 0.14);
-    border-color: var(--gold);
-    color: var(--gold);
+    border-color: #d8a020;
+    background: #281c00;
+    color: #ffe066;
   }
   .info-grid {
     display: grid;
-    grid-template-columns: 128px minmax(0, 1fr);
-    gap: 1px;
-    background: var(--border);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-  }
-  .info-grid dt, .info-grid dd {
+    grid-template-columns: 150px minmax(0, 1fr);
+    border: 2px solid #0070ec;
+    background: #000;
     margin: 0;
-    padding: 10px 14px;
-    background: var(--panel-alt);
-    font-size: 0.9rem;
+  }
+  .info-grid dt,
+  .info-grid dd {
+    margin: 0;
+    padding: 9px 12px;
+    border-bottom: 1px solid #163050;
+    font-size: 10px;
+    line-height: 1.6;
+  }
+  .info-grid dt:last-of-type,
+  .info-grid dd:last-of-type {
+    border-bottom: none;
   }
   .info-grid dt {
-    color: var(--muted);
-    font-weight: 600;
+    color: #88d8ff;
+    background: #040d1a;
+    border-right: 1px solid #163050;
   }
   .info-grid dd {
-    font-family: var(--mono);
-    color: var(--text);
+    color: #fff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
     word-break: break-all;
   }
   .info-grid dd a {
-    color: var(--accent-hover);
+    color: #68c4ff;
     text-decoration: none;
   }
-  .info-grid dd a:hover { text-decoration: underline; }
+  .info-grid dd a:hover {
+    color: #ffe066;
+    text-decoration: underline;
+  }
   .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-top: 18px;
+    margin-top: 16px;
   }
-  .action-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 16px;
-    border-radius: 6px;
-    font-weight: 700;
-    font-size: 0.9rem;
+  .header-link {
     text-decoration: none;
-    cursor: pointer;
-    border: 1px solid transparent;
-    transition: background 0.15s, border-color 0.15s;
   }
-  .action-btn.primary {
-    background: var(--accent);
-    color: #061322;
-  }
-  .action-btn.primary:hover { background: var(--accent-hover); }
-  .action-btn.secondary {
-    background: rgba(44, 201, 113, 0.14);
-    border-color: var(--green);
-    color: var(--green);
-  }
-  .action-btn.secondary:hover { background: rgba(44, 201, 113, 0.25); }
-  .action-btn.ghost {
-    background: transparent;
-    border-color: var(--border);
-    color: var(--muted);
-  }
-  .action-btn.ghost:hover {
-    border-color: var(--accent);
-    color: var(--text);
-  }
-  @media (max-width: 560px) {
-    .card { padding: 20px 16px; }
-    .info-grid { grid-template-columns: 1fr; }
-    .info-grid dt { padding-bottom: 2px; }
-    .info-grid dd { padding-top: 2px; }
+  @media (max-width: 720px) {
+    .header {
+      grid-template-columns: 1fr;
+    }
+    .header .left, .header .right { display: none; }
+    .check-body {
+      grid-template-columns: 16px minmax(0, 1fr) 16px;
+    }
+    .info-grid {
+      grid-template-columns: 1fr;
+    }
+    .info-grid dt {
+      border-right: none;
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+    .info-grid dd {
+      padding-top: 2px;
+    }
   }
 </style>
 <script type="module" src="js/check.js"></script>
 </head>
 <body>
-<main>
-  <section class="card">
-    <div class="header-row">
-      <h1>Check Shuffled ROM</h1>
-      <p class="subtitle">Crystalis Randomizer</p>
+  <div class="main">
+    <div class="header">
+      <div class="left"><img src="images/left-animated.gif" alt=""></div>
+      <div class="mid">
+        <span class="title">Crystalis Randomizer</span>
+        <a href="./" class="hash-pill header-link">CHECK ROM</a>
+      </div>
+      <div class="right"><img src="images/right-animated.gif" alt=""></div>
     </div>
 
-    <label class="dropzone" id="dropzone">
-      <span class="btn">Select Shuffled Crystalis ROM (.nes)</span>
-      <span class="hint">or drag &amp; drop a .nes file anywhere in this box</span>
-      <input type="file" accept=".nes" id="pick-file" style="display: none;">
-    </label>
+    <div class="check-body">
+      <div class="topleft"></div>
+      <div class="topmid"></div>
+      <div class="topright"></div>
 
-    <div class="results" id="results">
-      <div class="section-head">
-        <h2>ROM Information</h2>
-        <span class="badge" id="format-badge"></span>
+      <div class="left"></div>
+      <div class="mid">
+        <div class="check-wrap">
+          <div class="check-heading">
+            <h1>CHECK SHUFFLED ROM</h1>
+            <a href="./" class="check-btn secondary">BACK TO RANDOMIZER</a>
+          </div>
+
+          <label class="check-dropzone" id="dropzone">
+            <span class="check-btn">SELECT SHUFFLED ROM (.NES)</span>
+            <span class="check-hint">OR DRAG AND DROP A .NES FILE HERE</span>
+            <input type="file" accept=".nes" id="pick-file" style="display: none;">
+          </label>
+
+          <div class="results" id="results">
+            <div class="section-head">
+              <h2>ROM INFORMATION</h2>
+              <span class="badge" id="format-badge"></span>
+            </div>
+
+            <dl class="info-grid">
+              <dt>FILENAME</dt>
+              <dd id="filename"></dd>
+              <dt>VERSION</dt>
+              <dd id="hash"></dd>
+              <dt>SEED</dt>
+              <dd id="seed"></dd>
+              <dt>CONFIG / FLAGS</dt>
+              <dd id="flags"></dd>
+              <dt>CHECKSUM</dt>
+              <dd id="checksum"></dd>
+              <dt>QUERY</dt>
+              <dd id="query"></dd>
+              <dt>PERMALINK</dt>
+              <dd><a id="permalink"></a></dd>
+            </dl>
+
+            <div class="actions">
+              <a class="check-btn" id="open-permalink">OPEN PERMALINK</a>
+              <button type="button" class="check-btn secondary" id="copy-query">COPY QUERY</button>
+            </div>
+          </div>
+        </div>
       </div>
+      <div class="right"></div>
 
-      <dl class="info-grid">
-        <dt>Filename</dt>
-        <dd id="filename"></dd>
-        <dt>Version</dt>
-        <dd id="hash"></dd>
-        <dt>Seed</dt>
-        <dd id="seed"></dd>
-        <dt>Flags / Config</dt>
-        <dd id="flags"></dd>
-        <dt>Checksum</dt>
-        <dd id="checksum"></dd>
-        <dt>Query</dt>
-        <dd id="query"></dd>
-        <dt>Permalink</dt>
-        <dd><a id="permalink"></a></dd>
-      </dl>
-
-      <div class="actions">
-        <a class="action-btn primary" id="open-permalink">Open Permalink</a>
-        <button type="button" class="action-btn ghost" id="copy-query">Copy Query</button>
-      </div>
+      <div class="botleft"></div>
+      <div class="botmid"></div>
+      <div class="botright"></div>
     </div>
-  </section>
-</main>
+  </div>
 </body>
 </html>

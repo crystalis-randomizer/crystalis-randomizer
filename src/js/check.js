@@ -33,21 +33,14 @@ function handleFile(file) {
       }
     }
     document.getElementById('checksum').textContent = wm.crc;
-    const {query, permalink, rerollLink} = buildCheckPermalink(wm);
+    const {query, permalink} = buildCheckPermalink(wm);
     lastQuery = query;
     document.getElementById('query').textContent = query;
     const link = document.getElementById('permalink');
     link.href = permalink;
     link.textContent = permalink;
-    const reroll = document.getElementById('reroll');
-    if (reroll) {
-      reroll.href = rerollLink;
-      reroll.textContent = rerollLink;
-    }
     const openPermalink = document.getElementById('open-permalink');
     if (openPermalink) openPermalink.href = permalink;
-    const openReroll = document.getElementById('open-reroll');
-    if (openReroll) openReroll.href = rerollLink;
     if (results) results.classList.add('visible');
   });
   reader.readAsArrayBuffer(file);

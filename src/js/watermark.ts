@@ -207,34 +207,20 @@ export function readWatermark(romOrPrg: Uint8Array): WatermarkInfo {
 }
 
 /**
- * Builds the query strings, exact-seed permalink, and same-config reroll link
- * (without seed/crc) for `/check`.
+ * Builds the query string and permalink URL for `/check`.
  */
 export function buildCheckPermalink(wm: WatermarkInfo): {
   query: string;
   permalink: string;
-  rerollQuery: string;
-  rerollLink: string;
 } {
   const sha = /\./.test(wm.version) ? wm.version : `sha/${wm.version}`;
   if (wm.format === 'v2') {
-    const baseParts = [`cfg=${wm.cfg}`];
-    if (wm.name) baseParts.push(`name=${encodeURIComponent(wm.name)}`);
-    const rerollQuery = baseParts.join('&');
-    const query = [...baseParts, `seed=${wm.seed}`, `crc=${wm.crc}`].join('&');
-    return {
-      query,
-      permalink: `https://crystalisrandomizer.com/${sha}/#${query}`,
-      rerollQuery,
-      rerollLink: `https://crystalisrandomizer.com/${sha}/#${rerollQuery}`,
-    };
+    const parts = [`cfg=${wm.cfg}`];
+    if (wm.name) parts.push(`name=${encodeURIComponent(wm.name)}`);
+    parts.push(`seed=${wm.seed}`, `crc=${wm.crc}`);
+    const query = parts.join('&');
+    return {query, permalink: `https://crystalisrandomizer.com/${sha}/#${query}`};
   }
-  const rerollQuery = `flags=${wm.flags.replace(/ /g, '')}`;
-  const query = `${rerollQuery}&seed=${wm.seed}&crc=${wm.crc}`;
-  return {
-    query,
-    permalink: `https://crystalisrandomizer.com/${sha}/#${query}`,
-    rerollQuery,
-    rerollLink: `https://crystalisrandomizer.com/${sha}/#${rerollQuery}`,
-  };
+  const query = `flags=${wm.flags.replace(/ /g, '')}&seed=${wm.seed}&crc=${wm.crc}`;
+  return {query, permalink: `https://crystalisrandomizer.com/${sha}/#${query}`};
 }

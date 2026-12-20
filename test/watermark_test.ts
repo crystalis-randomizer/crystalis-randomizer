@@ -57,15 +57,11 @@ describe.skipIf(!existsSync(ROM_PATH))('ROM v2 trailing watermark & /check round
     expect(wm.cfgHash).toBe(expectedHash);
     expect(wm.name).toBe('Standard+4');
 
-    // 2. Permalink & reroll links decode cleanly back to the exact same ConfigGenerator!
-    const {query, permalink, rerollQuery, rerollLink} = buildCheckPermalink(wm);
+    // 2. Permalink query decodes cleanly back to the exact same ConfigGenerator!
+    const {query, permalink} = buildCheckPermalink(wm);
     expect(query).toContain(`cfg=${wm.cfg}`);
     expect(query).toContain('seed=12345678');
     expect(permalink).toContain(`#${query}`);
-    expect(rerollQuery).toContain(`cfg=${wm.cfg}`);
-    expect(rerollQuery).not.toContain('seed=');
-    expect(rerollQuery).not.toContain('crc=');
-    expect(rerollLink).toContain(`#${rerollQuery}`);
 
     const decoded = decodeGeneratorFromHash(`#${query}`);
     expect(decoded.gen).toBeDefined();

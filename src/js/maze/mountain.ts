@@ -790,14 +790,24 @@ export class MtSabreWestShuffle implements MazeShuffle {
     const placedUpper: PlacedExit[] = [];
 
     // 1. Vertical ice-slope spine at sx in {2, 3}, seamless bridge-over-slope at by = 2.
+    //    (sx, 1) -> (sx, 2) underBridge -> (sx, 3) slopeNS is a long Flight/slide-only slope,
+    //    while (sx, 3) slopeNS -> (sx, 4) slopeN is an 8-tile Rabbit/Speed-climbable slope!
     const sx = random.pick([2, 3]);
     const by = 2;
     const seamlessPos = (by << 4) | sx;
 
     if (!g.pin(sx, 1, ms.mountainPathE_slopeS)) return undefined;
     if (!g.pin(sx, by, ms.mountainPathWE_bridgeOverSlope)) return undefined;
-    if (!g.pin(sx, 3, ms.mountainSlope)) return undefined;
+    if (!g.pin(sx, 3, ms.mountainPathWE_slopeNS)) return undefined;
     if (!g.pin(sx, 4, ms.mountainPathWE_slopeN)) return undefined;
+
+    // 1b. Gating 7-tile Rabbit/Speed-climbable slope on the West side at gx (1 <= gx < sx):
+    //     (gx, 2) mountainPathE_slopeS directly above (gx, 3) mountainPathWE_slopeN.
+    //     No walkable vertical switchback connects row 3 to row 2, so the bridge ledge
+    //     (gx, 2) -> (sx, 2) -> (bridgeEndX, 2) strictly requires Rabbit/Speed/Flight!
+    const gx = sx === 2 ? 1 : random.pick([1, 2]);
+    if (!g.pin(gx, by, ms.mountainPathE_slopeS)) return undefined;
+    if (!g.pin(gx, 3, ms.mountainPathWE_slopeN)) return undefined;
 
     // 2. Pin Cordel entrance (edge:right) on Lower at (w - 1, 4).
     const lowerRight = [...this.origLower.exits()].find(([, t]) => t === 'edge:right');
@@ -813,42 +823,61 @@ export class MtSabreWestShuffle implements MazeShuffle {
       });
     }
 
-    // 3. Connect bottom row (y=4) from entrance across slope bottom to West side,
-    //    and build a switchback up to bridge row (y=2) on the West side.
-    for (let x = 1; x < w - 1; x++) g.tryAddH(x, 4);
-    for (let x = 1; x < sx; x++) g.tryAddH(x, by);
-    // Connect West side of row 4 up to row 2 via col 1 (or 0)
-    const westTurnX = random.pick([0, 1]);
-    if (westTurnX === 0) {
-      g.tryAddH(0, 4);
-      g.tryAddH(0, by);
-    }
-    // Vertical switchback on row 3 -> 4 and 2 -> 3 at westTurnX:
-    // Note: vertical chains of length 2 need a horizontal bend on row 3 so mask != N+S!
-    g.tryAddH(westTurnX, 3);
+    // 3. Connect rows 3..4 with a West switchback (westTurnX < gx) and an East switchback
+    //    at (w - 2, 3..4) (like vanilla!) so row 4 has a W dead-end and row 3 has a W dead-end.
+    const westTurnX = gx === 1 ? 0 : random.pick([0, 1]);
+    // Connect row 3 from westTurnX across (gx, 3) and (sx, 3) to w - 1
+    for (let x = westTurnX; x < w - 1; x++) g.tryAddH(x, 3);
+    // West vertical switchback between row 3 and row 4
     g.tryAddV(westTurnX, 3);
-    g.tryAddV(westTurnX + 1, 2);
+    // Row 4: connect westTurnX across (sx, 4) to sx + 1 (or all the way if sx === 3)
+    for (let x = westTurnX; x <= sx; x++) g.tryAddH(x, 4);
+    if (sx === 2) {
+      // Vanilla-style split on row 4: (3, 4) is a W dead-end, (4, 4) goes up to (4, 3)
+      g.tryAddH(4, 4);
+      g.tryAddV(4, 3);
+    } else {
+      // sx === 3: connect (3, 4) -> (4, 4) -> (5, 4) and switchback at (4, 3..4);
+      // if westTurnX === 1, add an E dead-end stub at (0, 4) for an extra cave slot.
+      g.tryAddH(4, 4);
+      g.tryAddV(4, 3);
+      if (westTurnX === 1) g.tryAddH(0, 4);
+    }
 
-    // Extend East side of bridge row (y=2) and slope top (y=1) and summit row (y=0).
-    for (let x = sx + 1; x < w - 1; x++) {
-      if (random.next() < 0.85) g.tryAddH(x, by);
-    }
-    for (let x = sx + 1; x < w - 1; x++) {
-      g.tryAddH(x, 1);
-    }
-    // Summit ledge on row 0 connecting to row 1 on East side
-    const summitX = random.pick(range(sx + 1, w - 1));
-    if (summitX > 0) g.tryAddH(summitX - 1, 0);
-    g.tryAddV(summitX, 0);
+    // Gated bridge ledge on row 2: (gx, 2) -> ... -> (sx, 2) -> (bridgeEndX, 2).
+    // Strictly isolated from rows 3..4 except via the 7-tile slope (gx, 3) -> (gx, 2)!
+    const bridgeEndX = random.pick(range(sx + 1, w - 1));
+    for (let x = gx; x < bridgeEndX; x++) g.tryAddH(x, by);
 
-    // Extra lower-east ledge on row 3 for cave variety
-    for (let x = sx + 1; x < w - 1; x++) {
-      if (random.next() < 0.7) g.tryAddH(x, 3);
+    // Pin a single-exit Lower cave (not in any multi-exit caveGroup, e.g. Cave 7 / Tornel)
+    // onto the gated bridge ledge at (bridgeEndX, 2) so climbing the 7-tile slope is required!
+    const inCaveGroup = new Set(this.caveGroups.flat());
+    const singleLowerCaves = lowerCaves.filter(c => !inCaveGroup.has(`${this.locLower.id}:${c[0]}`));
+    const gatedCave = singleLowerCaves.length ? random.pick(singleLowerCaves) : undefined;
+    if (gatedCave) {
+      if (!g.pin(bridgeEndX, by, ms.mountainPathW_cave)) return undefined;
+      placedLower.push({
+        origPos: gatedCave[0], origType: 'cave',
+        newPos: (by << 4) | bridgeEndX, newType: 'cave',
+      });
     }
+
+    // Upper elevation (rows 0..1): connect row 1 from (sx, 1) east to w - 1.
+    for (let x = sx; x < w - 1; x++) g.tryAddH(x, 1);
+
+    // Add a 3rd short climbable slope (7 tiles: mountainPathE_slopeS -> mountainPathWE_slopeN)
+    // on Upper (row 0 -> row 1) at ux in [sx + 1 .. w - 2]!
+    const ux = random.pick(range(sx + 1, w - 2));
+    if (!g.pin(ux, 0, ms.mountainPathE_slopeS)) return undefined;
+    if (!g.pin(ux, 1, ms.mountainPathWE_slopeN)) return undefined;
+    for (let x = ux; x < w - 1; x++) g.tryAddH(x, 0);
 
     if (!g.allValid()) return undefined;
 
     // 4. Partition available cave slots into Upper (rows 0..1) and Lower (rows 2..4).
+    const remainingLowerCaves = gatedCave
+      ? lowerCaves.filter(c => c[0] !== gatedCave[0])
+      : lowerCaves;
     const collectSlots = (yMin: number, yMax: number) => {
       const eDead: Pos[] = [];
       const wDead: Pos[] = [];
@@ -900,8 +929,8 @@ export class MtSabreWestShuffle implements MazeShuffle {
       return true;
     };
 
-    if (!assignCaves(upperCaves, 0, 1, placedUpper, true)) return undefined;
-    if (!assignCaves(lowerCaves, 2, 4, placedLower, false)) return undefined;
+    if (!assignCaves(upperCaves, 0, 1, placedUpper, false)) return undefined;
+    if (!assignCaves(remainingLowerCaves, 2, 4, placedLower, false)) return undefined;
 
     // 5. Verify full Lower + Upper + cave-network reachability from Cordel entrance!
     const origToNew = new Map<string, string>();
@@ -1084,6 +1113,8 @@ export class MtSabreNorthShuffle implements MazeShuffle {
     const placedMiddle: PlacedExit[] = [];
 
     // 1. Vertical ice-slope spine at sx in {3, 4}, bridge row by in {3, 4}.
+    //    (sx, 5) uses mountainPathWE_slopeNS so (sx, 5) -> (sx, 6) is an 8-tile
+    //    Rabbit/Speed-climbable slope at the bottom of the long slide!
     const sx = random.pick([3, 4]);
     const by = random.pick([3, 4]);
     const bridgePos = (by << 4) | sx;
@@ -1093,10 +1124,21 @@ export class MtSabreNorthShuffle implements MazeShuffle {
     if (!g.pin(sx, 2, ms.mountainPathWE_slopeNS)) return undefined;
     if (by === 4 && !g.pin(sx, 3, ms.mountainSlope)) return undefined;
     if (!g.pin(sx, by, ms.mountainPathWE_bridgeOverSlope)) return undefined;
-    for (let y = by + 1; y <= 5; y++) {
-      if (!g.pin(sx, y, ms.mountainSlope)) return undefined;
-    }
+    if (by === 3 && !g.pin(sx, 4, ms.mountainSlope)) return undefined;
+    if (!g.pin(sx, 5, ms.mountainPathWE_slopeNS)) return undefined;
     if (!g.pin(sx, 6, ms.mountainPathWE_slopeN)) return undefined;
+
+    // 1b. Add two additional 7-tile Rabbit/Speed-climbable slopes (mountainPathE_slopeS
+    //     directly above mountainPathWE_slopeN):
+    //     - One on Main (East side, row 1 -> row 2) at ex in [sx + 1 .. w - 2]
+    //     - One on Middle (West side, row 3 -> row 4 or 4 -> 5) at wx in [1 .. sx - 1]
+    const ex = random.pick(range(sx + 1, w - 2));
+    if (!g.pin(ex, 1, ms.mountainPathE_slopeS)) return undefined;
+    if (!g.pin(ex, 2, ms.mountainPathWE_slopeN)) return undefined;
+    const wx = random.pick(range(1, sx - 1));
+    const wy = random.pick([3, 4]);
+    if (!g.pin(wx, wy, ms.mountainPathE_slopeS)) return undefined;
+    if (!g.pin(wx, wy + 1, ms.mountainPathWE_slopeN)) return undefined;
 
     // Classify origMain exits
     let summitGate: Pos | undefined;

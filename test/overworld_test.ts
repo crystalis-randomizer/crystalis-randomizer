@@ -133,6 +133,58 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
         expect(scr).not.toBe(rom.metascreens.mountainPathE_cave);
       }
 
+      // Verify Mt. Sabre West ($20/$21) and Mt. Sabre North ($28/$29) have multiple
+      // Rabbit/Speed-climbable short slopes (7-8 tiles) in addition to the long slide,
+      // and Mt. Sabre West's bridge ledge is strictly gated behind a short climbable slope.
+      const countShortSlopes = (m: typeof hydraMeta): number => {
+        let count = 0;
+        for (let y = 0; y + 1 < m.height; y++) {
+          for (let x = 0; x < m.width; x++) {
+            const top = m.get((y << 4) | x);
+            const bot = m.get(((y + 1) << 4) | x);
+            if ((top === rom.metascreens.mountainPathE_slopeS ||
+                 top === rom.metascreens.mountainPathWE_slopeNS) &&
+                bot === rom.metascreens.mountainPathWE_slopeN) {
+              count++;
+            }
+          }
+        }
+        return count;
+      };
+      const sabreWestLower = rom.locations[0x20].meta;
+      expect(countShortSlopes(sabreWestLower)).toBeGreaterThanOrEqual(3);
+      // Verify the bridge screen (mountainPathWE_bridgeOverSlope) on Mt. Sabre West Lower
+      // cannot be reached from the Cordel entrance (5, 4) via walkable 'p' edges alone
+      // (it requires climbing the 7-tile short slope with Rabbit/Speed/Flight).
+      let bridgePos: number | undefined;
+      for (const p of sabreWestLower.allPos()) {
+        if (sabreWestLower.get(p) === rom.metascreens.mountainPathWE_bridgeOverSlope) bridgePos = p;
+      }
+      expect(bridgePos).toBeDefined();
+      const walked = new Set<number>([0x45]);
+      const wq = [0x45];
+      while (wq.length) {
+        const cur = wq.pop()!;
+        const cx = cur & 0xf;
+        const cy = cur >>> 4;
+        const e = sabreWestLower.get(cur).data.edges ?? '    ';
+        const dirs: Array<[number, number, number]> = [
+          [0, -1, 0], [-1, 0, 1], [0, 1, 2], [1, 0, 3],
+        ];
+        for (const [dx, dy, ei] of dirs) {
+          if (e[ei] !== 'p') continue;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= sabreWestLower.width || ny < 0 || ny >= sabreWestLower.height) continue;
+          const np = (ny << 4) | nx;
+          if (!walked.has(np)) { walked.add(np); wq.push(np); }
+        }
+      }
+      expect(walked.has(bridgePos!)).toBe(false);
+
+      const sabreNorthMain = rom.locations[0x28].meta;
+      expect(countShortSlopes(sabreNorthMain)).toBeGreaterThanOrEqual(3);
+
       // Verify seamless pairs have symmetric seamless exits (and Cordel/Waterfall have identical grids).
       for (const [idA, idB] of [[0x14, 0x15], [0x40, 0x41], [0x20, 0x21]]) {
         const locA = rom.locations[idA];

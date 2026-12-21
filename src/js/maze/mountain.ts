@@ -38,6 +38,120 @@ function range(lo: number, hi: number): number[] {
 }
 
 /**
+ * Places mountain chests around `transferSpawns()` onto dedicated treasure POIs
+ * instead of letting `transferSpawns()` drop them onto walkways or cave doors:
+ *  - Any chest originally on `mountainFloatingIsland` (Mt. Hydra's Bow of Sun
+ *    Flight spot) is ALWAYS pinned to the new `mountainFloatingIsland` at $67.
+ *  - Remaining chests prefer dedicated dead-end ledges (`mountainDeadEndW_caveEmpty`
+ *    at far-right tip $6c/$7c, `mountainCave_empty` off-door at $77), then quiet
+ *    non-cave corner screens, never on entrance walkways or adjacent to cave doors.
+ */
+function transferMountainSpawnsWithChests(
+  loc: Location,
+  origMeta: Metalocation,
+  newMeta: Metalocation,
+  random: Random,
+  yRange?: readonly [number, number],
+): void {
+  const ms = loc.rom.metascreens;
+  const effects = newMeta.tileset.tileset.effects().effects;
+  const isWalkable = (pos: Pos, tile: number): boolean => {
+    const raw = loc.rom.screens.getScreen(newMeta.get(pos).sid);
+    return (effects[raw.tiles[tile]] & 0x06) === 0;
+  };
+  const firstWalkable = (pos: Pos, preferred: readonly number[]): number | undefined => {
+    for (const t of preferred) {
+      if (isWalkable(pos, t)) return t;
+    }
+    for (let ty = 6; ty <= 10; ty++) {
+      for (let tx = 3; tx <= 12; tx++) {
+        const t = (ty << 4) | tx;
+        if (isWalkable(pos, t)) return t;
+      }
+    }
+    return undefined;
+  };
+
+  const chests: Array<{spawn: Location['spawns'][number]; origScreen: Pos}> = [];
+  const otherSpawns: Location['spawns'] = [];
+  for (const sp of loc.spawns) {
+    if (sp.used && sp.isChest()) {
+      chests.push({spawn: sp, origScreen: sp.screen});
+    } else {
+      otherSpawns.push(sp);
+    }
+  }
+  loc.spawns = otherSpawns;
+  newMeta.transferSpawns(origMeta, random);
+  if (!chests.length) return;
+
+  // Identify entrance edge screens (never place chests on the main entrance walkway).
+  const edgeExitScreens = new Set<Pos>();
+  for (const [pos, type] of newMeta.exits()) {
+    if (type.startsWith('edge:')) edgeExitScreens.add(pos);
+  }
+
+  // Build tiered POI lists within yRange.
+  const tier1: Array<{pos: Pos; tile: number}> = [];
+  const tier2: Array<{pos: Pos; tile: number}> = [];
+  const tier3: Array<{pos: Pos; tile: number}> = [];
+  let floatingIslandPos: Pos | undefined;
+
+  for (const pos of newMeta.allPos()) {
+    const scr = newMeta.get(pos);
+    if (scr === ms.mountainFloatingIsland) {
+      floatingIslandPos = pos;
+      continue;
+    }
+    const y = pos >>> 4;
+    if (yRange && (y < yRange[0] || y > yRange[1])) continue;
+    if (edgeExitScreens.has(pos)) continue;
+
+    if (scr === ms.mountainDeadEndW) {
+      const tile = firstWalkable(pos, [0x79, 0x7a, 0x69, 0x89]);
+      if (tile != null) tier1.push({pos, tile});
+    } else if (scr === ms.mountainDeadEndW_caveEmpty) {
+      const tile = firstWalkable(pos, [0x6c, 0x7c, 0x7b, 0x6b]);
+      if (tile != null) tier1.push({pos, tile});
+    } else if (scr === ms.mountainCave_empty) {
+      const tile = firstWalkable(pos, [0x77, 0x76, 0x7a, 0x87]);
+      if (tile != null) tier1.push({pos, tile});
+    } else if (
+      scr === ms.mountainPathNW || scr === ms.mountainPathNE ||
+      scr === ms.mountainPathWS || scr === ms.mountainPathSE
+    ) {
+      const tile = firstWalkable(pos, [0x77, 0x78, 0x87, 0x88]);
+      if (tile != null) tier2.push({pos, tile});
+    } else if (scr !== ms.mountainEmpty && scr !== ms.mountainRiver &&
+               scr !== ms.mountainPathW_cave && scr !== ms.mountainPathE_cave &&
+               scr !== ms.mountainArena_gate && scr !== ms.mountainPathWE_inn) {
+      const tile = firstWalkable(pos, [0x77, 0x78, 0x88]);
+      if (tile != null) tier3.push({pos, tile});
+    }
+  }
+
+  const pool = [...random.shuffle(tier1), ...random.shuffle(tier2), ...random.shuffle(tier3)];
+  const usedScreens = new Set<Pos>();
+
+  for (const {spawn, origScreen} of chests) {
+    if (origMeta.get(origScreen) === ms.mountainFloatingIsland && floatingIslandPos != null) {
+      spawn.screen = floatingIslandPos;
+      spawn.tile = firstWalkable(floatingIslandPos, [0x67, 0x68, 0x77]) ?? 0x67;
+      usedScreens.add(floatingIslandPos);
+      loc.spawns.push(spawn);
+      continue;
+    }
+    const pick = pool.find(c => !usedScreens.has(c.pos)) ?? pool[0];
+    if (pick) {
+      spawn.screen = pick.pos;
+      spawn.tile = pick.tile;
+      usedScreens.add(pick.pos);
+    }
+    loc.spawns.push(spawn);
+  }
+}
+
+/**
  * Precomputes equivalence groups of mountain exits that are mutually reachable
  * through the mountain's internal cave network (without leaving the mountain
  * area). Each group is a list of `${locId}:${pos}` keys.
@@ -324,7 +438,7 @@ export class MtHydraShuffle implements MazeShuffle {
         meta.customFlags.set(pos, this.loc.rom.flags.AlwaysTrue);
       }
     }
-    meta.transferSpawns(this.orig, this.lastRandom);
+    transferMountainSpawnsWithChests(this.loc, this.orig, meta, this.lastRandom);
     for (const pe of this.placedExits) {
       const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
       if (!dest) continue;
@@ -460,16 +574,26 @@ export class MtHydraShuffle implements MazeShuffle {
       placed.push({origPos: shuffledCaves[ci][0], origType: 'cave', newPos: p, newType: 'cave'});
       ci++;
     }
-    // Distribute remaining caves across W dead-ends, reserving up to 2 isolated pockets
-    // strictly for exits belonging to a multi-exit cave group (never a 1-exit branch like Shyron!).
+    // Distribute remaining caves across W dead-ends, reserving isolated pockets
+    // (`mountainCave_empty` and split `mountainDeadEndW_caveEmpty`, whose cave
+    // pocket is walled off from its west edge) strictly for exits belonging to
+    // a multi-exit cave group (never a 1-exit branch like Shyron!).
     const inCaveGroup = new Set(this.caveGroups.flat());
-    const wSlots: Array<{p: Pos; scr: Metascreen}> = random.shuffle(wDeadEnds).map((p, idx) => ({
+    const floatEastPos = rx + 1; // (rx + 1, 0) must keep a connected west edge to reach mountainFloatingIsland!
+    const wSlots: Array<{p: Pos; scr: Metascreen}> = random.shuffle(wDeadEnds).map(p => ({
       p,
-      scr: idx === 0 ? ms.mountainDeadEndW_caveEmpty : ms.mountainPathW_cave,
+      scr: ms.mountainPathW_cave,
     }));
-    const pocketSlots: Array<{p: Pos; scr: Metascreen}> = random.shuffle(emptyPockets)
-      .slice(0, 2)
-      .map(p => ({p, scr: ms.mountainCave_empty}));
+    const pocketSlots: Array<{p: Pos; scr: Metascreen}> = [
+      ...random.shuffle(emptyPockets).slice(0, 2).map(p => ({p, scr: ms.mountainCave_empty})),
+    ];
+    // Optionally convert 1 non-floatEast W dead-end into a split `mountainDeadEndW_caveEmpty` pocket.
+    const splitCandIdx = wSlots.findIndex(s => s.p !== floatEastPos);
+    if (splitCandIdx >= 0 && random.next() < 0.5) {
+      const [splitSlot] = wSlots.splice(splitCandIdx, 1);
+      pocketSlots.push({p: splitSlot.p, scr: ms.mountainDeadEndW_caveEmpty});
+      random.shuffle(pocketSlots);
+    }
     // Place single-exit caves first so they always get connected W dead-end ledges.
     const remaining = shuffledCaves.slice(ci);
     remaining.sort((a, b) =>
@@ -487,7 +611,9 @@ export class MtHydraShuffle implements MazeShuffle {
     }
 
     // 7. Verify full mountain + verified-cave-network reachability from Goa Valley entrance
-    //    for EVERY non-empty screen (excluding the Flight-only floating island row 0 east of rx).
+    //    for EVERY non-empty screen INCLUDING `mountainFloatingIsland` (via its east edge
+    //    from (rx + 1, 0)). Note: `mountainDeadEndW_caveEmpty` has a cliff separating its
+    //    west edge from its cave pocket, so `canWalkH` returns false on it!
     const origToNew = new Map<string, string>();
     for (const pe of placed) origToNew.set(`${this.loc.id}:${pe.origPos}`, `${this.loc.id}:${pe.newPos}`);
     const mappedGroups = this.caveGroups.map(grp => grp.map(k => origToNew.get(k)).filter((x): x is string => !!x));
@@ -495,13 +621,11 @@ export class MtHydraShuffle implements MazeShuffle {
     if (startPe) {
       const startKey = `${this.loc.id}:${startPe.newPos}`;
       const requiredKeys: string[] = [];
-      const cavePositions = new Set(placed.map(pe => pe.newPos));
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const p = (y << 4) | x;
           const scr = g.pinned.get(p);
-          if (scr === ms.mountainFloatingIsland || scr === ms.mountainRiver) continue;
-          if (y === 0 && x > rx && !g.vEdge[0][x] && !cavePositions.has(p)) continue; // Flight-only floating-island ledge
+          if (scr === ms.mountainRiver) continue;
           if (scr || g.maskAt(x, y) !== P_NONE) {
             requiredKeys.push(`${this.loc.id}:${p}`);
           }
@@ -513,7 +637,7 @@ export class MtHydraShuffle implements MazeShuffle {
         requiredKeys,
         mappedGroups,
         () => [this.loc.id],
-        () => true,
+        (_locId, x, y) => g.pinned.get((y << 4) | x) !== ms.mountainDeadEndW_caveEmpty,
         (_locId, x, y) => {
           if (g.vEdge[y][x]) return true;
           const top = g.pinned.get((y << 4) | x);
@@ -610,8 +734,8 @@ export class MtSabreWestShuffle implements MazeShuffle {
     lower.freeFlags = new Set(this.origLower.freeFlags);
     upper.freeFlags = new Set(this.origUpper.freeFlags);
 
-    lower.transferSpawns(this.origLower, this.lastRandom);
-    upper.transferSpawns(this.origUpper, this.lastRandom);
+    transferMountainSpawnsWithChests(this.locLower, this.origLower, lower, this.lastRandom, [2, 4]);
+    transferMountainSpawnsWithChests(this.locUpper, this.origUpper, upper, this.lastRandom, [0, 1]);
     // Keep Lower/Upper chests & NPCs on screens belonging to their own elevation layer
     // (Lower = rows 2..4, Upper = rows 0..1) so they never land on the unreachable half.
     const snapLayerSpawns = (loc: Location, meta: Metalocation, yMin: number, yMax: number, fallbackPos: Pos) => {
@@ -809,7 +933,11 @@ export class MtSabreWestShuffle implements MazeShuffle {
         requiredKeys,
         mappedGroups,
         () => [lowerId, upperId],
-        (locId, x, y) => !(locId === upperId && ((y << 4) | x) === seamlessPos),
+        (locId, x, y) => {
+          const p = (y << 4) | x;
+          if (locId === upperId && p === seamlessPos) return false;
+          return g.pinned.get(p) !== ms.mountainDeadEndW_caveEmpty;
+        },
         (locId, x, y) => {
           if (g.vEdge[y][x]) return true;
           const pTop = (y << 4) | x;

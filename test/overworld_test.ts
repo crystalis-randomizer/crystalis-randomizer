@@ -116,6 +116,23 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
       // Majority of overworld + mountain + sea locations should differ from vanilla on each seed.
       expect(changedCount).toBeGreaterThanOrEqual(13);
 
+      // Verify Mt. Hydra's Flight floating island ALWAYS has a chest, and no mountain chest
+      // is placed on a cave-door screen (mountainPathW_cave / mountainPathE_cave) or edge exit.
+      const hydra = rom.locations.MtHydra;
+      const hydraMeta = hydra.meta;
+      let islandPos: number | undefined;
+      for (const p of hydraMeta.allPos()) {
+        if (hydraMeta.get(p) === rom.metascreens.mountainFloatingIsland) islandPos = p;
+      }
+      expect(islandPos).toBeDefined();
+      const hydraChests = hydra.spawns.filter(s => s.used && s.isChest());
+      expect(hydraChests.some(c => c.screen === islandPos)).toBe(true);
+      for (const c of hydraChests) {
+        const scr = hydraMeta.get(c.screen);
+        expect(scr).not.toBe(rom.metascreens.mountainPathW_cave);
+        expect(scr).not.toBe(rom.metascreens.mountainPathE_cave);
+      }
+
       // Verify seamless pairs have symmetric seamless exits (and Cordel/Waterfall have identical grids).
       for (const [idA, idB] of [[0x14, 0x15], [0x40, 0x41], [0x20, 0x21]]) {
         const locA = rom.locations[idA];

@@ -168,6 +168,28 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
       const sabreNorthMain = rom.locations[0x28].meta;
       expect(countSlopeCols(sabreNorthMain)).toBeGreaterThanOrEqual(2);
 
+      // Verify hidden chests in Kirisa Meadow ($47) and Cordel Plain East ($15) sit in
+      // the middle of a foliage clump (flowers or tall grass, eff & 0x40, surrounded on
+      // all 4 cardinal sides by eff & 0x40).
+      for (const locId of [0x15, 0x47]) {
+        const loc = rom.locations[locId];
+        const eff = loc.meta.tileset.tileset.effects().effects;
+        const chests = loc.spawns.filter(s => s.used && s.isChest());
+        expect(chests.length).toBeGreaterThan(0);
+        for (const c of chests) {
+          const raw = rom.screens.getScreen(loc.meta.get(c.screen).sid);
+          const tx = c.tile & 0xf;
+          const ty = c.tile >>> 4;
+          expect(tx).toBeGreaterThanOrEqual(1);
+          expect(tx).toBeLessThanOrEqual(14);
+          expect(ty).toBeGreaterThanOrEqual(1);
+          expect(ty).toBeLessThanOrEqual(13);
+          for (const t of [c.tile, c.tile - 1, c.tile + 1, c.tile - 16, c.tile + 16]) {
+            expect(eff[raw.tiles[t]] & 0x46).toBe(0x40);
+          }
+        }
+      }
+
       // Verify seamless pairs have symmetric seamless exits (and Cordel/Waterfall have identical grids).
       for (const [idA, idB] of [[0x14, 0x15], [0x40, 0x41], [0x20, 0x21]]) {
         const locA = rom.locations[idA];

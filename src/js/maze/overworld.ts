@@ -46,6 +46,151 @@ interface PlacedExit {
  * Corner-lattice mountain-encroachment shuffler for overworld maps
  * (grass, river, and desert metatilesets).
  */
+/**
+ * Finds all walkably-reachable interior foliage-clump tiles (flowers or tall grass,
+ * `eff & 0x40`) across `meta` starting from `seedPositions` (exits on the target
+ * reachable partition). Prefers tiles surrounded on all 8 neighbors by `eff & 0x40`
+ * (deepest center of a clump), falling back to 4 cardinal `eff & 0x40` neighbors.
+ */
+function findReachableFoliageClumps(
+  rom: Location['rom'],
+  meta: Metalocation,
+  seedPositions: readonly Pos[],
+  allowedScreens?: ReadonlySet<Pos>,
+): Array<{pos: Pos; tile: number; score: number}> {
+  const eff = meta.tileset.tileset.effects().effects;
+  const rawCache = new Map<Pos, readonly number[]>();
+  const tilesAt = (pos: Pos): readonly number[] => {
+    let t = rawCache.get(pos);
+    if (!t) {
+      t = rom.screens.getScreen(meta.get(pos).sid).tiles;
+      rawCache.set(pos, t);
+    }
+    return t;
+  };
+  const isWalk = (pos: Pos, tile: number): boolean => (eff[tilesAt(pos)[tile]] & 0x06) === 0;
+  const isFoliage = (pos: Pos, tile: number): boolean => {
+    const e = eff[tilesAt(pos)[tile]];
+    return (e & 0x06) === 0 && (e & 0x40) !== 0;
+  };
+
+  // Multi-screen tile-level BFS across walkable tiles.
+  const visited = new Set<number>();
+  const q: number[] = [];
+  const push = (pos: Pos, tile: number) => {
+    if (allowedScreens && !allowedScreens.has(pos)) return;
+    if (!isWalk(pos, tile)) return;
+    const key = (pos << 8) | tile;
+    if (!visited.has(key)) {
+      visited.add(key);
+      q.push(key);
+    }
+  };
+
+  for (const pos of seedPositions) {
+    if (allowedScreens && !allowedScreens.has(pos)) continue;
+    const scr = meta.get(pos);
+    let seeded = false;
+    for (const ex of scr.data.exits ?? []) {
+      if (ex.type.startsWith('seamless')) continue;
+      const ent = ex.entrance;
+      if (ent != null) {
+        const ty = Math.min(14, (ent >>> 12) & 0xf);
+        const tx = (ent >>> 4) & 0xf;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const ny = ty + dy;
+            const nx = tx + dx;
+            if (ny >= 0 && ny < 15 && nx >= 0 && nx < 16 && isWalk(pos, (ny << 4) | nx)) {
+              push(pos, (ny << 4) | nx);
+              seeded = true;
+            }
+          }
+        }
+      }
+    }
+    if (!seeded) {
+      for (let ty = 3; ty <= 11 && !seeded; ty++) {
+        for (let tx = 3; tx <= 12 && !seeded; tx++) {
+          if (isWalk(pos, (ty << 4) | tx)) {
+            push(pos, (ty << 4) | tx);
+            seeded = true;
+          }
+        }
+      }
+    }
+  }
+
+  while (q.length) {
+    const key = q.pop()!;
+    const pos = key >>> 8;
+    const tile = key & 0xff;
+    const sx = pos & 0xf;
+    const sy = pos >>> 4;
+    const tx = tile & 0xf;
+    const ty = tile >>> 4;
+    // 4 cardinal steps (crossing screen boundaries cleanly)
+    if (tx > 0) push(pos, tile - 1);
+    else if (sx > 0) push((sy << 4) | (sx - 1), (ty << 4) | 15);
+    if (tx < 15) push(pos, tile + 1);
+    else if (sx + 1 < meta.width) push((sy << 4) | (sx + 1), (ty << 4) | 0);
+    if (ty > 0) push(pos, tile - 16);
+    else if (sy > 0) push(((sy - 1) << 4) | sx, (14 << 4) | tx);
+    if (ty < 14) push(pos, tile + 16);
+    else if (sy + 1 < meta.height) push(((sy + 1) << 4) | sx, tx);
+  }
+
+  const results: Array<{pos: Pos; tile: number; score: number}> = [];
+  for (const key of visited) {
+    const pos = key >>> 8;
+    const tile = key & 0xff;
+    const tx = tile & 0xf;
+    const ty = tile >>> 4;
+    if (tx < 1 || tx > 14 || ty < 1 || ty > 13) continue;
+    if (!isFoliage(pos, tile)) continue;
+    // Require all 4 cardinal neighbors to also be foliage (center of a clump)
+    if (!isFoliage(pos, tile - 1) || !isFoliage(pos, tile + 1) ||
+        !isFoliage(pos, tile - 16) || !isFoliage(pos, tile + 16)) {
+      continue;
+    }
+    // Score by how many diagonal neighbors are also foliage (0..4)
+    let diag = 0;
+    if (isFoliage(pos, tile - 17)) diag++;
+    if (isFoliage(pos, tile - 15)) diag++;
+    if (isFoliage(pos, tile + 15)) diag++;
+    if (isFoliage(pos, tile + 17)) diag++;
+    results.push({pos, tile, score: diag});
+  }
+  return results;
+}
+
+/**
+ * Relocates any hidden overworld chests (e.g. Kirisa Meadow's flower patch,
+ * Cordel Plains' tall grass) into the middle of a walkably-reachable foliage clump.
+ */
+function placeHiddenOverworldChests(
+  loc: Location,
+  meta: Metalocation,
+  random: Random,
+  seedPositions: readonly Pos[],
+  allowedScreens?: ReadonlySet<Pos>,
+): void {
+  const chests = loc.spawns.filter(sp => sp.used && sp.isChest());
+  if (!chests.length) return;
+  const cands = findReachableFoliageClumps(loc.rom, meta, seedPositions, allowedScreens);
+  if (!cands.length) return;
+  const maxScore = Math.max(...cands.map(c => c.score));
+  const best = cands.filter(c => c.score >= Math.max(0, maxScore - 1));
+  const usedScreens = new Set<Pos>();
+  for (const sp of chests) {
+    const pool = best.filter(c => !usedScreens.has(c.pos));
+    const pick = random.pick(pool.length ? pool : best);
+    sp.screen = pick.pos;
+    sp.tile = pick.tile;
+    usedScreens.add(pick.pos);
+  }
+}
+
 export class OverworldShuffle implements MazeShuffle {
   readonly orig: Metalocation;
   meta: Metalocation | undefined = undefined;
@@ -112,6 +257,10 @@ export class OverworldShuffle implements MazeShuffle {
     // 3. Transfer spawns (triggers, windmill objects, chests, NPCs) using both
     //    this.orig._exits and meta._exits.
     meta.transferSpawns(this.orig, this.lastRandom);
+    // 3b. Place any hidden overworld chests (e.g. Kirisa Meadow) in the middle of
+    //     a walkably-reachable flower/tall-grass clump.
+    const exitSeeds = this.placedExits.map(e => e.newPos);
+    placeHiddenOverworldChests(this.loc, meta, this.lastRandom, exitSeeds);
     // 4. Update all partner locations (and self-loops from Area Shuffle) to point
     //    back to meta's new exit positions.
     const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
@@ -705,6 +854,15 @@ export class OverworldShuffle implements MazeShuffle {
     // non-empty screens share open edges in a single component).
     if (!isConnected()) return undefined;
 
+    // 6b. If this overworld map has a hidden chest (e.g. Kirisa Meadow), ensure
+    //     at least one walkably-reachable flower/tall-grass clump exists for it.
+    if (this.loc.spawns.some(s => s.used && s.isChest())) {
+      const seeds = placedExits.map(e => e.newPos);
+      if (!findReachableFoliageClumps(this.loc.rom, meta, seeds).length) {
+        return undefined;
+      }
+    }
+
     this.placedExits = placedExits;
     return meta;
   }
@@ -781,6 +939,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
   readonly maxAttempts = 200;
 
   private placedExits: PlacedExit[] = [];
+  private eastExitSeeds: Pos[] = [];
   private seamlessPos: Pos = 0;
   private lastRandom!: Random;
 
@@ -880,6 +1039,9 @@ export class CordelOverworldShuffle implements MazeShuffle {
     };
     relocateBa(this.locWest, this.origWest, west);
     relocateBa(this.locEast, this.origEast, east);
+    // 3b. Place Cordel Plain East's hidden grass chest ($25) in the middle of a
+    //     walkably-reachable East-side tall grass clump!
+    placeHiddenOverworldChests(this.locEast, east, this.lastRandom, this.eastExitSeeds);
 
     // 4. Update partner locations to point back to the moved exits (preserving whether
     //    the partner originally targeted West or East).
@@ -1284,7 +1446,17 @@ export class CordelOverworldShuffle implements MazeShuffle {
       }
     }
 
+    // 6b. Ensure Cordel Plain East has at least one walkably-reachable East-side
+    //     tall grass clump for its hidden chest ($25).
+    const eastSeeds = placedExits
+      .filter(pe => (pe.newPos & 0xf) >= rx2 + 1)
+      .map(pe => pe.newPos);
+    if (!eastSeeds.length || !findReachableFoliageClumps(this.locEast.rom, east, eastSeeds).length) {
+      return undefined;
+    }
+
     this.placedExits = placedExits;
+    this.eastExitSeeds = eastSeeds;
     this.seamlessPos = seamlessPos;
     return [west, east];
   }

@@ -13,12 +13,23 @@ import {
 } from '../rom/metascreendata';
 import {MazeShuffle} from './maze';
 
+interface DoorRef {
+  origPos: Pos;
+  origType: ConnectionType;
+  origDoorTile: number;
+  wideDoor: boolean;
+  doorX: number;
+  doorY: number;
+}
+
 interface BuildingStamp {
   origPos: Pos;
   origType: ConnectionType;
   origDoorTile: number;
   wideDoor: boolean; // true for 2-tile-wide 'fortress' and 'cave' entrances
+  extraDoors?: DoorRef[]; // additional doors on multi-door buildings (e.g. Shyron double-door house)
   decorative?: boolean; // true for non-enterable ruined/ambient buildings (e.g. Zombie Town)
+  isShed?: boolean; // true for narrow wooden sheds that should attach flush to a companion house
   w: number;
   h: number;
   doorX: number;
@@ -35,6 +46,113 @@ interface PlacedTownExit {
 }
 
 type TownArchetype = 'village' | 'forest' | 'strip' | 'canal' | 'canyon';
+
+// =========================================================================
+// Reusable Vanilla Scenic Stamps (compatible across `town` $84 tileset)
+// =========================================================================
+
+/** Organic curved lake + wooden fences + small well (from vanilla Joel SE, 8x6). */
+const STAMP_ORGANIC_LAKE: readonly (readonly number[])[] = [
+  [0xb2, 0x3d, 0x3d, 0x80, 0x81, 0x82, 0xb2, 0xb2],
+  [0xb2, 0x3d, 0x80, 0x88, 0x88, 0x88, 0x81, 0x82],
+  [0xb2, 0x3d, 0x86, 0x88, 0x88, 0x88, 0x88, 0x87],
+  [0xbe, 0xbd, 0xbf, 0x83, 0x88, 0x88, 0x88, 0x87],
+  [0xbd, 0x3c, 0xc2, 0xb2, 0x83, 0x88, 0x88, 0x85],
+  [0xc0, 0xbd, 0xc1, 0xb2, 0xb2, 0x83, 0x84, 0x85],
+];
+
+/** Circular cobblestone ring plaza around a central well (from vanilla Joel/Goa, 5x5). */
+const STAMP_RINGED_WELL: readonly (readonly number[])[] = [
+  [0xb2, 0xb4, 0xb4, 0xb4, 0xb2],
+  [0xb4, 0xb4, 0xb2, 0xb4, 0xb4],
+  [0xb4, 0xb2, 0x3c, 0xb6, 0xb4],
+  [0xb4, 0xb4, 0xb2, 0xb4, 0xb4],
+  [0xb2, 0xb4, 0xb4, 0xb4, 0xb2],
+];
+
+/** Fenced flower/bush garden pen with 2-tile south gate (from vanilla Oak NW, 10x5). */
+const STAMP_FENCED_GARDEN: readonly (readonly number[])[] = [
+  [0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d],
+  [0x3d, 0xfe, 0xfe, 0xb2, 0xfe, 0xfe, 0xde, 0xfe, 0xfe, 0x3d],
+  [0x3d, 0xfe, 0xfe, 0xde, 0xfe, 0xfe, 0xb2, 0xfe, 0xfe, 0x3d],
+  [0x3d, 0xfe, 0xfe, 0xb2, 0xb2, 0xb2, 0xb2, 0xfe, 0xfe, 0x3d],
+  [0x3d, 0x3d, 0x3d, 0x3d, 0xb2, 0xb2, 0x3d, 0x3d, 0x3d, 0x3d],
+];
+
+/** Second organic curved lake variant (L-shaped, 7x6) with flowers & wooden fence. */
+const STAMP_ORGANIC_LAKE_2: readonly (readonly number[])[] = [
+  [0xb2, 0x80, 0x81, 0x81, 0x82, 0xb2, 0xb2],
+  [0x80, 0x88, 0x88, 0x88, 0x88, 0x82, 0x3d],
+  [0x86, 0x88, 0x88, 0x88, 0x88, 0x87, 0x3d],
+  [0x83, 0x84, 0x88, 0x88, 0x85, 0xb2, 0xde],
+  [0xb2, 0xde, 0x83, 0x84, 0x85, 0x3d, 0x3d],
+  [0xb2, 0x3d, 0x3d, 0xb2, 0xb2, 0xb2, 0xb2],
+];
+
+/** Compact fenced flower garden pen (6x4) — fits snugly inside village quadrants & Oak. */
+const STAMP_GARDEN_SMALL: readonly (readonly number[])[] = [
+  [0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d],
+  [0x3d, 0xfe, 0xde, 0xfe, 0xfe, 0x3d],
+  [0x3d, 0xfe, 0xb2, 0xde, 0xfe, 0x3d],
+  [0x3d, 0x3d, 0xb2, 0xb2, 0x3d, 0x3d],
+];
+
+/** Fenced courtyard garden with central well (7x5). */
+const STAMP_GARDEN_COURTYARD: readonly (readonly number[])[] = [
+  [0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d, 0x3d],
+  [0x3d, 0xfe, 0xb2, 0xde, 0xb2, 0xfe, 0x3d],
+  [0x3d, 0xde, 0xb2, 0x3c, 0xb6, 0xde, 0x3d],
+  [0x3d, 0xfe, 0xb2, 0xb2, 0xb2, 0xfe, 0x3d],
+  [0x3d, 0x3d, 0xb2, 0xb2, 0xb2, 0x3d, 0x3d],
+];
+
+/** Bordered meadow well (3x3, from vanilla Shyron / Amazones). */
+const STAMP_MEADOW_WELL: readonly (readonly number[])[] = [
+  [0xbe, 0xbd, 0xbf],
+  [0xbd, 0x3c, 0xc2],
+  [0xc0, 0xbd, 0xc1],
+];
+
+/** Compact 3x4 blue pond with top fence cap (from vanilla Oak). */
+const STAMP_SMALL_POND: readonly (readonly number[])[] = [
+  [0x3d, 0x3d, 0x3d],
+  [0x80, 0x81, 0x82],
+  [0x86, 0x88, 0x87],
+  [0x86, 0x88, 0x87],
+  [0x83, 0x84, 0x85],
+];
+
+/** Joel's iconic SE inset rocky mountain corner (11x6, rows 24..29 cols 21..31). */
+const STAMP_JOEL_MOUNTAIN_CORNER_SE: readonly (readonly number[])[] = [
+  [0xa0, 0x9f, 0xfb, 0xfb, 0xfb, 0xfb, 0xfb, 0xfb, 0xfb, 0x77, 0x66],
+  [0x70, 0x73, 0x71, 0x71, 0x71, 0x71, 0x71, 0x71, 0x71, 0x70, 0x66],
+  [0x70, 0x74, 0x72, 0x72, 0x72, 0x72, 0x72, 0x72, 0x72, 0x76, 0x66],
+  [0x70, 0x66, 0x68, 0x68, 0x68, 0x69, 0x69, 0x66, 0x66, 0x66, 0x66],
+  [0x70, 0x66, 0x68, 0x68, 0x68, 0x69, 0x69, 0x69, 0x66, 0x66, 0x66],
+  [0x77, 0x66, 0x68, 0x68, 0x68, 0x66, 0x69, 0x69, 0x69, 0x66, 0x66],
+];
+
+/** Smooth rounded west-wall rocky cave promontory (from vanilla Zombie Town rows 34..40, cols 0..7). */
+const STAMP_ZOMBIE_CAVE_WEST: readonly (readonly number[])[] = [
+  [0x63, 0x6d, 0x61, 0x61, 0x61, 0x61, 0xbb, 0xb2],
+  [0x63, 0x63, 0x62, 0x62, 0x62, 0x63, 0x6d, 0xbb],
+  [0x69, 0x69, 0x69, 0x68, 0x68, 0x62, 0x63, 0x6b],
+  [0x69, 0x67, 0x67, 0x66, 0x66, 0x68, 0x63, 0x6b],
+  [0x69, 0x67, 0x00, 0x00, 0x66, 0x68, 0x63, 0x6b],
+  [0x63, 0x67, 0xd2, 0xd2, 0x66, 0x62, 0x63, 0x6b],
+  [0x69, 0x6b, 0xb2, 0xb2, 0xba, 0x64, 0x65, 0xb9],
+];
+
+/** Smooth rounded east-wall rocky cave promontory (mirrored counterpart, cols 8..15). */
+const STAMP_ZOMBIE_CAVE_EAST: readonly (readonly number[])[] = [
+  [0xb2, 0xbc, 0x60, 0x60, 0x60, 0x60, 0x6c, 0x62],
+  [0xbc, 0x6c, 0x62, 0x63, 0x63, 0x63, 0x62, 0x62],
+  [0x6a, 0x62, 0x63, 0x69, 0x69, 0x68, 0x68, 0x68],
+  [0x6a, 0x62, 0x69, 0x67, 0x67, 0x66, 0x66, 0x68],
+  [0x6a, 0x62, 0x69, 0x67, 0x00, 0x00, 0x66, 0x68],
+  [0x6a, 0x62, 0x63, 0x67, 0xd2, 0xd2, 0x66, 0x62],
+  [0xba, 0x64, 0x65, 0xb9, 0xb2, 0xb2, 0x6a, 0x68],
+];
 
 // Solid perimeter/fence/cliff/water tiles that should NOT be absorbed into a building stamp.
 const NON_BUILDING_SOLID = new Set([
@@ -289,12 +407,41 @@ export class TownShuffle implements MazeShuffle {
       list.push(ex);
     };
 
+    const registerDoorAt = (
+      ref: {origPos: Pos; origType: ConnectionType; wideDoor: boolean},
+      dgx: number,
+      dgy: number,
+    ): {dPos: Pos; dTile: number} => {
+      blocked[dgy * W + dgx] = 0;
+      if (ref.wideDoor) blocked[dgy * W + dgx + 1] = 0;
+      const dPos = (Math.floor(dgy / 15) << 4) | Math.floor(dgx / 16);
+      const dTile = ((dgy % 15) << 4) | (dgx % 16);
+      let newType: ConnectionType;
+      if (ref.wideDoor) {
+        newType = ref.origType;
+        addScreenExit(dPos, cave(dTile, newType));
+      } else {
+        const dCount = doorCountByScreen.get(dPos) ?? 0;
+        doorCountByScreen.set(dPos, dCount + 1);
+        newType = dCount === 0 ? 'door' : dCount === 1 ? 'door2' : 'door3';
+        addScreenExit(dPos, door(dTile, newType));
+      }
+      placedExits.push({
+        origPos: ref.origPos,
+        origType: ref.origType,
+        newPos: dPos,
+        newType,
+        newDoorTile: dTile,
+      });
+      return {dPos, dTile};
+    };
+
     const stampBuilding = (
       b: BuildingStamp,
       px: number,
       py: number,
       paintShadow = true,
-    ): {dgx: number; dgy: number; dPos: Pos; dTile: number} => {
+    ): {dgx: number; dgy: number; dPos: Pos; dTile: number; allDoors: Array<[number, number]>} => {
       for (let ry = 0; ry < b.h; ry++) {
         for (let rx = 0; rx < b.w; rx++) {
           const x = px + rx;
@@ -305,7 +452,8 @@ export class TownShuffle implements MazeShuffle {
           blocked[y * W + x] = 1;
         }
       }
-      // Paint authentic $b3 drop shadow along the right edge of the building on grass.
+      // Paint authentic $b3 drop shadow along the right edge ONLY on plain walkable grass
+      // (never overwriting shoreline shadows $d6/$d7/$d9 or fences).
       if (paintShadow && px + b.w < W - 2) {
         for (let ry = 1; ry < b.h; ry++) {
           const sx = px + b.w;
@@ -318,35 +466,24 @@ export class TownShuffle implements MazeShuffle {
       const dgx = px + b.doorX;
       const dgy = py + b.doorY;
       if (b.decorative) {
-        return {dgx, dgy, dPos: 0 as Pos, dTile: 0};
+        return {dgx, dgy, dPos: 0 as Pos, dTile: 0, allDoors: []};
       }
-      blocked[dgy * W + dgx] = 0;
-      if (b.wideDoor) blocked[dgy * W + dgx + 1] = 0;
-      const dPos = (Math.floor(dgy / 15) << 4) | Math.floor(dgx / 16);
-      const dTile = ((dgy % 15) << 4) | (dgx % 16);
-      let newType: ConnectionType;
-      if (b.wideDoor) {
-        newType = b.origType;
-        addScreenExit(dPos, cave(dTile, newType));
-      } else {
-        const dCount = doorCountByScreen.get(dPos) ?? 0;
-        doorCountByScreen.set(dPos, dCount + 1);
-        newType = dCount === 0 ? 'door' : dCount === 1 ? 'door2' : 'door3';
-        addScreenExit(dPos, door(dTile, newType));
+      const {dPos, dTile} = registerDoorAt(b, dgx, dgy);
+      const allDoors: Array<[number, number]> = [[dgx, dgy]];
+      if (b.extraDoors) {
+        for (const ed of b.extraDoors) {
+          const ex = px + ed.doorX;
+          const ey = py + ed.doorY;
+          registerDoorAt(ed, ex, ey);
+          allDoors.push([ex, ey]);
+        }
       }
-      placedExits.push({
-        origPos: b.origPos,
-        origType: b.origType,
-        newPos: dPos,
-        newType,
-        newDoorTile: dTile,
-      });
-      return {dgx, dgy, dPos, dTile};
+      return {dgx, dgy, dPos, dTile, allDoors};
     };
 
     const ctx: BuildContext = {
       rom, W, H, w, h, grid, blocked, origGrid,
-      edgeExits, buildings, addScreenExit, placedExits, stampBuilding, isWalkable, random,
+      edgeExits, buildings, addScreenExit, placedExits, registerDoorAt, stampBuilding, isWalkable, random,
     };
 
     let ok = false;
@@ -438,10 +575,14 @@ export class TownShuffle implements MazeShuffle {
     isSolid: (t: number) => boolean,
   ): BuildingStamp[] {
     const isBldgTile = (t: number) => (isSolid(t) && !NON_BUILDING_SOLID.has(t)) || ROOF_TILES.has(t);
+    const consumed = new Set<number>();
+    const sorted = [...rawDoors].sort((a, b) => a.gy - b.gy || a.gx - b.gx);
     const buildings: BuildingStamp[] = [];
-    for (const d of rawDoors) {
+
+    for (let idx = 0; idx < sorted.length; idx++) {
+      if (consumed.has(idx)) continue;
+      const d = sorted[idx];
       if (d.origType === 'cave') {
-        // Cave exit is built directly into a canyon cliff promontory in buildCanyonTown.
         buildings.push({
           origPos: d.origPos, origType: d.origType, origDoorTile: d.origDoorTile,
           wideDoor: true, w: 4, h: 3, doorX: 1, doorY: 2,
@@ -454,46 +595,61 @@ export class TownShuffle implements MazeShuffle {
         continue;
       }
 
-      let minX = Math.max(0, d.gx - 6);
-      let maxX = Math.min(W - 1, d.gx + 6);
-      // Scan left/right stopping cleanly at LEFT_CORNER_TILES / RIGHT_CORNER_TILES first,
-      // and only clamping against another door if they truly share an unbroken wall without corners!
+      // Detect intact double-door buildings (same row, 2 tiles apart, unbroken wall with no corner between,
+      // e.g. Shyron's iconic Armor+Tool double-door house!).
+      let pairedIdx = -1;
+      for (let j = idx + 1; j < sorted.length; j++) {
+        if (consumed.has(j)) continue;
+        const other = sorted[j];
+        if (!d.wideDoor && !other.wideDoor && other.gy === d.gy && other.gx - d.gx === 2) {
+          const midTile = origGrid[d.gy * W + (d.gx + 1)];
+          if (isSolid(midTile) && !LEFT_CORNER_TILES.has(midTile) && !RIGHT_CORNER_TILES.has(midTile)) {
+            pairedIdx = j;
+            consumed.add(j);
+            break;
+          }
+        }
+      }
+
+      const rightDoor = pairedIdx >= 0 ? sorted[pairedIdx] : d;
+      const minX = Math.max(0, d.gx - 6);
+      const maxX = Math.min(W - 1, rightDoor.gx + 6);
       let x0 = d.gx;
       while (x0 > minX) {
         const cur = origGrid[d.gy * W + x0];
         if (x0 < d.gx && LEFT_CORNER_TILES.has(cur)) break;
         const prev = origGrid[d.gy * W + (x0 - 1)];
         if (!isSolid(prev) || NON_BUILDING_SOLID.has(prev)) break;
-        if (RIGHT_CORNER_TILES.has(prev)) break; // adjacent building's right edge!
+        if (RIGHT_CORNER_TILES.has(prev)) break;
         x0--;
         if (LEFT_CORNER_TILES.has(prev)) break;
       }
-      let x1 = d.wideDoor ? Math.min(maxX, d.gx + 1) : d.gx;
+      let x1 = rightDoor.wideDoor ? Math.min(maxX, rightDoor.gx + 1) : rightDoor.gx;
       while (x1 < maxX) {
         const cur = origGrid[d.gy * W + x1];
-        if (x1 > d.gx && RIGHT_CORNER_TILES.has(cur)) break;
+        if (x1 > rightDoor.gx && RIGHT_CORNER_TILES.has(cur)) break;
         const next = origGrid[d.gy * W + (x1 + 1)];
         if (!isSolid(next) || NON_BUILDING_SOLID.has(next)) break;
-        if (LEFT_CORNER_TILES.has(next)) break; // adjacent building's left edge!
+        if (LEFT_CORNER_TILES.has(next)) break;
         x1++;
         if (RIGHT_CORNER_TILES.has(next)) break;
       }
-      // Prevent adjacent doors on the same row from claiming overlapping wall columns.
-      for (const other of rawDoors) {
-        if (other === d || Math.abs(other.gy - d.gy) > 2) continue;
+      for (let j = 0; j < sorted.length; j++) {
+        if (j === idx || j === pairedIdx) continue;
+        const other = sorted[j];
+        if (Math.abs(other.gy - d.gy) > 2) continue;
         if (other.gx < d.gx && x0 <= Math.floor((other.gx + d.gx) / 2)) {
           x0 = Math.max(x0, Math.ceil((other.gx + d.gx) / 2));
         }
-        if (other.gx > d.gx && x1 >= Math.ceil((other.gx + d.gx) / 2)) {
-          x1 = Math.min(x1, Math.floor((other.gx + d.gx) / 2));
+        if (other.gx > rightDoor.gx && x1 >= Math.ceil((other.gx + rightDoor.gx) / 2)) {
+          x1 = Math.min(x1, Math.floor((other.gx + rightDoor.gx) / 2));
         }
       }
       if (x1 - x0 < 2) {
         x0 = Math.max(0, d.gx - 1);
-        x1 = Math.min(W - 1, d.gx + 1);
+        x1 = Math.min(W - 1, rightDoor.gx + 1);
       }
 
-      // Scan upward up to 7 rows through facade + roof + roof crest/chimney.
       let y0 = d.gy;
       const minY = Math.max(0, d.gy - 7);
       while (y0 > minY) {
@@ -511,16 +667,30 @@ export class TownShuffle implements MazeShuffle {
       const bw = x1 - x0 + 1;
       const bh = d.gy - y0 + 1;
       const tiles = new Uint8Array(bw * bh);
+      let hasShedDoor = false;
       for (let ry = 0; ry < bh; ry++) {
         for (let rx = 0; rx < bw; rx++) {
-          tiles[ry * bw + rx] = origGrid[(y0 + ry) * W + (x0 + rx)];
+          const t = origGrid[(y0 + ry) * W + (x0 + rx)];
+          tiles[ry * bw + rx] = t;
+          if (t === 0xb0) hasShedDoor = true;
         }
       }
+      const extraDoors: DoorRef[] | undefined = pairedIdx >= 0 ? [{
+        origPos: rightDoor.origPos,
+        origType: rightDoor.origType,
+        origDoorTile: rightDoor.origDoorTile,
+        wideDoor: rightDoor.wideDoor,
+        doorX: rightDoor.gx - x0,
+        doorY: bh - 1,
+      }] : undefined;
+
       buildings.push({
         origPos: d.origPos,
         origType: d.origType,
         origDoorTile: d.origDoorTile,
         wideDoor: d.wideDoor,
+        extraDoors,
+        isShed: hasShedDoor || bw <= 3,
         w: bw,
         h: bh,
         doorX: d.gx - x0,
@@ -581,16 +751,12 @@ export class TownShuffle implements MazeShuffle {
       set(x, 0, 0x9e, true);
       set(x, 1, 0x71, true);
       set(x, 2, (x % 7 === 3) ? 0x9d : 0x72, true);
-      if (isLeaf) {
-        set(x, H - 1, 0xfb, true);
-      } else {
-        set(x, H - 1, 0x71, true);
-      }
+      set(x, H - 1, isLeaf ? 0xfb : 0x71, true);
     }
     for (let y = 0; y < H; y++) {
       set(0, y, 0x67, true);
       set(1, y, 0x70, true);
-      set(2, y, 0xb3, false); // west wall drop shadow on grass
+      set(2, y, 0xb3, false);
       set(W - 2, y, 0x70, true);
       set(W - 1, y, 0x66, true);
     }
@@ -599,25 +765,22 @@ export class TownShuffle implements MazeShuffle {
     set(1, H - 1, 0x77, true); set(W - 2, H - 1, 0x77, true);
 
     // 2. Organic 2-tile-wide cobblestone avenue with a gentle vanilla-style jog!
-    const vxNorth = 14 + random.nextInt(4); // 14..17
-    const vxSouth = Math.max(13, Math.min(18, vxNorth + random.pick([-2, -1, 0, 1, 2])));
-    const hyWest = 12 + random.nextInt(3);  // 12..14
-    const hyEast = Math.max(12, Math.min(15, hyWest + random.pick([-1, 0, 1, 2])));
+    const vxNorth = 14 + random.nextInt(4);
+    const vxSouth = Math.max(13, Math.min(17, vxNorth + random.pick([-2, -1, 0, 1, 2])));
+    const hyWest = 12 + random.nextInt(3);
+    const hyEast = Math.max(12, Math.min(14, hyWest + random.pick([-1, 0, 1])));
     const hyMin = Math.min(hyWest, hyEast);
     const hyMax = Math.max(hyWest, hyEast);
     const roadBot = H - 3;
 
-    // North vertical road down to horizontal intersection
     for (let y = 3; y <= hyMax + 1; y++) {
       set(vxNorth, y, 0xb4, false);
       set(vxNorth + 1, y, 0xb4, false);
     }
-    // South vertical road down to bottom perimeter road
     for (let y = hyMin; y <= roadBot; y++) {
       set(vxSouth, y, 0xb4, false);
       set(vxSouth + 1, y, 0xb4, false);
     }
-    // Horizontal avenue (west half at hyWest, east half at hyEast, seamlessly joined across the middle)
     for (let x = 2; x <= Math.max(vxNorth, vxSouth) + 1; x++) {
       set(x, hyWest, x === 2 ? 0xb5 : 0xb4, false);
       set(x, hyWest + 1, x === 2 ? 0xb5 : 0xb4, false);
@@ -687,57 +850,110 @@ export class TownShuffle implements MazeShuffle {
     }
 
     // 4. Define the 4 courtyard quadrants.
+    //    For Joel, reserve SE corner (rows 24..29 cols 21..31) for its iconic inset mountain corner!
+    if (isJoel) {
+      this.stampGrid(grid, blocked, W, 21, 24, STAMP_JOEL_MOUNTAIN_CORNER_SE, true);
+    }
+
     const quads: Array<{x0: number; x1: number; y0: number; y1: number; bldgs: BuildingStamp[]}> = [
       {x0: 3, x1: vxNorth - 1, y0: 3, y1: hyWest - 1, bldgs: []},
       {x0: vxNorth + 2, x1: W - 3, y0: 3, y1: hyEast - 1, bldgs: []},
       {x0: 3, x1: vxSouth - 1, y0: hyWest + 2, y1: roadBot, bldgs: []},
-      {x0: vxSouth + 2, x1: W - 3, y0: hyEast + 2, y1: roadBot, bldgs: []},
+      {x0: vxSouth + 2, x1: W - 3, y0: hyEast + 2, y1: isJoel ? 23 : roadBot, bldgs: []},
     ];
 
-    // For Joel (4 buildings), leave 1 quadrant open for its signature pond by pairing 2 smaller buildings!
-    const shuffled = random.shuffle([...buildings]).sort((a, b) => b.w - a.w);
-    const quadOrder = random.shuffle([0, 1, 2, 3]);
+    // Pair any narrow wooden shed (e.g. Leaf/Joel's shed) directly onto a companion house
+    // so sheds are NEVER left floating alone in the middle of grass!
+    const sheds = buildings.filter(b => b.isShed);
+    const mainBldgs = random.shuffle(buildings.filter(b => !b.isShed)).sort((a, b) => b.w - a.w);
+
+    // For Joel, leave SE quadrant (index 3) open for its signature organic curved lake + mountain corner!
+    const availQuadIndices = isJoel ? random.shuffle([0, 1, 2]) : random.shuffle([0, 1, 2, 3]);
     let qi = 0;
-    for (const b of shuffled) {
+    for (const b of mainBldgs) {
       let placed = false;
-      for (let tries = 0; tries < 4; tries++) {
-        const q = quads[quadOrder[(qi + tries) % 4]];
-        const usedW = q.bldgs.reduce((s, x) => s + x.w + 1, 0);
+      for (let tries = 0; tries < availQuadIndices.length; tries++) {
+        const q = quads[availQuadIndices[(qi + tries) % availQuadIndices.length]];
+        const usedW = q.bldgs.reduce((s, x) => s + x.w, 0);
         const availW = q.x1 - q.x0 + 1;
         const availH = q.y1 - q.y0 + 1;
         if (usedW + b.w <= availW && b.h + 2 <= availH) {
           q.bldgs.push(b);
-          qi = (qi + tries + 1) % 4;
+          qi = (qi + tries + 1) % availQuadIndices.length;
           placed = true;
           break;
         }
       }
       if (!placed) return false;
     }
+    // Attach every shed flush against a companion house in a quadrant that has room!
+    for (const shed of sheds) {
+      let attached = false;
+      for (const qIdx of random.shuffle([...availQuadIndices])) {
+        const q = quads[qIdx];
+        if (q.bldgs.length === 0) continue;
+        const usedW = q.bldgs.reduce((s, x) => s + x.w, 0);
+        const availW = q.x1 - q.x0 + 1;
+        const availH = q.y1 - q.y0 + 1;
+        if (usedW + shed.w <= availW && shed.h + 2 <= availH) {
+          q.bldgs.push(shed);
+          attached = true;
+          break;
+        }
+      }
+      if (!attached) return false;
+    }
 
-    // 5. Place buildings cleanly inside each quadrant with front-yard fences, paved walks,
-    //    and authentic contiguous fence runs (NO isolated single-tile $3d posts!).
-    let placedLandmark = false;
+    // 5. Place buildings cleanly inside each quadrant (sheds flush gap=0 next to their house!),
+    //    and populate open yards / scenic corners with reusable vanilla scenic stamps!
+    let placedRingedWell = false;
     for (let qIdx = 0; qIdx < 4; qIdx++) {
       const q = quads[qIdx];
       if (q.bldgs.length === 0) {
-        this.decorateScenicYard(grid, blocked, W, q.x0, q.x1, q.y0, q.y1, random, isJoel);
-        placedLandmark = true;
+        // Open quadrant: Joel gets one of the organic curved lakes; others mix-and-match lakes, wells & gardens!
+        const stamp = isJoel
+          ? random.pick([STAMP_ORGANIC_LAKE, STAMP_ORGANIC_LAKE_2])
+          : random.pick([
+              STAMP_ORGANIC_LAKE,
+              STAMP_ORGANIC_LAKE_2,
+              STAMP_RINGED_WELL,
+              STAMP_GARDEN_COURTYARD,
+              STAMP_GARDEN_SMALL,
+            ]);
+        const sw = stamp[0].length;
+        const sh = stamp.length;
+        if (q.x1 - q.x0 + 1 >= sw && q.y1 - q.y0 + 1 >= sh) {
+          const sx = q.x0 + Math.floor(((q.x1 - q.x0 + 1) - sw) / 2);
+          const sy = q.y0 + Math.floor(((q.y1 - q.y0 + 1) - sh) / 2);
+          this.stampScenic(grid, blocked, W, sx, sy, stamp);
+          if (stamp === STAMP_RINGED_WELL) placedRingedWell = true;
+        }
+        this.sprinkleFlowers(grid, blocked, W, q.x0, q.x1, q.y0, q.y1, random, 0.12);
         continue;
       }
-      const totalW = q.bldgs.reduce((s, b) => s + b.w, 0) + (q.bldgs.length - 1);
+
+      const sumW = q.bldgs.reduce((s, b) => s + b.w, 0);
+      const hasShed = q.bldgs.some(b => b.isShed);
+      // Attach sheds flush (gap = 0) right against their companion house!
+      const gap = hasShed ? 0 : (q.bldgs.length > 1 && sumW + 1 <= q.x1 - q.x0 + 1 ? 1 : 0);
+      const totalW = sumW + gap * Math.max(0, q.bldgs.length - 1);
       const slackX = Math.max(0, (q.x1 - q.x0 + 1) - totalW);
       let curX = q.x0 + Math.floor(slackX / 2);
       const maxH = Math.max(...q.bldgs.map(b => b.h));
       const slackY = Math.max(0, (q.y1 - q.y0 + 1) - maxH - 2);
       const baseY = q.y0 + Math.min(1, slackY);
 
-      for (const b of q.bldgs) {
-        const py = baseY + (maxH - b.h);
-        const {dgx, dgy} = stampBuilding(b, curX, py, true);
+      for (let bi = 0; bi < q.bldgs.length; bi++) {
+        const b = q.bldgs[bi];
+        // When two buildings sit flush together (gap === 0), offset the second one vertically
+        // by 1 row (like vanilla Leaf & Portoa) for organic, non-boxy rooflines!
+        const vOffset = (gap === 0 && bi === 1 && !b.isShed && baseY + maxH + 1 <= q.y1 - 1) ? 1 : 0;
+        const py = baseY + (maxH - b.h) + vOffset;
+        const isLastInCluster = bi === q.bldgs.length - 1 || gap > 0;
+        const {dgx, dgy} = stampBuilding(b, curX, py, isLastInCluster);
 
         // Front-yard wooden fence ($5b) along dgy+1 with a clean paved walk at dgx.
-        if (dgy + 2 <= q.y1) {
+        if (!b.isShed && dgy + 2 <= q.y1) {
           for (let fx = curX; fx < curX + b.w; fx++) {
             if (fx === dgx || (b.wideDoor && fx === dgx + 1)) continue;
             if (grid[(dgy + 1) * W + fx] === 0xb2) {
@@ -757,10 +973,20 @@ export class TownShuffle implements MazeShuffle {
             if (!blocked[walkY * W + x]) set(x, walkY, 0xb4, false);
           }
         }
-        curX += b.w + 1;
+        curX += b.w + gap;
       }
 
-      // Add a neat contiguous horizontal $3d fence strip (length 3-5) along an open yard edge!
+      // If Goa or Joel (or any village with open space beside a house) has a 5x5 clear spot,
+      // stamp the iconic Ringed Cobblestone Well Plaza!
+      if (!placedRingedWell && (isGoa || isJoel || random.next() < 0.5)) {
+        const spot = this.findClearSpot(grid, blocked, W, q.x0, q.x1, q.y0, q.y1, 5, 5);
+        if (spot) {
+          this.stampScenic(grid, blocked, W, spot[0], spot[1], STAMP_RINGED_WELL);
+          placedRingedWell = true;
+        }
+      }
+
+      // Add a neat contiguous horizontal $3d fence strip (length 3-5) along an open yard edge.
       if (qIdx >= 2 && q.y1 - 1 > baseY + maxH + 2) {
         const fy = q.y1;
         const fx0 = q.x0 + 2;
@@ -773,19 +999,15 @@ export class TownShuffle implements MazeShuffle {
           for (let x = fx0; x <= fx1; x++) set(x, fy, 0x3d, true);
         }
       }
-
-      // Subtle grass/flower accents only (no scattered single-tile fence posts!)
       this.sprinkleFlowers(grid, blocked, W, q.x0, q.x1, q.y0, q.y1, random, 0.12);
     }
 
-    // In Joel/Goa, if all 4 quadrants had a building, place a signature well ($3c) in the widest open yard!
-    if (!placedLandmark && (isJoel || isGoa)) {
+    // Fallback for Goa/Joel: if no 5x5 spot was open for a ringed well, place a 3x3 meadow well!
+    if (!placedRingedWell && (isGoa || isJoel)) {
       for (const q of random.shuffle([...quads])) {
-        const wy = q.y1 - 1;
-        const wx = q.x0 + 2;
-        if (!blocked[wy * W + wx] && !blocked[wy * W + wx + 1] &&
-            grid[wy * W + wx] === 0xb2 && grid[wy * W + wx + 1] === 0xb2) {
-          set(wx, wy, 0x3c, true);
+        const spot = this.findClearSpot(grid, blocked, W, q.x0, q.x1, q.y0, q.y1, 3, 3);
+        if (spot) {
+          this.stampScenic(grid, blocked, W, spot[0], spot[1], STAMP_MEADOW_WELL);
           break;
         }
       }
@@ -851,12 +1073,20 @@ export class TownShuffle implements MazeShuffle {
       }
     }
 
-    // 3. Place the 4 cozy forest huts into the 4 quadrants (shuffled!).
+    // 3. Always place a fenced flower garden pen (classic Oak 10x5 or custom courtyard/small variant)
+    //    in either NW or NE corner!
+    const gardenOnEast = random.next() < 0.5;
+    const gardenStamp = random.pick([STAMP_FENCED_GARDEN, STAMP_GARDEN_COURTYARD]);
+    const gardenW = gardenStamp[0].length;
+    const gardenX = gardenOnEast ? (W - 3 - gardenW) : 3;
+    this.stampScenic(grid, blocked, W, gardenX, 2, gardenStamp);
+
+    // 4. Place the 4 cozy forest huts around the remaining forest clearings (avoiding the garden pen!).
     const slots = random.shuffle([
-      {x0: 5, x1: 14, y0: 4, y1: 12},
-      {x0: 17, x1: 27, y0: 4, y1: 12},
-      {x0: 5, x1: 14, y0: 15, y1: 24},
-      {x0: 17, x1: 27, y0: 15, y1: 24},
+      gardenOnEast ? {x0: 5, x1: 14, y0: 4, y1: 12} : {x0: 14, x1: 27, y0: 4, y1: 11},
+      gardenOnEast ? {x0: 18, x1: 27, y0: 9, y1: 16} : {x0: 5, x1: 13, y0: 9, y1: 16},
+      {x0: 5, x1: 13, y0: 18, y1: 24},
+      {x0: 18, x1: 27, y0: 18, y1: 24},
     ]);
     const shuffledBldgs = random.shuffle([...buildings]);
     for (let i = 0; i < shuffledBldgs.length; i++) {
@@ -870,23 +1100,13 @@ export class TownShuffle implements MazeShuffle {
       pathNodes.push([dgx, dgy + 1]);
     }
 
-    // 4. Stamp Oak's signature 3x4 blue pond with a neat 3-tile $3d fence cap above it!
-    const pondCands: Array<[number, number]> = [[14, 18], [14, 6], [6, 13], [22, 13]];
-    for (const [px, py] of random.shuffle(pondCands)) {
-      let free = true;
-      for (let dy = -2; dy <= 4 && free; dy++) {
-        for (let dx = -1; dx <= 3 && free; dx++) {
-          if (blocked[(py + dy) * W + (px + dx)]) free = false;
-        }
-      }
-      if (free) {
-        this.stampPond(grid, blocked, W, px, py);
-        for (let dx = 0; dx < 3; dx++) set(px + dx, py - 1, 0x3d, true);
-        break;
-      }
+    // 5. Stamp Oak's signature fence-capped blue pond in a free central clearing!
+    const pondSpot = this.findClearSpot(grid, blocked, W, 11, 20, 12, 23, 3, 5);
+    if (pondSpot) {
+      this.stampScenic(grid, blocked, W, pondSpot[0], pondSpot[1], STAMP_SMALL_POND);
     }
 
-    // 5. Paint smooth, organic 3-tile-wide auto-tiled dirt clearings ($c4..$cc)!
+    // 6. Paint smooth, organic 3-tile-wide auto-tiled dirt clearings ($c4..$cc)!
     const dirtMask = new Uint8Array(W * H);
     const hubX = 14 + random.nextInt(4);
     const hubY = 13 + random.nextInt(3);
@@ -916,24 +1136,10 @@ export class TownShuffle implements MazeShuffle {
     }
     this.applyAutoTiledDirt(grid, blocked, dirtMask, W, H, 4, W - 4, 3, H - 5);
 
-    // 6. Add a neat fenced $fe flower-bush garden in an open corner if space permits,
-    //    plus subtle flowers ($de/$c3) — ZERO floating $3d fence posts!
-    for (const [gx, gy] of random.shuffle([[4, 3], [22, 3], [4, 21], [22, 21]])) {
-      let free = true;
-      for (let dy = 0; dy < 4 && free; dy++) {
-        for (let dx = 0; dx < 5 && free; dx++) {
-          const ii = (gy + dy) * W + (gx + dx);
-          if (blocked[ii] || dirtMask[ii]) free = false;
-        }
-      }
-      if (free) {
-        for (let dy = 0; dy < 3; dy++) {
-          for (let dx = 0; dx < 4; dx++) {
-            grid[(gy + dy) * W + (gx + dx)] = ((dx + dy) % 2 === 0) ? 0xfe : 0xde;
-          }
-        }
-        break;
-      }
+    // Add Oak's signature tree stump ($3c) in an open grassy spot
+    const stumpSpot = this.findClearSpot(grid, blocked, W, 5, W - 6, 4, H - 6, 3, 3);
+    if (stumpSpot) {
+      this.stampScenic(grid, blocked, W, stumpSpot[0], stumpSpot[1], STAMP_MEADOW_WELL);
     }
     this.sprinkleFlowers(grid, blocked, W, 4, W - 4, 3, H - 5, random, 0.08);
     return true;
@@ -976,8 +1182,7 @@ export class TownShuffle implements MazeShuffle {
     set(2, 11, 0x6d, true);
     set(W - 3, 11, 0x6c, true);
 
-    // 2. Pack shuffled row-houses tightly along the north side (rows 0..5),
-    //    inserting a clean 2-tile north alley if this town has an edge:top exit (Amazones, Sahara).
+    // 2. Pack shuffled row-houses tightly along the north side (keeping sheds attached flush!).
     const hasTopExit = edgeExits.some(e => e.origType === 'edge:top');
     const ordered = random.shuffle([...buildings]);
     const totalBldgW = ordered.reduce((s, b) => s + b.w, 0) + (hasTopExit ? 2 : 0);
@@ -996,7 +1201,6 @@ export class TownShuffle implements MazeShuffle {
         const topEx = edgeExits.find(e => e.origType === 'edge:top')!;
         const sx = Math.floor(curX / 16);
         const tx = curX % 16;
-        // Clean $b2 alley (ONLY use $b3 shadow on rows 0..4 beside the building wall, NEVER down into the street!)
         for (let y = 0; y <= 4; y++) {
           set(curX, y, 0xb3, false);
           set(curX + 1, y, 0xb2, false);
@@ -1033,8 +1237,9 @@ export class TownShuffle implements MazeShuffle {
       set(dgx, dgy + 1, streetTile, false);
       curX += b.w;
 
-      // Clean 1-tile cliff/fence divider between clusters if slack remains (never a black $b3 bar!)
-      if (remainingSlack > 0 && i < ordered.length - 1 && random.next() < 0.35) {
+      // Never detach a shed from its neighboring row-houses!
+      const nextIsShed = i + 1 < ordered.length && ordered[i + 1].isShed;
+      if (!b.isShed && !nextIsShed && remainingSlack > 0 && i < ordered.length - 1 && random.next() < 0.35) {
         for (let gy = 0; gy <= dgy; gy++) {
           set(curX, gy, gy < 3 ? 0x35 : (gy === dgy ? 0x5b : 0xa2), true);
         }
@@ -1042,7 +1247,6 @@ export class TownShuffle implements MazeShuffle {
         remainingSlack -= 1;
       }
     }
-    // Fill any remaining north-east cliff space up to W-2
     for (let x = curX; x < W - 2; x++) {
       for (let y = 0; y <= 4; y++) set(x, y, y < 3 ? 0x35 : 0x62, true);
     }
@@ -1069,7 +1273,6 @@ export class TownShuffle implements MazeShuffle {
         const sx = random.nextInt(w);
         const tx = 4 + random.nextInt(8);
         const gx = sx * 16 + tx;
-        // Grassy cove around Swan's south exit, just like vanilla!
         for (let y = 8; y <= 10; y++) {
           for (let dx = -2; dx <= 3; dx++) {
             if (gx + dx > 2 && gx + dx < W - 3 && !blocked[y * W + gx + dx]) {
@@ -1086,9 +1289,8 @@ export class TownShuffle implements MazeShuffle {
       }
     }
 
-    // 4. Add authentic street landmarks & plazas matching each strip town's vanilla personality!
+    // 4. Authentic street landmarks matching each strip town's vanilla personality!
     if (isBrynmaer) {
-      // West yellow courtyard with blue fountain ($5f/$df) and east grassy/yellow edge
       for (let y = 6; y <= 10; y++) {
         for (let x = 2; x <= 5; x++) {
           if (!blocked[y * W + x]) set(x, y, 0xb2, false);
@@ -1099,7 +1301,6 @@ export class TownShuffle implements MazeShuffle {
         if (!blocked[10 * W + x]) grid[10 * W + x] = 0xb2;
       }
     } else if (isSwan) {
-      // Grassy promenade strip along row 10 + a well ($3c) in a grassy corner
       for (let x = 3; x < W - 3; x++) {
         if (!blocked[10 * W + x] && grid[11 * W + x] !== 0xb2) {
           grid[10 * W + x] = random.next() < 0.15 ? 0xde : 0xb2;
@@ -1107,23 +1308,16 @@ export class TownShuffle implements MazeShuffle {
       }
       if (!blocked[8 * W + (W - 5)]) set(W - 5, 8, 0x3c, true);
     } else {
-      // Amazones & Sahara: bordered sand patches ($be/$bd/$bf/$c0/$c1), well ($3c/$c2),
-      // and Amazones' cobblestone fountain diamond ($b4 + $5f/$df)!
       for (let p = 0; p < 2; p++) {
         const px = 4 + p * 10 + random.nextInt(3);
-        const py = 7;
-        const pw = 5;
-        const ph = 3;
-        if (px + pw < W - 3) {
-          this.paintBorderedPatch(grid, blocked, W, px, py, pw, ph);
+        if (px + 5 < W - 3) {
+          this.paintBorderedPatch(grid, blocked, W, px, 7, 5, 3);
         }
       }
-      // West well
       if (!blocked[7 * W + 4] && !blocked[7 * W + 5]) {
         set(4, 7, 0x3c, true);
         set(5, 7, 0xc2, true);
       }
-      // Amazones cobblestone fountain diamond (away from Elder triggers!)
       if (isAmazones) {
         const fx = elderDoorX > 16 ? 12 : 24;
         if (fx >= 5 && fx <= W - 5) {
@@ -1167,7 +1361,9 @@ export class TownShuffle implements MazeShuffle {
       {x0: 17, x1: 29, y0: 16, y1: 27}, // SE
     ];
 
-    const drawIslandBase = (isl: {x0: number; x1: number; y0: number; y1: number}) => {
+    // Draw clean island shorelines: thin $d6 on right edges, $5c wooden fence on SW outer west edge,
+    // and NO double-thick black shadows!
+    const drawIslandBase = (isl: {x0: number; x1: number; y0: number; y1: number}, isSW: boolean) => {
       for (let y = isl.y0; y <= isl.y1; y++) {
         for (let x = isl.x0; x <= isl.x1; x++) {
           set(x, y, 0xb2, false);
@@ -1179,11 +1375,11 @@ export class TownShuffle implements MazeShuffle {
         set(x, isl.y1 + 1, 0x81, true);
       }
       for (let y = isl.y0; y <= isl.y1; y++) {
-        set(isl.x0, y, 0xd9, true);
-        set(isl.x1, y, 0xd7, true);
+        set(isl.x0, y, isSW ? 0x5c : 0xd9, true);
+        set(isl.x1, y, 0xd6, true); // clean thin right shoreline edge (matching vanilla Portoa)
         set(isl.x1 + 1, y, 0x89, true);
       }
-      set(isl.x0, isl.y0, 0xd8, true);
+      if (!isSW) set(isl.x0, isl.y0, 0xd8, true);
       set(isl.x1, isl.y0, 0xda, true);
     };
 
@@ -1199,7 +1395,6 @@ export class TownShuffle implements MazeShuffle {
       set(palX0 + 12, y, 0x42, true); set(palX0 + 13, y, 0x41, true);
       set(palX0 + 14, y, 0x89, true);
     }
-    // Authentic Palace outer column bases (rows 5..6) matching vanilla Portoa!
     set(palX0, 5, 0x78, true); set(palX0 + 1, 5, 0x42, true); set(palX0 + 2, 5, 0x4f, true);
     set(palX0, 6, 0x81, true); set(palX0 + 1, 6, 0x43, true); set(palX0 + 2, 6, 0x7c, true);
     set(palX0 + 11, 5, 0x4f, true); set(palX0 + 12, 5, 0x42, true); set(palX0 + 13, 5, 0x4f, true);
@@ -1214,7 +1409,6 @@ export class TownShuffle implements MazeShuffle {
         set(x, y, x === palX0 + 4 ? 0xb3 : 0xb2, false);
       }
     }
-    // Authentic white stone parapet pedestals (rows 10..12) flanking the Palace causeway!
     for (const [bx1, bx2] of [[palX0 + 3, palX0 + 4], [palX0 + 9, palX0 + 10]]) {
       set(bx1, 10, 0x53, true); set(bx2, 10, 0x53, true);
       set(bx1, 11, 0x54, true); set(bx2, 11, 0x54, true);
@@ -1229,7 +1423,9 @@ export class TownShuffle implements MazeShuffle {
 
     // 2. Residential islands + houses
     const resIslands = [islands[otherNorthIdx], islands[2], islands[3]];
-    for (const isl of resIslands) drawIslandBase(isl);
+    drawIslandBase(resIslands[0], false);
+    drawIslandBase(resIslands[1], true);
+    drawIslandBase(resIslands[2], false);
 
     const islBldgs: BuildingStamp[][] = [[], [], []];
     const sortedHouses = [...houses].sort((a, b) => b.w - a.w);
@@ -1258,10 +1454,14 @@ export class TownShuffle implements MazeShuffle {
       const gap = bldgs.length > 1 && sumW + 1 <= availW ? 1 : 0;
       const totalW = sumW + gap * Math.max(0, bldgs.length - 1);
       let cx = isl.x0 + 1 + Math.floor(Math.max(0, availW - totalW) / 2);
-      for (const b of bldgs) {
-        const targetDoorY = idx === 0 ? (isl.y1 - 2) : (isl.y1 - 4);
+      for (let bi = 0; bi < bldgs.length; bi++) {
+        const b = bldgs[bi];
+        // Offset attached houses vertically by 1 row (like vanilla Portoa NE & SE islands!)
+        const vOffset = (gap === 0 && bi === 1) ? 1 : 0;
+        const targetDoorY = (idx === 0 ? (isl.y1 - 2) : (isl.y1 - 4)) + vOffset;
         const py = Math.max(idx === 0 ? 1 : isl.y0 + 1, targetDoorY - b.doorY);
-        stampBuilding(b, cx, py, gap > 0);
+        // Never paint extra $b3 shadows on Portoa's tight islands
+        stampBuilding(b, cx, py, false);
         cx += b.w + gap;
       }
       const walkY = idx === 0 ? (isl.y1 - 1) : (isl.y1 - 3);
@@ -1276,7 +1476,6 @@ export class TownShuffle implements MazeShuffle {
         for (let x = isl.x0 + 1; x < isl.x1; x++) {
           if (!blocked[(isl.y0 + 1) * W + x]) set(x, isl.y0 + 1, 0xb2, false);
         }
-        // Add a cozy bordered courtyard patch + well on one of the south islands!
         if (idx === 2 && !blocked[(isl.y1 - 2) * W + (isl.x0 + 3)]) {
           set(isl.x0 + 3, isl.y1 - 2, 0x3c, true);
         }
@@ -1284,7 +1483,7 @@ export class TownShuffle implements MazeShuffle {
       this.sprinkleFlowers(grid, blocked, W, isl.x0 + 1, isl.x1 - 1, isl.y0 + 1, isl.y1 - 1, random, 0.1);
     }
 
-    // 3. Connect islands with authentic Portoa wooden bridges!
+    // 3. Connect islands with authentic Portoa wooden bridges (clearing shoreline shadows at bridge landings!)
     for (let y = 10; y <= 16; y++) {
       set(vBridgeX - 1, y, y === 10 ? 0x91 : (y === 14 ? 0x78 : 0x90), true);
       set(vBridgeX, y, y === 10 ? 0xb6 : (y >= 15 ? 0xb2 : 0xdb), false);
@@ -1292,7 +1491,6 @@ export class TownShuffle implements MazeShuffle {
       set(vBridgeX + 2, y, y === 10 ? 0xb2 : (y >= 15 ? 0xb2 : 0xd4), false);
       set(vBridgeX + 3, y, y === 10 ? 0x91 : (y === 14 ? 0x78 : 0x90), true);
     }
-    // Horizontal wooden bridge between SW and SE (cleanly framed with water below)
     for (let x = 14; x <= 17; x++) {
       set(x, hBridgeY, 0x92, true);
       set(x, hBridgeY + 1, 0xd3, false);
@@ -1344,7 +1542,10 @@ export class TownShuffle implements MazeShuffle {
   // Archetype 5: Vertical Canyon / Temple Towns (1x3: Shyron, Zombie Town)
   // =========================================================================
   private buildCanyonTown(ctx: BuildContext): boolean {
-    const {W, H, grid, blocked, origGrid, edgeExits, buildings, addScreenExit, placedExits, stampBuilding, random} = ctx;
+    const {
+      W, H, grid, blocked, origGrid, edgeExits, buildings,
+      addScreenExit, placedExits, registerDoorAt, stampBuilding, random,
+    } = ctx;
     const isZombie = this.loc.id === ctx.rom.locations.ZombieTown.id;
     const set = (x: number, y: number, t: number, block = false) => {
       if (x < 0 || x >= W || y < 0 || y >= H) return;
@@ -1357,8 +1558,6 @@ export class TownShuffle implements MazeShuffle {
     const houses = random.shuffle(buildings.filter(b => b.origType !== 'fortress' && b.origType !== 'cave'));
     if (!fortress) return false;
 
-    // For Zombie Town, extract the 2 iconic decorative ruined/boarded-up houses from vanilla
-    // (rows 19..24 cols 8..13 and rows 29..34 cols 10..14) so Zombie Town feels richly populated!
     if (isZombie) {
       const extractRect = (x0: number, y0: number, bw: number, bh: number): BuildingStamp => {
         const tiles = new Uint8Array(bw * bh);
@@ -1372,8 +1571,8 @@ export class TownShuffle implements MazeShuffle {
           decorative: true, w: bw, h: bh, doorX: 1, doorY: bh - 1, tiles,
         };
       };
-      houses.push(extractRect(8, 19, 6, 6));  // 6x6 ruined house
-      houses.push(extractRect(10, 29, 5, 6)); // 5x6 ruined house
+      houses.push(extractRect(8, 19, 6, 6));
+      houses.push(extractRect(10, 29, 5, 6));
       random.shuffle(houses);
     }
 
@@ -1391,7 +1590,7 @@ export class TownShuffle implements MazeShuffle {
       set(x, H - 1, x < 8 ? 0x63 : 0x62, true);
     }
 
-    // 2. Top Temple / Sabera Palace terrace (rows 0..15) with grand staircase.
+    // 2. Top Temple / Sabera Palace terrace (rows 0..15) with authentic rounded cliff corners & staircase!
     for (let y = 0; y <= 4; y++) {
       for (let x = 2; x <= 13; x++) set(x, y, 0x40, true);
       set(2, y, 0x42, true); set(3, y, 0x41, true);
@@ -1399,58 +1598,84 @@ export class TownShuffle implements MazeShuffle {
     }
     stampBuilding(fortress, 7 - fortress.doorX, 4 - fortress.doorY, false);
 
+    // Authentic curved courtyard rim on row 7..8 (matching vanilla Shyron & Zombie Town!)
+    set(1, 7, 0x6d, true); set(2, 7, 0xbb, false);
+    set(13, 7, 0xbc, false); set(14, 7, 0x6c, true);
+
     const stairX = 5 + random.nextInt(4);
     for (let x = 2; x <= 13; x++) {
-      set(x, 8, x < stairX ? 0x61 : 0x60, true);
-      for (let y = 9; y <= 14; y++) {
+      set(x, 8, x === 2 ? 0x6d : (x === 13 ? 0x6c : (x < stairX ? 0x61 : 0x60)), true);
+      for (let y = 9; y <= 13; y++) {
         set(x, y, x < stairX ? 0x63 : 0x62, true);
       }
-      set(x, 15, x < stairX ? 0xa5 : 0xa6, true);
+      // Clean horizontal cliff base on row 14 (67 west, 66 east — matching vanilla Shyron & Zombie Town!)
+      set(x, 14, x < stairX ? 0x67 : 0x66, true);
+      // Zombie Town uses rocky overhang (a5/a6) on row 15; Shyron opens directly onto clean grass (b2)!
+      if (isZombie) {
+        set(x, 15, x === 2 ? 0xa8 : (x === 13 ? 0xa7 : (x < stairX ? 0xa5 : 0xa6)), true);
+      } else {
+        set(x, 15, 0xb2, false);
+      }
     }
     for (let y = 8; y <= 15; y++) {
-      set(stairX - 1, y, y === 8 ? 0x91 : (y === 15 ? 0x78 : 0x90), true);
+      set(stairX - 1, y, y === 8 ? 0x91 : (y === 15 ? (isZombie ? 0x78 : 0x4f) : 0x90), true);
       set(stairX, y, y === 8 ? 0xb2 : 0xb8, false);
       set(stairX + 1, y, y === 8 ? 0xb2 : 0xb7, false);
       set(stairX + 2, y, y === 8 ? 0x91 : (y === 15 ? 0x78 : 0x90), true);
     }
 
-    // 3. Place houses snugly against west & east canyon walls (pairing side-by-side when narrow!).
-    let curY = 17;
+    // 3. Place houses snugly against west & east canyon walls with ORGANIC vertical stagger
+    //    (preserving Shyron's double-door house and avoiding rigid same-row alignment!).
+    let curY = isZombie ? 17 : 16;
     let side = random.next() < 0.5 ? 0 : 1;
     const screenDoorCount = new Map<number, number>();
-    const maxYLimit = caveExit ? H - 11 : H - 6;
+    const maxYLimit = caveExit ? H - 11 : H - 5;
     for (let i = 0; i < houses.length; i++) {
       const b1 = houses[i];
       const b2 = houses[i + 1];
-      if (!isZombie && b2 && b1.w + b2.w <= W - 6) {
-        const rowH = Math.max(b1.h, b2.h);
+      const b1Doors = 1 + (b1.extraDoors?.length ?? 0);
+      const b2Doors = b2 ? 1 + (b2.extraDoors?.length ?? 0) : 0;
+
+      // Pair two single-door houses on opposite walls with organic 1-2 row vertical stagger!
+      if (!isZombie && b2 && b1.w + b2.w <= W - 6 && b1Doors + b2Doors <= 3) {
+        const stagger = random.pick([1, 2]);
+        const rowH = Math.max(b1.h, b2.h + stagger);
         if (curY + rowH > maxYLimit) return false;
         const leftB = side === 0 ? b1 : b2;
         const rightB = side === 0 ? b2 : b1;
-        const dPos = Math.floor((curY + rowH - 1) / 15) << 4;
-        if ((screenDoorCount.get(dPos) ?? 0) + 2 > 3) {
+        const leftY = curY;
+        const rightY = curY + stagger;
+        const dPosL = Math.floor((leftY + leftB.doorY) / 15) << 4;
+        const dPosR = Math.floor((rightY + rightB.doorY) / 15) << 4;
+        if ((screenDoorCount.get(dPosL) ?? 0) + (1 + (leftB.extraDoors?.length ?? 0)) > 3 ||
+            (screenDoorCount.get(dPosR) ?? 0) + (1 + (rightB.extraDoors?.length ?? 0)) > 3) {
           curY = (Math.floor(curY / 15) + 1) * 15 + 1;
           if (curY + rowH > maxYLimit) return false;
         }
-        const dPos2 = Math.floor((curY + rowH - 1) / 15) << 4;
-        screenDoorCount.set(dPos2, (screenDoorCount.get(dPos2) ?? 0) + 2);
-        stampBuilding(leftB, 2, curY + (rowH - leftB.h), true);
-        stampBuilding(rightB, W - 2 - rightB.w, curY + (rowH - rightB.h), false);
+        const ly2 = curY;
+        const ry2 = curY + stagger;
+        const dPosL2 = Math.floor((ly2 + leftB.doorY) / 15) << 4;
+        const dPosR2 = Math.floor((ry2 + rightB.doorY) / 15) << 4;
+        screenDoorCount.set(dPosL2, (screenDoorCount.get(dPosL2) ?? 0) + 1 + (leftB.extraDoors?.length ?? 0));
+        screenDoorCount.set(dPosR2, (screenDoorCount.get(dPosR2) ?? 0) + 1 + (rightB.extraDoors?.length ?? 0));
+        stampBuilding(leftB, 2, ly2, true);
+        stampBuilding(rightB, W - 2 - rightB.w, ry2, false);
         curY += rowH + 2;
         side = 1 - side;
         i++;
         continue;
       }
+
       const px = side === 0 ? 2 : Math.max(2, W - 2 - b1.w);
       if (curY + b1.h > maxYLimit) return false;
       if (!b1.decorative) {
         const dPos = Math.floor((curY + b1.doorY) / 15) << 4;
-        if ((screenDoorCount.get(dPos) ?? 0) >= 3) {
+        if ((screenDoorCount.get(dPos) ?? 0) + b1Doors > 3) {
           curY += 2;
           if (curY + b1.h > maxYLimit) return false;
         }
         const dPos2 = Math.floor((curY + b1.doorY) / 15) << 4;
-        screenDoorCount.set(dPos2, (screenDoorCount.get(dPos2) ?? 0) + 1);
+        screenDoorCount.set(dPos2, (screenDoorCount.get(dPos2) ?? 0) + b1Doors);
       }
       stampBuilding(b1, px, curY, side === 0);
       curY += isZombie ? Math.max(4, b1.h - 2) : Math.max(5, b1.h + 1);
@@ -1458,34 +1683,24 @@ export class TownShuffle implements MazeShuffle {
     }
 
     // 4. Bottom exit:
-    //    - Zombie Town: carve the cave entrance into a REAL rocky cliff promontory jutting
-    //      seamlessly out of the west OR east canyon wall (matching vanilla Zombie Town's geometry)!
+    //    - Zombie Town: exact smooth rounded mountain cave promontory (west OR east wall)!
     //    - Shyron: 2-tile south cliff exit.
     if (caveExit) {
       const caveOnEast = random.next() < 0.5;
-      const promX0 = caveOnEast ? 10 : 1;
-      const promY0 = H - 10; // rows 35..40
-      // Layered rocky cliff promontory jutting seamlessly from the canyon wall
-      for (let x = promX0; x < promX0 + 5; x++) {
-        set(x, promY0, caveOnEast ? 0x60 : 0x61, true);
-        set(x, promY0 + 1, caveOnEast ? 0x62 : 0x63, true);
-        set(x, promY0 + 2, caveOnEast ? 0x68 : 0x69, true);
-      }
-      const cx = caveOnEast ? 10 : 1;
-      const cy = promY0 + 2;
-      stampBuilding(caveExit, cx, cy, false);
-      // Clear approach south of the cave doorway down to the bottom canyon floor
-      for (let x = cx + 1; x <= cx + 2; x++) {
-        set(x, cy + 3, 0xb2, false);
-        set(x, cy + 4, 0xb2, false);
-      }
-      // Corner cliff slope blending the promontory smoothly into the canyon floor
+      const promY = 34; // rows 34..40 (screen 20 rows 4..10)
       if (!caveOnEast) {
-        set(5, promY0, 0x6c, true); set(5, promY0 + 1, 0x62, true);
-        set(5, promY0 + 2, 0x68, true); set(5, promY0 + 3, 0x68, true);
+        this.stampGrid(grid, blocked, W, 0, promY, STAMP_ZOMBIE_CAVE_WEST, true);
+        // Walkable approach tiles inside the stamp ($b2/$bb/$ba/$b9)
+        blocked[(promY + 0) * W + 6] = 0; blocked[(promY + 0) * W + 7] = 0;
+        blocked[(promY + 1) * W + 7] = 0;
+        blocked[(promY + 6) * W + 2] = 0; blocked[(promY + 6) * W + 3] = 0;
+        registerDoorAt(caveExit, 2, promY + 5);
       } else {
-        set(9, promY0, 0x6d, true); set(9, promY0 + 1, 0x63, true);
-        set(9, promY0 + 2, 0x69, true); set(9, promY0 + 3, 0x69, true);
+        this.stampGrid(grid, blocked, W, 8, promY, STAMP_ZOMBIE_CAVE_EAST, true);
+        blocked[(promY + 0) * W + 8] = 0; blocked[(promY + 0) * W + 9] = 0;
+        blocked[(promY + 1) * W + 8] = 0;
+        blocked[(promY + 6) * W + 12] = 0; blocked[(promY + 6) * W + 13] = 0;
+        registerDoorAt(caveExit, 12, promY + 5);
       }
     }
     for (const ex of edgeExits) {
@@ -1501,9 +1716,6 @@ export class TownShuffle implements MazeShuffle {
     }
 
     // 5. Authentic canyon terrain decoration:
-    //    - Shyron: organic curved dirt/meadow clearings ($c4..$cc), well ($3c), and flowers!
-    //    - Zombie Town: bordered graveyard dirt patches ($be/$bd/$bf/$c0/$c1) studded with
-    //      clustered gravestones ($7e) and ruins ($7d)!
     if (isZombie) {
       for (let py = 17; py <= H - 8; py += 7) {
         const px = random.next() < 0.5 ? 3 : 8;
@@ -1521,7 +1733,7 @@ export class TownShuffle implements MazeShuffle {
         }
       }
     } else {
-      // Shyron: organic auto-tiled dirt clearings ($c4..$cc) + tree stump/well ($3c)
+      // Shyron: organic auto-tiled dirt clearings ($c4..$cc) + 2 meadow wells ($3c)!
       const dirtMask = new Uint8Array(W * H);
       for (let p = 0; p < 3; p++) {
         const px = 3 + random.nextInt(7);
@@ -1537,6 +1749,11 @@ export class TownShuffle implements MazeShuffle {
         }
       }
       this.applyAutoTiledDirt(grid, blocked, dirtMask, W, H, 2, W - 2, 16, H - 4);
+      // Place Shyron's 2 signature wells in open clearings (one upper, one lower)
+      const w1 = this.findClearSpot(grid, blocked, W, 2, W - 3, 20, 30, 3, 3);
+      if (w1) this.stampScenic(grid, blocked, W, w1[0], w1[1], STAMP_MEADOW_WELL);
+      const w2 = this.findClearSpot(grid, blocked, W, 2, W - 3, 31, 40, 3, 3);
+      if (w2) this.stampScenic(grid, blocked, W, w2[0], w2[1], STAMP_MEADOW_WELL);
       this.sprinkleFlowers(grid, blocked, W, 2, W - 2, 16, H - 4, random, 0.1);
     }
 
@@ -1544,21 +1761,69 @@ export class TownShuffle implements MazeShuffle {
   }
 
   // =========================================================================
-  // Shared Scenic Helpers
+  // Shared Scenic Stamp Helpers
   // =========================================================================
-  private stampPond(grid: Uint8Array, blocked: Uint8Array, W: number, px: number, py: number): void {
-    const pond = [
-      [0x80, 0x81, 0x82],
-      [0x86, 0x88, 0x87],
-      [0x86, 0x88, 0x87],
-      [0x83, 0x84, 0x85],
-    ];
-    for (let dy = 0; dy < 4; dy++) {
-      for (let dx = 0; dx < 3; dx++) {
-        grid[(py + dy) * W + (px + dx)] = pond[dy][dx];
-        blocked[(py + dy) * W + (px + dx)] = 1;
+  private stampGrid(
+    grid: Uint8Array,
+    blocked: Uint8Array,
+    W: number,
+    px: number,
+    py: number,
+    rows: readonly (readonly number[])[],
+    blockAll: boolean,
+  ): void {
+    for (let dy = 0; dy < rows.length; dy++) {
+      for (let dx = 0; dx < rows[dy].length; dx++) {
+        const idx = (py + dy) * W + (px + dx);
+        grid[idx] = rows[dy][dx];
+        if (blockAll) blocked[idx] = 1;
       }
     }
+  }
+
+  private stampScenic(
+    grid: Uint8Array,
+    blocked: Uint8Array,
+    W: number,
+    px: number,
+    py: number,
+    rows: readonly (readonly number[])[],
+  ): void {
+    const SOLID_SCENIC = new Set([0x3c, 0x3d, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88]);
+    for (let dy = 0; dy < rows.length; dy++) {
+      for (let dx = 0; dx < rows[dy].length; dx++) {
+        const t = rows[dy][dx];
+        const idx = (py + dy) * W + (px + dx);
+        grid[idx] = t;
+        blocked[idx] = SOLID_SCENIC.has(t) ? 1 : 0;
+      }
+    }
+  }
+
+  private findClearSpot(
+    grid: Uint8Array,
+    blocked: Uint8Array,
+    W: number,
+    x0: number,
+    x1: number,
+    y0: number,
+    y1: number,
+    sw: number,
+    sh: number,
+  ): [number, number] | undefined {
+    for (let y = y0; y <= y1 - sh + 1; y++) {
+      for (let x = x0; x <= x1 - sw + 1; x++) {
+        let ok = true;
+        for (let dy = 0; dy < sh && ok; dy++) {
+          for (let dx = 0; dx < sw && ok; dx++) {
+            const idx = (y + dy) * W + (x + dx);
+            if (blocked[idx] || grid[idx] !== 0xb2) ok = false;
+          }
+        }
+        if (ok) return [x, y];
+      }
+    }
+    return undefined;
   }
 
   private paintBorderedPatch(
@@ -1596,7 +1861,6 @@ export class TownShuffle implements MazeShuffle {
     yMin: number,
     yMax: number,
   ): void {
-    // 1-pass smoothing removes thin 1-tile spikes so every $c4..$cc edge is clean.
     const smooth = new Uint8Array(dirtMask);
     for (let y = yMin; y < yMax; y++) {
       for (let x = xMin; x < xMax; x++) {
@@ -1626,35 +1890,6 @@ export class TownShuffle implements MazeShuffle {
         else grid[idx] = 0xcc;
       }
     }
-  }
-
-  private decorateScenicYard(
-    grid: Uint8Array,
-    blocked: Uint8Array,
-    W: number,
-    x0: number,
-    x1: number,
-    y0: number,
-    y1: number,
-    random: Random,
-    preferPond = false,
-  ): void {
-    const cx = Math.floor((x0 + x1) / 2);
-    const cy = Math.floor((y0 + y1) / 2);
-    if (x1 - x0 >= 5 && y1 - y0 >= 5) {
-      if (preferPond || random.next() < 0.5) {
-        this.stampPond(grid, blocked, W, cx - 1, cy - 2);
-      } else {
-        // Cobblestone ring plaza with central well ($3c/$c2), like vanilla Joel & Goa!
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -2; dx <= 2; dx++) {
-            grid[(cy + dy) * W + (cx + dx)] = 0xb4;
-          }
-        }
-        grid[cy * W + cx] = 0x3c; blocked[cy * W + cx] = 1;
-      }
-    }
-    this.sprinkleFlowers(grid, blocked, W, x0, x1, y0, y1, random, 0.14);
   }
 
   private sprinkleFlowers(
@@ -1693,8 +1928,13 @@ interface BuildContext {
   buildings: BuildingStamp[];
   addScreenExit: (pos: Pos, ex: Connection) => void;
   placedExits: PlacedTownExit[];
+  registerDoorAt: (
+    ref: {origPos: Pos; origType: ConnectionType; wideDoor: boolean},
+    dgx: number,
+    dgy: number,
+  ) => {dPos: Pos; dTile: number};
   stampBuilding: (b: BuildingStamp, px: number, py: number, paintShadow?: boolean) => {
-    dgx: number; dgy: number; dPos: Pos; dTile: number;
+    dgx: number; dgy: number; dPos: Pos; dTile: number; allDoors: Array<[number, number]>;
   };
   isWalkable: (t: number) => boolean;
   random: Random;

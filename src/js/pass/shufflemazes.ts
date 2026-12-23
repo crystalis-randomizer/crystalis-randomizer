@@ -28,6 +28,7 @@ import {
   MtSabreWestShuffle,
 } from '../maze/mountain';
 import {SeaShuffle} from '../maze/sea';
+import {TowerShuffle} from '../maze/tower';
 
 export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   // TODO - consolidate free flags?  Find a list of what's used...
@@ -102,7 +103,7 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     new CaveShuffle($.WaterfallCave2),
     new WideCaveShuffle($.WaterfallCave3),
     new WaterfallRiverCaveShuffle($.WaterfallCave4),
-    // new TowerShuffle($.Tower1, $.Tower2, $.Tower3, $.TowerOutsideMesia),
+    new TowerShuffle($.Tower1, $.Tower2, $.Tower3, $.TowerOutsideMesia),
     // new SeaShuffle($.AngrySea),
     // new ChannelShuffle($.UndergroundChannel),
     // new TownShuffle($.ZombieTown),

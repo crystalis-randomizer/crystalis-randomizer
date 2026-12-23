@@ -151,15 +151,24 @@ function transferMountainSpawnsWithChests(
   }
 }
 
+interface CaveNetwork {
+  groups: string[][];
+  /** Relative elevation per `${locId}:${pos}` (smaller = higher up the mountain). */
+  elevation: Map<string, number>;
+}
+
 /**
  * Precomputes equivalence groups of mountain exits that are mutually reachable
  * through the mountain's internal cave network (without leaving the mountain
- * area). Each group is a list of `${locId}:${pos}` keys.
+ * area), along with each exit's relative elevation derived from internal
+ * `stair:up` (-1) / `stair:down` (+1) transitions so higher cave floors tend
+ * to emerge higher up the randomized mountain.
  */
-function computeCaveGroups(mountainLocs: readonly Location[]): string[][] {
+function computeCaveNetwork(mountainLocs: readonly Location[]): CaveNetwork {
   const rom = mountainLocs[0].rom;
   const mIds = new Set(mountainLocs.map(l => l.id));
   const groups: string[][] = [];
+  const elevation = new Map<string, number>();
   const seenExit = new Set<string>();
 
   for (const mLoc of mountainLocs) {
@@ -170,36 +179,131 @@ function computeCaveGroups(mountainLocs: readonly Location[]): string[][] {
       const startDestId = destLocPos >>> 8;
       if (mIds.has(startDestId)) continue;
 
-      // BFS through non-mountain cave locations (staying within the same area)
-      // to find all mountain exits reachable from this cave portal.
-      const group = new Set<string>([startKey]);
-      const visitedLocs = new Set<number>([startDestId]);
-      const q: number[] = [startDestId];
+      // BFS through non-mountain cave locations (staying within the same area),
+      // tracking relative floor depth (stair:up => -1 higher, stair:down => +1 lower).
+      const groupDepths = new Map<string, number>([[startKey, 0]]);
+      const visitedLocs = new Map<number, number>([[startDestId, 0]]);
+      const q: Array<[number, number]> = [[startDestId, 0]];
       while (q.length) {
-        const curId = q.pop()!;
+        const [curId, curDepth] = q.shift()!;
         const curLoc = rom.locations[curId];
         if (!curLoc?.used) continue;
-        for (const [, , [dLocPos]] of curLoc.meta.exits()) {
+        for (const [, exitType, [dLocPos]] of curLoc.meta.exits()) {
           const dId = dLocPos >>> 8;
           const dPos = dLocPos & 0xff;
           if (mIds.has(dId)) {
-            group.add(`${dId}:${dPos}`);
+            const k = `${dId}:${dPos}`;
+            if (!groupDepths.has(k)) groupDepths.set(k, curDepth);
           } else if (!visitedLocs.has(dId) && curLoc.data.area === mLoc.data.area) {
             const nextLoc = rom.locations[dId];
             if (nextLoc?.used && nextLoc.data.area === mLoc.data.area) {
-              visitedLocs.add(dId);
-              q.push(dId);
+              const delta = exitType === 'stair:up' ? -1 : exitType === 'stair:down' ? 1 : 0;
+              visitedLocs.set(dId, curDepth + delta);
+              q.push([dId, curDepth + delta]);
             }
           }
         }
       }
-      if (group.size > 1) {
-        for (const k of group) seenExit.add(k);
-        groups.push([...group]);
+      if (groupDepths.size > 1) {
+        const keys = [...groupDepths.keys()];
+        const meanOrigY = keys.reduce((s, k) => s + (Number(k.split(':')[1]) >>> 4), 0) / keys.length;
+        const meanDepth = keys.reduce((s, k) => s + groupDepths.get(k)!, 0) / keys.length;
+        for (const k of keys) {
+          seenExit.add(k);
+          elevation.set(k, meanOrigY + (groupDepths.get(k)! - meanDepth) * 1.5);
+        }
+        groups.push(keys);
+      } else {
+        elevation.set(startKey, pos >>> 4);
       }
     }
   }
-  return groups;
+  return {groups, elevation};
+}
+
+/**
+ * Assigns mountain cave exits to candidate slots (`eDead` required, `wSlots`
+ * connected, `pocketSlots` isolated for multi-exit caves only) using fuzzy
+ * elevation coherence: exits with higher internal cave floors (smaller elevation)
+ * tend to pair with higher mountain ledges (smaller `newPos >>> 4`), with
+ * `fuzz` rows of random jitter so layouts stay organic rather than rigid.
+ */
+function assignMountainCaves(
+  g: MountainGrid,
+  cavePositions: readonly Pos[],
+  locId: number,
+  eDead: readonly Pos[],
+  wSlots: Array<{p: Pos; scr: Metascreen}>,
+  pocketSlots: Array<{p: Pos; scr: Metascreen}>,
+  inCaveGroup: ReadonlySet<string>,
+  elevation: ReadonlyMap<string, number>,
+  ms: Location['rom']['metascreens'],
+  random: Random,
+  out: PlacedExit[],
+  fuzz = 2.0,
+): boolean {
+  if (eDead.length > cavePositions.length) return false;
+  const singles = cavePositions.filter(p => !inCaveGroup.has(`${locId}:${p}`));
+  const multis = cavePositions.filter(p => inCaveGroup.has(`${locId}:${p}`));
+  if (eDead.length + wSlots.length < singles.length) return false;
+
+  // Choose how many isolated pockets to use (only for multi-exit caves).
+  const availConnected = eDead.length + wSlots.length;
+  const minPockets = Math.max(0, cavePositions.length - availConnected);
+  const maxPockets = Math.min(pocketSlots.length, multis.length);
+  if (minPockets > maxPockets) return false;
+  let wantPockets = minPockets;
+  for (let i = minPockets; i < maxPockets; i++) {
+    if (random.next() < 0.35) wantPockets++;
+  }
+
+  const chosenPockets = random.shuffle([...pocketSlots]).slice(0, wantPockets);
+  const needW = cavePositions.length - eDead.length - chosenPockets.length;
+  if (needW > wSlots.length) return false;
+  const chosenConnected: Array<{p: Pos; scr: Metascreen}> = [
+    ...eDead.map(p => ({p, scr: ms.mountainPathE_cave})),
+    ...random.shuffle([...wSlots]).slice(0, needW),
+  ];
+
+  const elevOf = (origPos: Pos) =>
+    (elevation.get(`${locId}:${origPos}`) ?? (origPos >>> 4)) + (random.next() - 0.5) * fuzz;
+  const slotScore = (s: {p: Pos}) => (s.p >>> 4) + (random.next() - 0.5) * fuzz;
+
+  // Pair pockets with multi-exit caves closest in fuzzy elevation, then pair
+  // all remaining caves with connected slots sorted by fuzzy elevation.
+  const remainingMultis = multis.map(p => ({p, score: elevOf(p)}));
+  const usedMultis = new Set<Pos>();
+  for (const ps of chosenPockets) {
+    const sy = slotScore(ps);
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < remainingMultis.length; i++) {
+      if (usedMultis.has(remainingMultis[i].p)) continue;
+      const d = Math.abs(remainingMultis[i].score - sy);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    if (bestIdx < 0) return false;
+    const origPos = remainingMultis[bestIdx].p;
+    usedMultis.add(origPos);
+    g.pinned.set(ps.p, ps.scr);
+    out.push({origPos, origType: 'cave', newPos: ps.p, newType: 'cave'});
+  }
+
+  const remCaves = [
+    ...singles.map(p => ({p, score: elevOf(p)})),
+    ...remainingMultis.filter(m => !usedMultis.has(m.p)),
+  ].sort((a, b) => a.score - b.score);
+  const sortedConn = chosenConnected
+    .map(s => ({s, score: slotScore(s)}))
+    .sort((a, b) => a.score - b.score);
+
+  if (remCaves.length !== sortedConn.length) return false;
+  for (let i = 0; i < remCaves.length; i++) {
+    const slot = sortedConn[i].s;
+    g.pinned.set(slot.p, slot.scr);
+    out.push({origPos: remCaves[i].p, origType: 'cave', newPos: slot.p, newType: 'cave'});
+  }
+  return true;
 }
 
 /**
@@ -389,6 +493,7 @@ class MountainGrid {
 export class MtHydraShuffle implements MazeShuffle {
   private readonly orig: Metalocation;
   private readonly caveGroups: string[][];
+  private readonly caveElevation: Map<string, number>;
   meta: Metalocation | undefined;
   private placedExits: PlacedExit[] = [];
   private lastRandom: Random = new Random(1);
@@ -397,7 +502,9 @@ export class MtHydraShuffle implements MazeShuffle {
 
   constructor(readonly loc: Location) {
     this.orig = loc.meta;
-    this.caveGroups = computeCaveGroups([loc]);
+    const net = computeCaveNetwork([loc]);
+    this.caveGroups = net.groups;
+    this.caveElevation = net.elevation;
   }
 
   toString(): string {
@@ -565,19 +672,9 @@ export class MtHydraShuffle implements MazeShuffle {
         else if (m === P_NONE) emptyPockets.push(p);
       }
     }
-    if (eDeadEnds.length > caves.length) return undefined;
-
-    const shuffledCaves = random.shuffle([...caves]);
-    let ci = 0;
-    for (const p of eDeadEnds) {
-      g.pinned.set(p, ms.mountainPathE_cave);
-      placed.push({origPos: shuffledCaves[ci][0], origType: 'cave', newPos: p, newType: 'cave'});
-      ci++;
-    }
-    // Distribute remaining caves across W dead-ends, reserving isolated pockets
-    // (`mountainCave_empty` and split `mountainDeadEndW_caveEmpty`, whose cave
-    // pocket is walled off from its west edge) strictly for exits belonging to
-    // a multi-exit cave group (never a 1-exit branch like Shyron!).
+    // Distribute caves across E dead-ends, W dead-ends, and isolated pockets
+    // using fuzzy elevation coherence (up-stairs inside caves tend to emerge
+    // higher on the mountain, down-stairs lower), keeping 1-exit caves out of pockets.
     const inCaveGroup = new Set(this.caveGroups.flat());
     const floatEastPos = rx + 1; // (rx + 1, 0) must keep a connected west edge to reach mountainFloatingIsland!
     const wSlots: Array<{p: Pos; scr: Metascreen}> = random.shuffle(wDeadEnds).map(p => ({
@@ -592,22 +689,12 @@ export class MtHydraShuffle implements MazeShuffle {
     if (splitCandIdx >= 0 && random.next() < 0.5) {
       const [splitSlot] = wSlots.splice(splitCandIdx, 1);
       pocketSlots.push({p: splitSlot.p, scr: ms.mountainDeadEndW_caveEmpty});
-      random.shuffle(pocketSlots);
     }
-    // Place single-exit caves first so they always get connected W dead-end ledges.
-    const remaining = shuffledCaves.slice(ci);
-    remaining.sort((a, b) =>
-      Number(inCaveGroup.has(`${this.loc.id}:${a[0]}`)) -
-      Number(inCaveGroup.has(`${this.loc.id}:${b[0]}`)),
-    );
-    for (const ex of remaining) {
-      const canUsePocket = inCaveGroup.has(`${this.loc.id}:${ex[0]}`);
-      const slot = (canUsePocket && pocketSlots.length && (random.next() < 0.35 || !wSlots.length))
-        ? pocketSlots.pop()
-        : wSlots.pop();
-      if (!slot) return undefined;
-      g.pinned.set(slot.p, slot.scr);
-      placed.push({origPos: ex[0], origType: 'cave', newPos: slot.p, newType: 'cave'});
+    if (!assignMountainCaves(
+      g, caves.map(c => c[0]), this.loc.id, eDeadEnds, wSlots, pocketSlots,
+      inCaveGroup, this.caveElevation, ms, random, placed,
+    )) {
+      return undefined;
     }
 
     // 7. Verify full mountain + verified-cave-network reachability from Goa Valley entrance
@@ -673,6 +760,7 @@ export class MtSabreWestShuffle implements MazeShuffle {
   private readonly origLower: Metalocation;
   private readonly origUpper: Metalocation;
   private readonly caveGroups: string[][];
+  private readonly caveElevation: Map<string, number>;
   meta: Metalocation | undefined;
   private metaUpper: Metalocation | undefined;
   private placedLower: PlacedExit[] = [];
@@ -686,7 +774,9 @@ export class MtSabreWestShuffle implements MazeShuffle {
   constructor(readonly locLower: Location, readonly locUpper: Location) {
     this.origLower = locLower.meta;
     this.origUpper = locUpper.meta;
-    this.caveGroups = computeCaveGroups([locLower, locUpper]);
+    const net = computeCaveNetwork([locLower, locUpper]);
+    this.caveGroups = net.groups;
+    this.caveElevation = net.elevation;
   }
 
   toString(): string {
@@ -942,14 +1032,6 @@ export class MtSabreWestShuffle implements MazeShuffle {
       allowSplitCaveEmpty: boolean,
     ): boolean => {
       const {eDead, wDead, pockets} = collectSlots(yMin, yMax);
-      if (eDead.length > caves.length) return false;
-      const shuf = random.shuffle([...caves]);
-      let i = 0;
-      for (const p of eDead) {
-        g.pinned.set(p, ms.mountainPathE_cave);
-        out.push({origPos: shuf[i][0], origType: 'cave', newPos: p, newType: 'cave'});
-        i++;
-      }
       const wSlots: Array<{p: Pos; scr: Metascreen}> = random.shuffle(wDead).map(p => ({
         p,
         scr: ms.mountainPathW_cave,
@@ -960,23 +1042,11 @@ export class MtSabreWestShuffle implements MazeShuffle {
       if (allowSplitCaveEmpty && wSlots.length && random.next() < 0.4) {
         const split = wSlots.pop()!;
         pocketSlots.push({p: split.p, scr: ms.mountainDeadEndW_caveEmpty});
-        random.shuffle(pocketSlots);
       }
-      // Place single-exit caves first so they always get connected W dead-end ledges.
-      const rem = shuf.slice(i);
-      rem.sort((a, b) =>
-        Number(inCaveGroup.has(`${locId}:${a[0]}`)) - Number(inCaveGroup.has(`${locId}:${b[0]}`)),
+      return assignMountainCaves(
+        g, caves.map(c => c[0]), locId, eDead, wSlots, pocketSlots,
+        inCaveGroup, this.caveElevation, ms, random, out,
       );
-      for (const ex of rem) {
-        const canUsePocket = inCaveGroup.has(`${locId}:${ex[0]}`);
-        const slot = (canUsePocket && pocketSlots.length && (random.next() < 0.35 || !wSlots.length))
-          ? pocketSlots.pop()
-          : wSlots.pop();
-        if (!slot) return false;
-        g.pinned.set(slot.p, slot.scr);
-        out.push({origPos: ex[0], origType: 'cave', newPos: slot.p, newType: 'cave'});
-      }
-      return true;
     };
 
     if (!assignCaves(upperCaves, this.locUpper.id, 0, by - 1, placedUpper, true)) return undefined;
@@ -1062,6 +1132,7 @@ export class MtSabreNorthShuffle implements MazeShuffle {
   private readonly origMain: Metalocation;
   private readonly origMiddle: Metalocation;
   private readonly caveGroups: string[][];
+  private readonly caveElevation: Map<string, number>;
   meta: Metalocation | undefined;
   private metaMiddle: Metalocation | undefined;
   private placedMain: PlacedExit[] = [];
@@ -1073,7 +1144,9 @@ export class MtSabreNorthShuffle implements MazeShuffle {
   constructor(readonly locMain: Location, readonly locMiddle: Location) {
     this.origMain = locMain.meta;
     this.origMiddle = locMiddle.meta;
-    this.caveGroups = computeCaveGroups([locMain, locMiddle]);
+    const net = computeCaveNetwork([locMain, locMiddle]);
+    this.caveGroups = net.groups;
+    this.caveElevation = net.elevation;
   }
 
   toString(): string {
@@ -1306,9 +1379,11 @@ export class MtSabreNorthShuffle implements MazeShuffle {
 
     if (!g.allValid()) return undefined;
 
-    // 4. Assign Main caves (rows 2) and Middle caves (rows 3..5).
+    // 4. Assign Main caves (rows 1..2) and Middle caves (rows 3..5) with fuzzy elevation coherence.
+    const inCaveGroup = new Set(this.caveGroups.flat());
     const assignRowCaves = (
       caves: Pos[],
+      locId: number,
       yMin: number,
       yMax: number,
       out: PlacedExit[],
@@ -1326,31 +1401,16 @@ export class MtSabreNorthShuffle implements MazeShuffle {
           else if (m === P_NONE) pockets.push(p);
         }
       }
-      if (eDead.length > caves.length) return false;
-      const shuf = random.shuffle([...caves]);
-      let i = 0;
-      for (const p of eDead) {
-        g.pinned.set(p, ms.mountainPathE_cave);
-        out.push({origPos: shuf[i], origType: 'cave', newPos: p, newType: 'cave'});
-        i++;
-      }
-      const slots: Array<{p: Pos; scr: Metascreen}> = [
-        ...random.shuffle(wDead).map(p => ({p, scr: ms.mountainPathW_cave})),
-        ...random.shuffle(pockets).slice(0, 3).map(p => ({p, scr: ms.mountainCave_empty})),
-      ];
-      random.shuffle(slots);
-      while (i < shuf.length) {
-        const s = slots.pop();
-        if (!s) return false;
-        g.pinned.set(s.p, s.scr);
-        out.push({origPos: shuf[i], origType: 'cave', newPos: s.p, newType: 'cave'});
-        i++;
-      }
-      return true;
+      const wSlots = random.shuffle(wDead).map(p => ({p, scr: ms.mountainPathW_cave}));
+      const pocketSlots = random.shuffle(pockets).slice(0, 3).map(p => ({p, scr: ms.mountainCave_empty}));
+      return assignMountainCaves(
+        g, caves, locId, eDead, wSlots, pocketSlots,
+        inCaveGroup, this.caveElevation, ms, random, out,
+      );
     };
 
-    if (!assignRowCaves(mainCaves, 1, 2, placedMain)) return undefined;
-    if (!assignRowCaves(middleCaves, 3, 5, placedMiddle)) return undefined;
+    if (!assignRowCaves(mainCaves, this.locMain.id, 1, 2, placedMain)) return undefined;
+    if (!assignRowCaves(middleCaves, this.locMiddle.id, 3, 5, placedMiddle)) return undefined;
 
     // 5. Verify full Main + Middle + cave-network reachability from Cordel entrance!
     const origToNew = new Map<string, string>();

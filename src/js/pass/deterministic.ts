@@ -158,6 +158,7 @@ export function deterministic(s: Shuffle): void {
   normalizeSwords(s);
 
   fixFlyableWalls(rom);
+  widenGoaTownGate(rom);
   fixMonsterTerrain(rom);
   fixCrystalis(s);
   if (config.quality.fixOpelStatue) fixOpelStatue(rom);
@@ -1668,6 +1669,15 @@ function swapMimicAndRecoverGraphics(rom: Rom) {
 function fixFlyableWalls(rom: Rom) {
   rom.tileEffects[0xb5 - 0xb3].effects[0x74] = 6; // cave corner
   rom.tileEffects[0xb6 - 0xb3].effects[0x46] = 6; // crypt pillar
+}
+
+// Goa's front gate (fortressTownEntrance, sid $08) has 3 exit tiles ($96..$98),
+// but vanilla grass tile effects mark $ac ($96) and $b3 ($98) solid ($06),
+// narrowing the gate to 1 tile ($97). Both tiles only appear on sid $08.
+function widenGoaTownGate(rom: Rom) {
+  const eff = rom.locations.GoaValley.meta.tileset.tileset.effects().effects;
+  eff[0xac] = 0;
+  eff[0xb3] = 0;
 }
 
 // Tomatos (and others) shouldn't be able to cross water or roll up ramps.

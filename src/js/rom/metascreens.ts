@@ -66,6 +66,11 @@ export class Metascreens extends EntityBase {
     }
   }
 
+  /** Registers a dynamically synthesized metascreen (e.g. procedural towns). */
+  registerCustom(data: MetascreenData): Metascreen {
+    return this.metascreen(data);
+  }
+
   private metascreen(data: MetascreenData): Metascreen {
     const mut = this as Mutable<this>;
     const screen = new Metascreen(this.rom, mut.length as Uid, data);

@@ -34,7 +34,7 @@ interface BuildingStamp {
   h: number;
   doorX: number;
   doorY: number;
-  tiles: Uint8Array;
+  tiles: Int16Array; // -1 = transparent (non-rectangular stamp!)
 }
 
 interface PlacedTownExit {
@@ -51,23 +51,23 @@ type TownArchetype = 'village' | 'forest' | 'strip' | 'canal' | 'canyon';
 // Reusable Vanilla Scenic Stamps (compatible across `town` $84 tileset)
 // =========================================================================
 
-/** Organic curved lake + wooden fences + small well (from vanilla Joel SE, 8x6). */
+/** Organic curved lake + wooden fences + small well (from vanilla Joel SE, 8x6). -1 = transparent. */
 const STAMP_ORGANIC_LAKE: readonly (readonly number[])[] = [
-  [0xb2, 0x3d, 0x3d, 0x80, 0x81, 0x82, 0xb2, 0xb2],
-  [0xb2, 0x3d, 0x80, 0x88, 0x88, 0x88, 0x81, 0x82],
-  [0xb2, 0x3d, 0x86, 0x88, 0x88, 0x88, 0x88, 0x87],
+  [  -1, 0x3d, 0x3d, 0x80, 0x81, 0x82,   -1,   -1],
+  [  -1, 0x3d, 0x80, 0x88, 0x88, 0x88, 0x81, 0x82],
+  [  -1, 0x3d, 0x86, 0x88, 0x88, 0x88, 0x88, 0x87],
   [0xbe, 0xbd, 0xbf, 0x83, 0x88, 0x88, 0x88, 0x87],
-  [0xbd, 0x3c, 0xc2, 0xb2, 0x83, 0x88, 0x88, 0x85],
-  [0xc0, 0xbd, 0xc1, 0xb2, 0xb2, 0x83, 0x84, 0x85],
+  [0xbd, 0x3c, 0xc2,   -1, 0x83, 0x88, 0x88, 0x85],
+  [0xc0, 0xbd, 0xc1,   -1,   -1, 0x83, 0x84, 0x85],
 ];
 
-/** Circular cobblestone ring plaza around a central well (from vanilla Joel/Goa, 5x5). */
+/** Circular cobblestone ring plaza around a central well (from vanilla Joel/Goa, 5x5). -1 = transparent. */
 const STAMP_RINGED_WELL: readonly (readonly number[])[] = [
-  [0xb2, 0xb4, 0xb4, 0xb4, 0xb2],
+  [  -1, 0xb4, 0xb4, 0xb4,   -1],
   [0xb4, 0xb4, 0xb2, 0xb4, 0xb4],
   [0xb4, 0xb2, 0x3c, 0xb6, 0xb4],
   [0xb4, 0xb4, 0xb2, 0xb4, 0xb4],
-  [0xb2, 0xb4, 0xb4, 0xb4, 0xb2],
+  [  -1, 0xb4, 0xb4, 0xb4,   -1],
 ];
 
 /** Fenced flower/bush garden pen with 2-tile south gate (from vanilla Oak NW, 10x5). */
@@ -79,14 +79,14 @@ const STAMP_FENCED_GARDEN: readonly (readonly number[])[] = [
   [0x3d, 0x3d, 0x3d, 0x3d, 0xb2, 0xb2, 0x3d, 0x3d, 0x3d, 0x3d],
 ];
 
-/** Second organic curved lake variant (L-shaped, 7x6) with flowers & wooden fence. */
+/** Second organic curved lake variant (L-shaped, 7x6) with flowers & wooden fence. -1 = transparent. */
 const STAMP_ORGANIC_LAKE_2: readonly (readonly number[])[] = [
-  [0xb2, 0x80, 0x81, 0x81, 0x82, 0xb2, 0xb2],
+  [  -1, 0x80, 0x81, 0x81, 0x82,   -1,   -1],
   [0x80, 0x88, 0x88, 0x88, 0x88, 0x82, 0x3d],
   [0x86, 0x88, 0x88, 0x88, 0x88, 0x87, 0x3d],
-  [0x83, 0x84, 0x88, 0x88, 0x85, 0xb2, 0xde],
-  [0xb2, 0xde, 0x83, 0x84, 0x85, 0x3d, 0x3d],
-  [0xb2, 0x3d, 0x3d, 0xb2, 0xb2, 0xb2, 0xb2],
+  [0x83, 0x84, 0x88, 0x88, 0x85,   -1, 0xde],
+  [  -1, 0xde, 0x83, 0x84, 0x85, 0x3d, 0x3d],
+  [  -1, 0x3d, 0x3d,   -1,   -1,   -1,   -1],
 ];
 
 /** Compact fenced flower garden pen (6x4) — fits snugly inside village quadrants & Oak. */
@@ -269,6 +269,8 @@ export class TownShuffle implements MazeShuffle {
       : undefined;
     const origElderDoorTile = 0x58;
 
+    const isGoa = this.loc.id === this.loc.rom.locations.Goa.id;
+
     const pairTileMap = new Map<string, {pos: Pos; tile: number}>();
     for (const sp of this.loc.spawns) {
       if (!sp.used) continue;
@@ -281,6 +283,18 @@ export class TownShuffle implements MazeShuffle {
           sp.screen = amazonesElderPe.newPos;
           sp.tile = (ny << 4) | nx;
           continue;
+        }
+        // Keep Goa's stationary door guards ($80/$81) standing directly in front of their doors!
+        if (isGoa && (sp.id === 0x80 || sp.id === 0x81)) {
+          const doorPe = this.placedExits.find(e => e.origPos === sp.screen && e.origType === 'door');
+          if (doorPe?.newDoorTile != null) {
+            const dx = sp.id === 0x80 ? 0 : 1;
+            const nx = Math.min(14, (doorPe.newDoorTile & 0xf) + dx);
+            const ny = Math.min(13, (doorPe.newDoorTile >>> 4) + 1);
+            sp.screen = doorPe.newPos;
+            sp.tile = (ny << 4) | nx;
+            continue;
+          }
         }
         const pairKey = `${sp.screen}:${sp.tile}`;
         const existing = pairTileMap.get(pairKey);
@@ -444,18 +458,20 @@ export class TownShuffle implements MazeShuffle {
     ): {dgx: number; dgy: number; dPos: Pos; dTile: number; allDoors: Array<[number, number]>} => {
       for (let ry = 0; ry < b.h; ry++) {
         for (let rx = 0; rx < b.w; rx++) {
+          const t = b.tiles[ry * b.w + rx];
+          if (t < 0) continue; // transparent cell in non-rectangular stamp!
           const x = px + rx;
           const y = py + ry;
           if (x < 0 || x >= W || y < 0 || y >= H) continue;
-          const t = b.tiles[ry * b.w + rx];
           grid[y * W + x] = t;
           blocked[y * W + x] = 1;
         }
       }
-      // Paint authentic $b3 drop shadow along the right edge ONLY on plain walkable grass
-      // (never overwriting shoreline shadows $d6/$d7/$d9 or fences).
+      // Paint authentic $b3 drop shadow along the right edge ONLY next to non-transparent tiles
+      // and ONLY on plain walkable grass.
       if (paintShadow && px + b.w < W - 2) {
         for (let ry = 1; ry < b.h; ry++) {
+          if (b.tiles[ry * b.w + (b.w - 1)] < 0) continue;
           const sx = px + b.w;
           const sy = py + ry;
           if (sy >= 0 && sy < H && !blocked[sy * W + sx] && grid[sy * W + sx] === 0xb2) {
@@ -586,7 +602,7 @@ export class TownShuffle implements MazeShuffle {
         buildings.push({
           origPos: d.origPos, origType: d.origType, origDoorTile: d.origDoorTile,
           wideDoor: true, w: 4, h: 3, doorX: 1, doorY: 2,
-          tiles: new Uint8Array([
+          tiles: new Int16Array([
             0x67, 0x67, 0x66, 0x66,
             0x67, 0x00, 0x00, 0x66,
             0x67, 0xd2, 0xd2, 0x66,
@@ -645,6 +661,13 @@ export class TownShuffle implements MazeShuffle {
           x1 = Math.min(x1, Math.floor((other.gx + rightDoor.gx) / 2));
         }
       }
+      // Never split off a building's own left/right door jamb if door is on the edge
+      if (x0 === d.gx && x0 > 0 && isSolid(origGrid[d.gy * W + (x0 - 1)]) && !NON_BUILDING_SOLID.has(origGrid[d.gy * W + (x0 - 1)])) {
+        x0--;
+      }
+      if (x1 === rightDoor.gx && !rightDoor.wideDoor && x1 < W - 1 && isSolid(origGrid[d.gy * W + (x1 + 1)]) && !NON_BUILDING_SOLID.has(origGrid[d.gy * W + (x1 + 1)])) {
+        x1++;
+      }
       if (x1 - x0 < 2) {
         x0 = Math.max(0, d.gx - 1);
         x1 = Math.min(W - 1, rightDoor.gx + 1);
@@ -666,12 +689,18 @@ export class TownShuffle implements MazeShuffle {
       }
       const bw = x1 - x0 + 1;
       const bh = d.gy - y0 + 1;
-      const tiles = new Uint8Array(bw * bh);
+      const tiles = new Int16Array(bw * bh);
+      const TRANSPARENT_BG = new Set([0xb2, 0xb3, 0xb4, 0xde, 0xc3, 0x7f, 0x3d]);
       let hasShedDoor = false;
       for (let ry = 0; ry < bh; ry++) {
         for (let rx = 0; rx < bw; rx++) {
           const t = origGrid[(y0 + ry) * W + (x0 + rx)];
-          tiles[ry * bw + rx] = t;
+          // Non-rectangular roofs: mark background grass/shadow tiles on upper rows as transparent (-1)!
+          if (ry < bh - 2 && (TRANSPARENT_BG.has(t) || NON_BUILDING_SOLID.has(t))) {
+            tiles[ry * bw + rx] = -1;
+          } else {
+            tiles[ry * bw + rx] = t;
+          }
           if (t === 0xb0) hasShedDoor = true;
         }
       }
@@ -790,13 +819,16 @@ export class TownShuffle implements MazeShuffle {
       set(x, hyEast + 1, 0xb4, false);
     }
 
-    // 3. Punch clean stone-framed edge exits aligned with the avenues.
+    // 3. Punch exact 3D stone-framed edge exits aligned with the avenues (supports N/S/E/W!).
     for (const ex of edgeExits) {
       if (ex.origType === 'edge:top') {
         const gx = vxNorth === 15 ? 16 : vxNorth;
         const sx = gx >= 16 ? 1 : 0;
         const tx = gx % 16;
-        for (let y = 0; y <= 3; y++) {
+        // Exact vanilla Leaf/Goa 3D north gate (77/70/75 left jamb, b3 b2 shadow opening, 77/71/72 right jamb)
+        set(gx - 1, 0, 0x77, true); set(gx - 1, 1, 0x70, true); set(gx - 1, 2, 0x75, true);
+        set(gx + 2, 0, 0x77, true); set(gx + 2, 1, 0x71, true); set(gx + 2, 2, 0x72, true);
+        for (let y = 0; y <= 2; y++) {
           set(gx, y, 0xb3, false);
           set(gx + 1, y, 0xb2, false);
         }
@@ -804,45 +836,61 @@ export class TownShuffle implements MazeShuffle {
           set(x, 3, 0xb4, false);
           set(x, 4, 0xb4, false);
         }
-        set(gx - 1, 0, 0x77, true); set(gx - 1, 1, 0x70, true); set(gx - 1, 2, 0x75, true);
-        set(gx + 2, 0, 0x77, true); set(gx + 2, 1, 0x70, true); set(gx + 2, 2, 0x76, true);
         addScreenExit(sx, topEdge({left: tx, width: 2}));
         placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: sx, newType: 'edge:top'});
       } else if (ex.origType === 'edge:bottom') {
         const gx = vxSouth === 15 ? 14 : vxSouth;
         const sx = gx >= 16 ? 1 : 0;
         const tx = gx % 16;
+        // Clean 3D south gate jambs (70 left, 70 73 right, shadowed b3 b2 opening)
+        set(gx - 1, H - 1, 0x70, true);
+        set(gx + 2, H - 1, 0x70, true); set(gx + 3, H - 1, 0x73, true);
         for (let y = roadBot; y < H; y++) {
-          set(gx, y, 0xb3, false);
+          set(gx, y, y === H - 1 ? 0xb3 : 0xb2, false);
           set(gx + 1, y, 0xb2, false);
         }
-        set(gx - 1, H - 1, 0x70, true);
-        set(gx + 2, H - 1, 0x70, true);
         addScreenExit((1 << 4) | sx, bottomEdge({left: tx, width: 2}));
         placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: (1 << 4) | sx, newType: 'edge:bottom'});
       } else if (ex.origType === 'edge:right') {
-        const gy = Math.max(17, Math.min(24, hyEast + 4));
+        const gy = Math.max(18, Math.min(23, hyEast + 4));
         const sy = Math.floor(gy / 15);
         const ty = gy % 15;
-        for (let x = W - 4; x < W; x++) {
-          set(x, gy, 0xb4, false);
-          set(x, gy + 1, 0xb4, false);
+        // Exact vanilla Leaf 3D east gate: 77/71/72 wall cap above, b2 opening + f0 fc curb, 70 73 / 70 74 bevel below!
+        set(W - 2, gy - 3, 0x77, true); set(W - 1, gy - 3, 0x77, true);
+        set(W - 2, gy - 2, 0x71, true); set(W - 1, gy - 2, 0x71, true);
+        set(W - 2, gy - 1, 0x72, true); set(W - 1, gy - 1, 0x72, true);
+        for (let x = W - 2; x < W; x++) {
+          set(x, gy, 0xb2, false);
+          set(x, gy + 1, 0xb2, false);
         }
+        set(W - 2, gy + 2, 0xf0, false); set(W - 1, gy + 2, 0xfc, false);
+        set(W - 2, gy + 3, 0x70, true);  set(W - 1, gy + 3, 0x73, true);
+        set(W - 2, gy + 4, 0x70, true);  set(W - 1, gy + 4, 0x74, true);
+        // Connect right gate cleanly to horizontal avenue along east side
         for (let y = Math.min(hyEast, gy); y <= Math.max(hyEast + 1, gy + 1); y++) {
           set(W - 4, y, 0xb4, false);
           set(W - 3, y, 0xb4, false);
         }
-        set(W - 2, gy - 1, 0x72, true); set(W - 1, gy - 1, 0x72, true);
-        set(W - 2, gy + 2, 0x70, true); set(W - 1, gy + 2, 0x66, true);
         addScreenExit((sy << 4) | 1, rightEdge({top: ty, height: 2}));
         placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: (sy << 4) | 1, newType: 'edge:right'});
       } else if (ex.origType === 'edge:left') {
-        const gy = hyWest;
+        const gy = Math.max(18, Math.min(23, hyWest + 4));
         const sy = Math.floor(gy / 15);
         const ty = gy % 15;
-        for (let x = 0; x <= 3; x++) {
-          set(x, gy, 0xb4, false);
-          set(x, gy + 1, 0xb4, false);
+        // Symmetric 3D west gate (ready for arbitrary area shuffle!)
+        set(0, gy - 3, 0x77, true); set(1, gy - 3, 0x77, true);
+        set(0, gy - 2, 0x71, true); set(1, gy - 2, 0x71, true);
+        set(0, gy - 1, 0x72, true); set(1, gy - 1, 0x72, true);
+        for (let x = 0; x <= 1; x++) {
+          set(x, gy, 0xb2, false);
+          set(x, gy + 1, 0xb2, false);
+        }
+        set(0, gy + 2, 0xfc, false); set(1, gy + 2, 0xf0, false);
+        set(0, gy + 3, 0x73, true);  set(1, gy + 3, 0x70, true);
+        set(0, gy + 4, 0x74, true);  set(1, gy + 4, 0x70, true);
+        for (let y = Math.min(hyWest, gy); y <= Math.max(hyWest + 1, gy + 1); y++) {
+          set(2, y, 0xb5, false);
+          set(3, y, 0xb4, false);
         }
         addScreenExit(sy << 4, leftEdge({top: ty, height: 2}));
         placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: sy << 4, newType: 'edge:left'});
@@ -953,9 +1001,10 @@ export class TownShuffle implements MazeShuffle {
         const {dgx, dgy} = stampBuilding(b, curX, py, isLastInCluster);
 
         // Front-yard wooden fence ($5b) along dgy+1 with a clean paved walk at dgx.
+        // In Goa, leave dgx+1 clear as well so paired stationary door guards ($80/$81) stand cleanly!
         if (!b.isShed && dgy + 2 <= q.y1) {
           for (let fx = curX; fx < curX + b.w; fx++) {
-            if (fx === dgx || (b.wideDoor && fx === dgx + 1)) continue;
+            if (fx === dgx || ((b.wideDoor || isGoa) && fx === dgx + 1)) continue;
             if (grid[(dgy + 1) * W + fx] === 0xb2) {
               set(fx, dgy + 1, 0x5b, true);
             }
@@ -1291,14 +1340,22 @@ export class TownShuffle implements MazeShuffle {
 
     // 4. Authentic street landmarks matching each strip town's vanilla personality!
     if (isBrynmaer) {
+      // West yellow courtyard with clean blue fountain ($5f — no purple cobble shadow on sand!)
       for (let y = 6; y <= 10; y++) {
         for (let x = 2; x <= 5; x++) {
           if (!blocked[y * W + x]) set(x, y, 0xb2, false);
         }
       }
-      set(3, 8, 0x5f, true); set(4, 8, 0xdf, true);
-      for (let x = 6; x < W - 3; x++) {
-        if (!blocked[10 * W + x]) grid[10 * W + x] = 0xb2;
+      set(3, 8, 0x5f, true);
+      // East curved yellow-sand exit alcove (like vanilla Brynmaer!) with second fountain
+      for (let y = 7; y <= 10; y++) {
+        const xStart = y === 7 ? W - 6 : (y === 8 ? W - 8 : W - 11);
+        for (let x = xStart; x < W; x++) {
+          if (!blocked[y * W + x]) set(x, y, 0xb2, false);
+        }
+      }
+      if (!blocked[6 * W + (W - 9)]) {
+        set(W - 9, 6, 0x5f, true); set(W - 8, 6, 0xdf, true);
       }
     } else if (isSwan) {
       for (let x = 3; x < W - 3; x++) {
@@ -1497,6 +1554,11 @@ export class TownShuffle implements MazeShuffle {
       set(x, hBridgeY + 2, 0xd3, false);
       set(x, hBridgeY + 3, 0x92, true);
     }
+    // Clean blue water directly beneath the SW<->SE horizontal bridge (no clipped seawall tiles!)
+    for (let x = 15; x <= 16; x++) {
+      set(x, hBridgeY + 4, 0x88, true);
+      set(x, hBridgeY + 5, 0x88, true);
+    }
     for (let x = palDoorX; x <= palDoorX + 1; x++) {
       set(x, 16, 0xb2, false);
       set(x, 17, 0xb2, false);
@@ -1560,7 +1622,7 @@ export class TownShuffle implements MazeShuffle {
 
     if (isZombie) {
       const extractRect = (x0: number, y0: number, bw: number, bh: number): BuildingStamp => {
-        const tiles = new Uint8Array(bw * bh);
+        const tiles = new Int16Array(bw * bh);
         for (let ry = 0; ry < bh; ry++) {
           for (let rx = 0; rx < bw; rx++) {
             tiles[ry * bw + rx] = origGrid[(y0 + ry) * W + (x0 + rx)];
@@ -1625,8 +1687,8 @@ export class TownShuffle implements MazeShuffle {
     }
 
     // 3. Place houses snugly against west & east canyon walls with ORGANIC vertical stagger
-    //    (preserving Shyron's double-door house and avoiding rigid same-row alignment!).
-    let curY = isZombie ? 17 : 16;
+    //    (in Shyron, top houses can tuck right up into row 15 like vanilla!).
+    let curY = isZombie ? 17 : 15;
     let side = random.next() < 0.5 ? 0 : 1;
     const screenDoorCount = new Map<number, number>();
     const maxYLimit = caveExit ? H - 11 : H - 5;
@@ -1706,10 +1768,23 @@ export class TownShuffle implements MazeShuffle {
     for (const ex of edgeExits) {
       if (ex.origType === 'edge:bottom') {
         const tx = 4 + random.nextInt(7);
-        for (let y = H - 4; y < H; y++) {
-          set(tx, y, 0xb2, false);
-          set(tx + 1, y, 0xb2, false);
-        }
+        // Smooth curved bottom canyon funnel (pixel-identical to vanilla Shyron rows 42..44!)
+        set(1, H - 3, 0x6d, true); set(2, H - 3, 0xbb, false);
+        set(W - 3, H - 3, 0xbc, false); set(W - 2, H - 3, 0x6c, true);
+        // Open row H-3 cleanly above the exit funnel
+        for (let x = tx - 1; x <= tx + 2; x++) set(x, H - 3, 0xb2, false);
+        // Row H-2: curved cliff funnel into the 2-tile exit
+        set(tx - 2, H - 2, 0x6d, true);
+        set(tx - 1, H - 2, 0xbb, false);
+        set(tx,     H - 2, 0xb2, false);
+        set(tx + 1, H - 2, 0xb2, false);
+        set(tx + 2, H - 2, 0xbc, false);
+        set(tx + 3, H - 2, 0x6c, true);
+        // Row H-1: clean canyon exit jambs
+        set(tx - 1, H - 1, 0x6b, true);
+        set(tx,     H - 1, 0xb2, false);
+        set(tx + 1, H - 1, 0xb2, false);
+        set(tx + 2, H - 1, 0x6a, true);
         addScreenExit(0x20, bottomEdge({left: tx, width: 2}));
         placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: 0x20, newType: 'edge:bottom'});
       }
@@ -1774,8 +1849,10 @@ export class TownShuffle implements MazeShuffle {
   ): void {
     for (let dy = 0; dy < rows.length; dy++) {
       for (let dx = 0; dx < rows[dy].length; dx++) {
+        const t = rows[dy][dx];
+        if (t < 0) continue;
         const idx = (py + dy) * W + (px + dx);
-        grid[idx] = rows[dy][dx];
+        grid[idx] = t;
         if (blockAll) blocked[idx] = 1;
       }
     }
@@ -1793,6 +1870,7 @@ export class TownShuffle implements MazeShuffle {
     for (let dy = 0; dy < rows.length; dy++) {
       for (let dx = 0; dx < rows[dy].length; dx++) {
         const t = rows[dy][dx];
+        if (t < 0) continue; // transparent cell in non-rectangular stamp!
         const idx = (py + dy) * W + (px + dx);
         grid[idx] = t;
         blocked[idx] = SOLID_SCENIC.has(t) ? 1 : 0;

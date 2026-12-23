@@ -835,12 +835,13 @@ export class OverworldShuffle implements MazeShuffle {
 
     // 5. Fill all remaining screens from the tileset's corner-mask pools.
     const meta = new Metalocation(this.loc.id, ts, h, w);
+    const allowFlowers = [...this.orig.allPos()].some(p => this.orig.get(p) === ms.cornerNE_flowers);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const pos = (y << 4) | x;
         let scr = pinnedScreens.get(pos);
         if (!scr) {
-          const pool = this.standardPool(ts, maskAt(x, y));
+          const pool = this.standardPool(ts, maskAt(x, y), allowFlowers);
           if (!pool.length) return undefined;
           scr = random.pick(pool);
         }
@@ -887,8 +888,8 @@ export class OverworldShuffle implements MazeShuffle {
     return undefined;
   }
 
-  private standardPool(ts: Metatileset, mask: number): Metascreen[] {
-    return standardPoolFor(ts, mask);
+  private standardPool(ts: Metatileset, mask: number, allowFlowers = false): Metascreen[] {
+    return standardPoolFor(ts, mask, allowFlowers);
   }
 }
 
@@ -898,7 +899,7 @@ function range(lo: number, hi: number): number[] {
   return out;
 }
 
-function standardPoolFor(ts: Metatileset, mask: number): Metascreen[] {
+function standardPoolFor(ts: Metatileset, mask: number, allowFlowers = false): Metascreen[] {
   const ms = ts.rom.metascreens;
   const raw: Metascreen[] = [];
   switch (mask) {
@@ -909,7 +910,10 @@ function standardPoolFor(ts: Metatileset, mask: number): Metascreen[] {
       if (hasScreen(ts, ms.open_trees)) raw.push(ms.open_trees);
       break;
     case MASK_MMMO: raw.push(ms.cornerNW); break;
-    case MASK_MMOM: raw.push(ms.cornerNE, ms.cornerNE_flowers); break;
+    case MASK_MMOM:
+      raw.push(ms.cornerNE);
+      if (allowFlowers) raw.push(ms.cornerNE_flowers);
+      break;
     case MASK_MOMM: raw.push(ms.cornerSW); break;
     case MASK_OMMM: raw.push(ms.cornerSE); break;
     case MASK_MMOO: raw.push(ms.boundaryN_trees); break;

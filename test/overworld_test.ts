@@ -190,6 +190,15 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
         }
       }
 
+      // Verify cornerNE_flowers never leaks into non-flower grass areas (Valley of Wind,
+      // Goa Valley, Sahara Meadow) where its BG subpalette renders dark-blue/black.
+      for (const locId of [0x03, 0x78, 0x96]) {
+        const m = rom.locations[locId].meta;
+        for (const p of m.allPos()) {
+          expect(m.get(p)).not.toBe(rom.metascreens.cornerNE_flowers);
+        }
+      }
+
       // Verify seamless pairs have symmetric seamless exits (and Cordel/Waterfall have identical grids).
       for (const [idA, idB] of [[0x14, 0x15], [0x40, 0x41], [0x20, 0x21]]) {
         const locA = rom.locations[idA];

@@ -1001,8 +1001,14 @@ message Config {
        (preset.full_stupid) = true,
        (preset.mystery) = "=rand()<.3"];
 
-    // Whether to randomize overworld maps (valleys, plains, deserts).
+    // Whether to randomize overworld maps (valleys, plains, mountains, sea, deserts).
     optional bool overworld_maps = 23
+      [(default) = false,
+       (preset.full_stupid) = true,
+       (preset.mystery) = "=rand()<.25"];
+
+    // Whether to procedurally randomize town layouts (all 11 towns).
+    optional bool town_maps = 24
       [(default) = false,
        (preset.full_stupid) = true,
        (preset.mystery) = "=rand()<.25"];

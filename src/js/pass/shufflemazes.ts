@@ -185,6 +185,8 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     new MtSabreWestShuffle($.MtSabreWest_Lower, $.MtSabreWest_Upper),
     new MtSabreNorthShuffle($.MtSabreNorth_Main, $.MtSabreNorth_Middle),
     new SeaShuffle($.AngrySea),
+  );
+  if (flags.config.maps.townMaps) shuffles.add(
     new TownShuffle($.Leaf),
     new TownShuffle($.Brynmaer),
     new TownShuffle($.Oak),

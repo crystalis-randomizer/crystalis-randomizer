@@ -160,7 +160,9 @@ export class Spoiler {
     if (mayEnable('maps', 'shuffleHouseEntrances', v => typeof v === 'number' && v > 0)) {
       this.possibleSections.add('houses');
     }
-    if (mayEnable('maps', 'dungeonMaps', Boolean) || mayEnable('maps', 'overworldMaps', Boolean)) {
+    if (mayEnable('maps', 'dungeonMaps', Boolean) ||
+        mayEnable('maps', 'overworldMaps', Boolean) ||
+        mayEnable('maps', 'townMaps', Boolean)) {
       this.possibleSections.add('mazes');
     }
     if (mayEnable('towns', 'shuffleNpcs', Boolean)) {

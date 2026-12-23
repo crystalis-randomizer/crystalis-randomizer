@@ -225,6 +225,7 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
     const gen = ConfigGenerator.fromJson({
       maps: {
         overworldMaps: true,
+        townMaps: true,
         shuffleAreaConnections: 1,
         shuffleHouseEntrances: 1,
       },

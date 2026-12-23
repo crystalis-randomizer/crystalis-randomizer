@@ -325,7 +325,7 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
       title: 'Shuffling & Connections',
       fields: [
         'shuffleHouseEntrances', 'shuffleTowerMesia',
-        'shuffleAreaConnections', 'dungeonMaps', 'overworldMaps',
+        'shuffleAreaConnections', 'dungeonMaps', 'overworldMaps', 'townMaps',
         'shuffleGoaFloorConnections', 'reverseGoaFloorDirections',
         'wallElements',
       ],

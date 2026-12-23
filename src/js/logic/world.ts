@@ -293,6 +293,11 @@ export class World {
     if (this.config.items.addSpeedBoots) {
       this.addCheck([start], LeatherBoots.r, [ClimbSlope8.id]);
     }
+    for (const itemId of this.config.items.startingItems) {
+      if (itemId >= 0 && itemId < 0x49) {
+        this.addCheck([start], Requirement.OPEN, [0x200 | itemId]);
+      }
+    }
     if (this.config.glitches.ghettoFlight === GlitchMode.REQUIRE) {
       this.addCheck(
         [start], and(CurrentlyRidingDolphin, RabbitBoots),
@@ -422,10 +427,17 @@ export class World {
       checkName: (check: number) => checkName(this.rom.flags[check]),
       prefill: (random: Random) => {
         const {Crystalis, MesiaInTower, LeafElder} = this.rom.flags;
-        const map = new Map([[MesiaInTower.id, Crystalis.id]]);
+        const startingSet = new Set<number>(this.config.items.startingItems);
+        const map = new Map<number, number>();
+        if (!startingSet.has(0x04)) {
+          map.set(MesiaInTower.id, Crystalis.id);
+        }
         if (this.config.placement.earlySword) {
-          // Pick a sword at random...? inverse weight?
-          map.set(LeafElder.id, 0x200 | random.nextInt(4));
+          // Pick a sword at random from swords the player doesn't already start with.
+          const availSwords = [0, 1, 2, 3].filter(s => !startingSet.has(s));
+          if (availSwords.length) {
+            map.set(LeafElder.id, 0x200 | random.pick(availSwords));
+          }
         }
         return map;
         // TODO - if any items shouldn't be shuffled, then do the pre-fill...
@@ -1228,7 +1240,12 @@ export class World {
     }
     this.slots.set(check, {...slot, area});
     // also add corresponding ItemInfo to keep them in parity.
+    // Unique items already granted via items.startingItems are omitted from the
+    // shuffled pool so Graph.fillNonProgression replaces their slots with filler.
     const unique = item?.unique;
+    if (unique && (this.config.items.startingItems as readonly number[]).includes(item.id)) {
+      return;
+    }
     const losable = itemget.isLosable();
     // TODO - refactor to just "can't be bought"?
     const preventLoss =

@@ -668,6 +668,11 @@ message Config {
       [(min) = 0, (max) = 34,
        (default) = 21];
 
+    // List of items the player starts the game with (already in inventory,
+    // with their corresponding item flags set). Unique starting items are
+    // removed from the shuffled item pool and replaced with filler consumables.
+    repeated ItemName starting_items = 33;
+
     // Specify specific defense values for each armor/shield.
     map<uint32, uint32> armor_defense = 48
       [(key) = "ItemName"];
@@ -1599,7 +1604,8 @@ enum ItemName {
   IRON_NECKLACE = 0x2c;
   DEOS_PENDANT = 0x2d;
   RABBIT_BOOTS = 0x2e;
-  LEATHER_BOOTS = 0x2f;
+  LEATHER_BOOTS = 0x2f
+    [(alias) = 'SPEED_BOOTS'];
   SHIELD_RING = 0x30;
   ALARM_FLUTE = 0x31;
   WINDMILL_KEY = 0x32;

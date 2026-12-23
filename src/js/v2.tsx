@@ -315,7 +315,7 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
     {
       title: 'Magic & Misc',
       fields: [
-        'unidentifiedItems', 'nerfFlightStab',
+        'startingItems', 'unidentifiedItems', 'nerfFlightStab',
         'pityHp', 'pityMp', 'pityMpWithSword',
       ],
     },

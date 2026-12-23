@@ -101,7 +101,8 @@ const {} = {watchArray} as any;
 
 function defines(config: Config,
                  pass: 'early' | 'late',
-                 predetermined?: ShuffleData): string {
+                 predetermined?: ShuffleData,
+                 rom?: Rom): string {
 
   const zebuStudentMoney =
     config.towns.initialMoneySource === Config.Towns.InitialMoneySource.STUDENT
@@ -171,6 +172,7 @@ function defines(config: Config,
     _SIMPLIFY_INVISIBLE_CHESTS: true,
     // skip title when debugging locally
     _SKIP_TITLE: globalThis?.location?.hostname === 'localhost',
+    _STARTING_ITEMS: config.items.startingItems.length > 0,
     _STATS_TRACKING: config.quality.statTracking,
     _TINK_MODE: config.enemies.tinkMode !== Config.GlitchMode.FORBID,
     _TRAINER: config.debug.trainer,
@@ -216,7 +218,22 @@ function defines(config: Config,
   const exportsString = Object.keys(exports)
       .map(e => `${e} = ${exports[e as keyof typeof exports]}\n.export ${e}\n`)
       .join('');
-  return definesString + exportsString;
+  let startingItemsAsm = '';
+  const validStarting = config.items.startingItems.filter(id => id >= 0 && id < 0x49);
+  if (validStarting.length > 0 && rom) {
+    const entries: string[] = [];
+    for (const id of validStarting) {
+      const ig = rom.itemGets[id];
+      const rowStart = ig ? ig.inventoryRowStart : 0;
+      const rowLen = ig ? ig.inventoryRowLength : 0x80;
+      entries.push(`  .byte $${id.toString(16).padStart(2, '0')}, $${rowStart.toString(16).padStart(2, '0')}, $${rowLen.toString(16).padStart(2, '0')}\n`);
+    }
+    startingItemsAsm =
+      `.segment "3c"\n.reloc\n.export StartingItemsTable\nStartingItemsTable:\n` +
+      entries.join('') +
+      `  .byte $ff\n`;
+  }
+  return definesString + exportsString + startingItemsAsm;
 }
 
 function patchGraphics(rom: Uint8Array, sprites: Sprite[]) {
@@ -509,7 +526,7 @@ async function shuffleInternal(rom: Uint8Array,
 
     // First synthesize the flags file, then read and rehydrate all patch sources.
     const files = new Map<string, string>([
-      ['defines.s', defines(config, pass, predetermined)],
+      ['defines.s', defines(config, pass, predetermined, parsed)],
       ...sources().map(({filename, contents}) =>
           [filename, smudge(contents, Cpu.P02, origPrg)] as const),
     ]);

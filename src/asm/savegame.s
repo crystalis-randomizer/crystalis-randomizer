@@ -272,8 +272,68 @@ PrepareGame_3c:                      ; smudge from $3c957 to $3c9da
           dec $12
          bne -
         beq --
-+       jsr PopulateInitialObjects
++
+.ifdef _STARTING_ITEMS
+        jsr GrantStartingItems
+.endif
+        jsr PopulateInitialObjects
         jmp UpdateEquipmentAndStatus
+
+.ifdef _STARTING_ITEMS
+.reloc
+GrantStartingItems:
+        ldy #$00
+@loop:
+        lda StartingItemsTable,y
+        cmp #$ff
+        beq @done
+        sta $29                  ; itemId
+        iny
+        lda StartingItemsTable,y ; inventory row start offset from $6430
+        tax
+        iny
+        lda StartingItemsTable,y ; row length (bit 7 set => fixed slot)
+        iny
+        sty $10                  ; save table index
+        bmi @fixedSlot
+        tay
+@scan:
+        lda $6430,x
+        cmp #$ff
+        beq @store
+        inx
+        dey
+        bne @scan
+        beq @setFlag             ; row full, still set 2xx flag
+@fixedSlot:
+        lda $29
+        cmp #$04                 ; Crystalis special case
+        bne @store
+        lda #$05
+        sta $0711
+        lda #$00
+        sta $6428
+@store:
+        lda $29
+        sta $6430,x
+@setFlag:
+        ;; Set 2xx item flag in ItemFlagsStart ($64c0 + (itemId >> 3))
+        lda $29
+        lsr
+        lsr
+        lsr
+        tax
+        lda $29
+        and #$07
+        tay
+        lda PowersOfTwo,y
+        ora ItemFlagsStart,x
+        sta ItemFlagsStart,x
+        ldy $10
+        bne @loop                ; table is always < 255 bytes
+@done:
+        rts
+.endif ; _STARTING_ITEMS
 
 .reloc
 PrepareGameInitialDataTable:

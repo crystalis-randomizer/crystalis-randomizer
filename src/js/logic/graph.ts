@@ -538,9 +538,8 @@ ATTEMPT:
         itemPasses[index].push([itemId, pickedInfo]);
       }
     } else if (consumablePool.length) {
-      // If mimic_count was reduced below vanilla, extra chests were turned into
-      // consumables (sharing base ItemGet IDs), leaving sc > ic. Top up with
-      // random consumables from the pool so every slot gets filled.
+      // If mimic_count was reduced below vanilla or unique starting items were
+      // removed from the pool, top up with random consumables so every slot gets filled.
       const extra = sc - iters.count(iters.concat(...itemPasses));
       for (let i = 0; i < extra; i++) {
         const [pickedId, pickedInfo] = random.pick(consumablePool);
@@ -548,6 +547,13 @@ ATTEMPT:
         const itemId = ((pickedInfo.baseItemId ?? (pickedId & 0xffffff)) | worldBits) as ItemId;
         const index = pickedInfo.losable && pickedInfo.preventLoss ? 1 : 2;
         itemPasses[index].push([itemId, pickedInfo]);
+      }
+    } else {
+      // Fallback when consumables are vanilla and unique starting items left surplus slots.
+      const extra = sc - iters.count(iters.concat(...itemPasses));
+      const herbInfo: ItemInfo = {unique: false, losable: true, preventLoss: false, consumable: true, baseItemId: 0x21d};
+      for (let i = 0; i < extra; i++) {
+        itemPasses[2].push([0x21d as ItemId, herbInfo]);
       }
     }
     for (const pass of [...itemPasses, ...slotPasses]) {

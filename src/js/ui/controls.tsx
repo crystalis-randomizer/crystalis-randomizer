@@ -353,6 +353,7 @@ function DiscreteBoxPicker(props: {
 
 const REPEATED_MAX: Record<string, number> = {
   wildWarpLocations: 16,
+  startingItems: 16,
 };
 
 function RepeatedEnumControl(props: {
@@ -401,7 +402,11 @@ function RepeatedEnumControl(props: {
         >
           + Add ({list.length}/{maxItems})
         </button>
-        {list.length === 0 && <span class="muted">No locations configured</span>}
+        {list.length === 0 && (
+          <span class="muted">
+            {field.name === 'startingItems' ? 'No starting items' : 'No locations configured'}
+          </span>
+        )}
       </div>
       {list.map((v, i) => (
         <div
@@ -434,11 +439,18 @@ function RepeatedEnumControl(props: {
             value={v}
             onChange={(e: any) => updateAt(i, Number(e.currentTarget.value))}
           >
-            {enumType.values.map(ev => (
-              <option key={ev.value} value={ev.value}>
-                {formatEnumName(ev.name)}
-              </option>
-            ))}
+            {enumType.values.map(ev => {
+              let label = formatEnumName(ev.name);
+              if (field.name === 'startingItems') {
+                if (ev.value === 0x2f) label = 'Leather Boots (Speed Boots)';
+                else if (ev.value === 0x29) label = 'Gas Mask (Hazmat Suit)';
+              }
+              return (
+                <option key={ev.value} value={ev.value}>
+                  {label}
+                </option>
+              );
+            })}
           </select>
           <button type="button" class="danger mini" disabled={disabled} onClick={() => removeAt(i)} title="Remove">✕</button>
         </div>

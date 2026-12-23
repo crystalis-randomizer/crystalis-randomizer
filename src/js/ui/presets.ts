@@ -1,4 +1,4 @@
-import {Config, ConfigGenerator, ModuleGenerator} from '../config';
+import {Config, ConfigGenerator, ItemName, ModuleGenerator} from '../config';
 import {
   makeChargeShotsOnlyConfig,
   makeNoBowModeConfig,
@@ -804,6 +804,19 @@ export interface BuiltinModuleInfo {
 
 export function getBuiltinModules(): BuiltinModuleInfo[] {
   return [
+    {
+      id: 'mod-start-speed-boots',
+      name: 'Start with Speed Boots',
+      description: 'Enables Speed Boots and starts the game with Speed Boots already in your inventory.',
+      section: 'items',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.items = new Config.ItemsGenerator();
+        g.items.addSpeedBoots = true;
+        g.items.startingItems = [ItemName.LEATHER_BOOTS];
+        return g;
+      },
+    },
     {
       id: 'mod-charge-shots',
       name: 'Charge Shots Only',

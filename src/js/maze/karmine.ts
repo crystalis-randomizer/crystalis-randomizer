@@ -59,7 +59,7 @@ export class KarmineUpstairsShuffle extends CaveShuffle {
   }
 
   addEdges(): Result<void> {
-    let retries = 10;
+    let retries = 25;
     while (this.count < this.size && retries) {
       if (!this.tryAdd()) retries--;
     }
@@ -67,11 +67,32 @@ export class KarmineUpstairsShuffle extends CaveShuffle {
   }
 
   addEarlyFeatures(): Result<void> {
-    // Look for a N-S hallway to add a bridge.
+    // Look for a N-S hallway to add a bridge whose N and S neighbors are not
+    // dead-ends (deadEndS/deadEndN cannot legally border hallNS_overBridge).
+    // If a candidate has a dead-end neighbor, try extending it by 1 side edge.
+    const hasOtherEdge = (cell: GridCoord, skip: GridCoord) =>
+      [N(cell), S(cell), E(cell), W(cell)].some(nb => nb !== skip && this.grid.get(nb));
+    const tryUnDeadEnd = (cell: GridCoord, skip: GridCoord): boolean => {
+      if (hasOtherEdge(cell, skip)) return true;
+      for (const dir of this.random.ishuffle([E, W, N, S])) {
+        const edge = dir(cell);
+        const next = dir(cell, 2);
+        if (edge === skip || this.grid.get(edge)) continue;
+        if (this.canSetAll(new Map([[edge, 'c'], [next, 'c']]))) {
+          this.grid.set(edge, 'c');
+          this.grid.set(next, 'c');
+          this.count++;
+          return true;
+        }
+      }
+      return false;
+    };
     let found = false;
     for (const s of this.random.ishuffle(this.grid.screens())) {
       if (this.extract(this.grid, s) !== ' c  c  c ') continue;
-      this.grid.set(s + 0x808 as GridCoord, 'b');
+      const c = s + 0x808 as GridCoord;
+      if (!tryUnDeadEnd(N(c, 2), N(c)) || !tryUnDeadEnd(S(c, 2), S(c))) continue;
+      this.grid.set(c, 'b');
       found = true;
       break;
     }
@@ -93,7 +114,7 @@ export class KarmineMainShuffle extends CaveShuffle {
               readonly upper: KarmineUpstairsShuffle) { super(location); }
 
   build(): Result<void> {
-    if (this.upper.attempt < this.attempt) {
+    if (!this.upper.meta || (this.attempt > 1 && this.attempt % 8 === 0)) {
       this.upper.meta = undefined;
       this.upper.shuffle(this.random);
       if (!this.upper.meta) return {ok: false, fail: `dependent failed`};
@@ -117,6 +138,9 @@ export class KarmineMainShuffle extends CaveShuffle {
       const scr = upstairs.get(pos);
       if (scr.hasFeature('overpass')) bridges.push(pos);
     }
+    if (bridges.length < 2) {
+      return {ok: false, fail: `not enough bridges in upstairs`};
+    }
     this.random.shuffle(bridges);
 
     // Relativize
@@ -136,9 +160,16 @@ export class KarmineMainShuffle extends CaveShuffle {
     const width = right - left + 1;
     const origin = top << 4 | left;
 
-    // Place the bridges and stair in a random location.
-    const outX = 1 + this.random.nextInt(this.w - width - 2);
-    const outY = this.random.nextInt(this.h - height - (stairDown ? 1 : 0));
+    // Place the bridges and stair in a random location, preferring y >= 2 when
+    // room permits so addArenas() + Kensu have breathing room above the bridges.
+    const maxOutX = this.w - width - 2;
+    const maxOutY = this.h - height - (stairDown ? 1 : 0);
+    if (maxOutX <= 0 || maxOutY <= 0) {
+      return {ok: false, fail: `upstairs bounding box too large`};
+    }
+    const minOutY = maxOutY >= 3 ? 2 : 0;
+    const outX = 1 + this.random.nextInt(maxOutX);
+    const outY = minOutY + this.random.nextInt(maxOutY - minOutY);
     const delta = (outY << 4 | outX) - origin;
     const stairRight = (stair & 0xf) - left < width / 2;
     stair += delta;
@@ -149,12 +180,10 @@ export class KarmineMainShuffle extends CaveShuffle {
         stairDown ? '    <  c ' : stairRight ? '    <c   ' : '   c<    ';
     if (!this.insertTile(bridges[0], '   cbc   ') ||
         !this.insertTile(bridges[1], '   cbc   ')) {
-      throw new Error(`Could not insert bridge tile`);
+      return {ok: false, fail: `could not insert bridge tile`};
     }
     // Problem: it's possible the stair doesn't fit.  If that's the case,
-    // give up and try just moving it somewhere else.  Ideally we'd instead
-    // just initiate a retry on the dependent level, but that structure
-    // is not yet in place...
+    // give up and try just moving it somewhere else.
     if (!this.insertTile(stair, stairTile)) {
       const deltas = [-1, 1, 16, -16, 15, 17, -15, -17];
       let found = false;
@@ -165,7 +194,7 @@ export class KarmineMainShuffle extends CaveShuffle {
           break;
         }
       }
-      if (!found) throw new Error(`Could not insert stair`);
+      if (!found) return {ok: false, fail: `could not insert stair`};
     }
     this.stair = stair;
     // this.fixed.add(this.posToGrid(stair, 0x808));
@@ -186,12 +215,17 @@ export class KarmineMainShuffle extends CaveShuffle {
                          'c', 10)) {
       return {ok: false, fail: `could not connect bridges`};
     }
+    // Place Kensu's arena early while the grid is still mostly open so addEdges()
+    // grows around it without cramping the seamless north exit.
+    if (!this.placeKensuArena()) {
+      return {ok: false, fail: `addArenas`};
+    }
     return OK;
   }
 
   addEdges(): Result<void> {
     let attempts = 100;
-    while (this.count < this.size - 4 && attempts) {
+    while (this.count < this.size - 2 && attempts) {
       if (!this.tryAdd()) attempts--;
     }
     return attempts ? OK : {ok: false, fail: `could not populate`};
@@ -202,6 +236,10 @@ export class KarmineMainShuffle extends CaveShuffle {
   addUnderpasses() { return true; }
 
   addArenas(): boolean {
+    return true; // already placed in initialFill() via placeKensuArena()
+  }
+
+  private placeKensuArena(): boolean {
     // Try to add kensu's arena.  Look for a place we can add ' c | a | c '.
     // Don't bother adding the stair on the other side, since it doesn't
     // actually matter here.  But to make the seamless work, we do need to
@@ -256,7 +294,7 @@ export class KarmineKensuShuffle extends CaveShuffle {
   constructor(loc: Location, readonly main: KarmineMainShuffle) { super(loc); }
 
   build(): Result<void> {
-    if (this.main.attempt < this.attempt) {
+    if (!this.main.meta || (this.attempt > 1 && this.attempt % 8 === 0)) {
       this.main.meta = undefined;
       this.main.shuffle(this.random);
       if (!this.main.meta) return {ok: false, fail: `dependent failed`};
@@ -287,7 +325,7 @@ export class KarmineKensuShuffle extends CaveShuffle {
   }
 
   addEdges(): Result<void> {
-    let retries = 10;
+    let retries = 25;
     const size = 2 + this.random.nextInt(2);
     while (this.count < size && retries) {
       if (!this.tryAdd()) retries--;
@@ -303,14 +341,22 @@ export class KarmineKensuShuffle extends CaveShuffle {
     if (!result.ok) return result;
     const meta = result.value;
     const arena = this.findArena(meta);
-    // Move the neighbors (including kitty corner)
+    // Move the neighbors (including kitty corner), guarded against map boundaries.
     const main = this.main.meta!;
-    meta.set(arena + 0x0f,
-             this.orig.tileset.unreachableVariant(main.get(arena + 0x0f)));
-    meta.set(arena + 0x10,
-             this.orig.tileset.unreachableVariant(main.get(arena + 0x10)));
-    meta.set(arena + 0x11,
-             this.orig.tileset.unreachableVariant(main.get(arena + 0x11)));
+    const ax = arena & 0xf;
+    const ay = arena >>> 4;
+    if (ay + 1 < meta.height) {
+      if (ax > 0) {
+        meta.set(arena + 0x0f,
+                 this.orig.tileset.unreachableVariant(main.get(arena + 0x0f)));
+      }
+      meta.set(arena + 0x10,
+               this.orig.tileset.unreachableVariant(main.get(arena + 0x10)));
+      if (ax + 1 < meta.width) {
+        meta.set(arena + 0x11,
+                 this.orig.tileset.unreachableVariant(main.get(arena + 0x11)));
+      }
+    }
     return result;
   }
 

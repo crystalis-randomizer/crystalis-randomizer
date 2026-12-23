@@ -1048,15 +1048,30 @@ export class CordelOverworldShuffle implements MazeShuffle {
     placeHiddenOverworldChests(this.locEast, east, this.lastRandom, this.eastExitSeeds);
 
     // 4. Update partner locations to point back to the moved exits (preserving whether
-    //    the partner originally targeted West or East).
+    //    the partner originally targeted West or East, and remapping self-loops cleanly
+    //    between West $14 and East $15 if any exist).
+    const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
+    for (const pe of this.placedExits) {
+      origToNew.set(`${pe.origPos}:${pe.origType}`, [pe.newPos, pe.newType]);
+    }
     for (const pe of this.placedExits) {
       const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
       if (!dest) continue;
       const [destLocPos, destType] = dest;
-      const destLoc = this.locWest.rom.locations[destLocPos >>> 8];
-      const existingBack = destLoc.meta.getExit(destLocPos & 0xff, destType);
-      const targetLocId = existingBack ? (existingBack[0] >>> 8) : west.id;
-      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(targetLocId << 8) | pe.newPos, pe.newType]);
+      const destLocId = destLocPos >>> 8;
+      if (destLocId === west.id || destLocId === east.id) {
+        const mapped = origToNew.get(`${destLocPos & 0xff}:${destType}`);
+        if (mapped) {
+          const targetLocId = destLocId;
+          west.setExitOneWay(pe.newPos, pe.newType, [(targetLocId << 8) | mapped[0], mapped[1]]);
+          east.setExitOneWay(pe.newPos, pe.newType, [(targetLocId << 8) | mapped[0], mapped[1]]);
+        }
+      } else {
+        const destLoc = this.locWest.rom.locations[destLocId];
+        const existingBack = destLoc.meta.getExit(destLocPos & 0xff, destType);
+        const targetLocId = existingBack ? (existingBack[0] >>> 8) : west.id;
+        destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(targetLocId << 8) | pe.newPos, pe.newType]);
+      }
     }
 
     this.locWest.meta = west;

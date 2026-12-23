@@ -103,14 +103,25 @@ export class TownShuffle implements MazeShuffle {
       origExits.set(`${pos}:${type}`, dest);
     }
 
-    // 1. Wire town exits and update every partner location to point back.
+    // 1. Wire town exits and update every partner location to point back
+    //    (handling self-loops cleanly if any exist).
+    const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
+    for (const pe of this.placedExits) {
+      origToNew.set(`${pe.origPos}:${pe.origType}`, [pe.newPos, pe.newType]);
+    }
     for (const pe of this.placedExits) {
       const dest = origExits.get(`${pe.origPos}:${pe.origType}`);
       if (!dest) continue;
-      meta.setExitOneWay(pe.newPos, pe.newType, dest);
       const [destLocPos, destType] = dest;
-      const destLoc = this.loc.rom.locations[destLocPos >>> 8];
-      destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
+      const destLocId = destLocPos >>> 8;
+      if (destLocId === meta.id) {
+        const mapped = origToNew.get(`${destLocPos & 0xff}:${destType}`);
+        if (mapped) meta.setExitOneWay(pe.newPos, pe.newType, [(meta.id << 8) | mapped[0], mapped[1]]);
+      } else {
+        meta.setExitOneWay(pe.newPos, pe.newType, dest);
+        const destLoc = this.loc.rom.locations[destLocId];
+        destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(meta.id << 8) | pe.newPos, pe.newType]);
+      }
     }
 
     // 2. Relocate NPCs (keeping co-located transformation pairs like Shyron living/dead

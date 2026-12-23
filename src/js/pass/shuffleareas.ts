@@ -356,6 +356,47 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random, predeterm
     //if (iterations < -10) debugger;
   }
 
+  // Eliminate accidental same-map self-loops (including seamless/split pairs like
+  // Cordel West <-> Cordel East, Waterfall N <-> S, Mt. Sabre W/N) unless the
+  // exit was already a self-loop in vanilla.
+  const physicalMapId = (id: number): number => {
+    switch (id) {
+      case 0x15: return 0x14; // Cordel Plain
+      case 0x41: return 0x40; // Waterfall Valley
+      case 0x21: return 0x20; // Mt Sabre West
+      case 0x29: return 0x28; // Mt Sabre North
+      default: return id;
+    }
+  };
+  const isSelfLoop = (e: Exit): boolean =>
+    physicalMapId(e.loc.id) === physicalMapId(e.reverse.loc.id) &&
+    physicalMapId(e.loc.id) !== physicalMapId(e.origRev.loc.id);
+
+  for (let guard = 0; guard < 100; guard++) {
+    const bad = [...exits.values()].find(e => e.shuffle && e.conn && isSelfLoop(e));
+    if (!bad) break;
+    const cands = random.shuffle(exitsByConn.get(bad.conn!).filter(e =>
+      e !== bad && e !== bad.reverse &&
+      physicalMapId(bad.loc.id) !== physicalMapId(e.reverse.loc.id) &&
+      physicalMapId(e.loc.id) !== physicalMapId(bad.reverse.loc.id)
+    ));
+    let fixed = false;
+    for (const other of cands) {
+      const r1 = bad.reverse;
+      const r2 = other.reverse;
+      bad.reverse = r2; r2.reverse = bad;
+      other.reverse = r1; r1.reverse = other;
+      if (traverse()[0] === 1) {
+        fixed = true;
+        break;
+      }
+      // Revert if swap disconnected the graph
+      bad.reverse = r1; r1.reverse = bad;
+      other.reverse = r2; r2.reverse = other;
+    }
+    if (!fixed) break;
+  }
+
   for (const exit of exits.values()) {
     if (exit.reverse !== exit.origRev) {
       function showExit(e: Exit) { return `${e.loc.name} ${e.type}(${e.pos.toString(16)})`; }

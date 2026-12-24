@@ -917,10 +917,11 @@ export class OverworldShuffle implements MazeShuffle {
     if (!isConnected()) return undefined;
 
     // 6b. If this overworld map has a hidden chest (e.g. Kirisa Meadow), ensure
-    //     at least one walkably-reachable flower/tall-grass clump exists for it.
+    //     at least one walkably-reachable single-screen flower/tall-grass clump exists;
+    //     otherwise reroll the map.
     if (this.loc.spawns.some(s => s.used && s.isChest())) {
       const seeds = placedExits.map(e => e.newPos);
-      if (!findReachableFoliageClumps(this.loc.rom, meta, seeds).length) {
+      if (!findReachableFoliageClumps(this.loc.rom, meta, seeds, undefined, true).length) {
         return undefined;
       }
     }

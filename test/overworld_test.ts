@@ -201,8 +201,8 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
           for (const t of [c.tile, c.tile - 1, c.tile + 1, c.tile - 16, c.tile + 16]) {
             expect(eff[raw.tiles[t]] & 0x46).toBe(0x40);
           }
-          // On Cordel Plain, verify the foliage clump is contained within a single screen.
-          if (locId === 0x15) {
+          // Verify the foliage clump is contained within a single screen (both Cordel and Kirisa).
+          if (locId === 0x15 || locId === 0x47) {
             const m = loc.meta;
             const isF = (p: number, t: number) =>
               (eff[rom.screens.getScreen(m.get(p).sid).tiles[t]] & 0x46) === 0x40;

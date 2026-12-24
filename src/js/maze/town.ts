@@ -288,7 +288,49 @@ export class TownShuffle implements MazeShuffle {
     if (!result) return undefined;
 
     // 3. Slice into fresh Plane 4 Screens and register Metascreens
-    const {grid, screenExits, placedExits, walkablePlazas} = result;
+    const {grid, screenExits, placedExits} = result;
+
+    // Centralize NPC spawn safety across all 5 town archetypes:
+    // keep random/statue NPCs away from doors, exits, and narrow 1-2 tile bottlenecks
+    // (only intentional door guards like Goa $80/$81 or Amazones $25 are placed at doors in finish()).
+    const exitPoints: Array<{x: number; y: number; isDoor: boolean}> = [];
+    for (const pe of placedExits) {
+      const ex = screenExits.get(pe.newPos)?.find(e => e.type === pe.newType);
+      if (!ex) continue;
+      const isDoor = !pe.newType.startsWith('edge:');
+      for (const et of ex.exits) {
+        const gx = (pe.newPos & 0xf) * 16 + (et & 0xf);
+        const gy = (pe.newPos >>> 4) * 15 + (et >>> 4);
+        exitPoints.push({x: gx, y: gy, isDoor});
+      }
+    }
+    const filterSafePlazas = (require3x3: boolean, margin: number) =>
+      result.walkablePlazas.filter(({pos, tile}) => {
+        const gx = (pos & 0xf) * 16 + (tile & 0xf);
+        const gy = (pos >>> 4) * 15 + (tile >>> 4);
+        if (gx < 1 || gx >= W - 1 || gy < 1 || gy >= H - 1) return false;
+        if (!isWalkable(grid[gy * W + gx])) return false;
+        for (const ep of exitPoints) {
+          if (Math.abs(gx - ep.x) <= margin && Math.abs(gy - ep.y) <= margin) return false;
+        }
+        if (require3x3) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (!isWalkable(grid[(gy + dy) * W + (gx + dx)])) return false;
+            }
+          }
+        } else {
+          if (!isWalkable(grid[gy * W + gx - 1]) || !isWalkable(grid[gy * W + gx + 1]) ||
+              !isWalkable(grid[(gy - 1) * W + gx]) || !isWalkable(grid[(gy + 1) * W + gx])) {
+            return false;
+          }
+        }
+        return true;
+      });
+    let walkablePlazas = filterSafePlazas(true, 2);
+    if (walkablePlazas.length < 4) walkablePlazas = filterSafePlazas(false, 2);
+    if (walkablePlazas.length < 4) return undefined;
+
     const meta = new Metalocation(this.loc.id, ts, h, w);
     for (let sy = 0; sy < h; sy++) {
       for (let sx = 0; sx < w; sx++) {

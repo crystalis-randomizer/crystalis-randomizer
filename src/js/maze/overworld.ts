@@ -1019,16 +1019,18 @@ export class CordelOverworldShuffle implements MazeShuffle {
     }
 
     // 3. Transfer spawns for both halves (West: ice bridge; East: grass chest + Teleport trigger).
-    //    If Area Shuffle placed the Teleport trigger ($ba) on a valleyBridge screen (whose
-    //    seamlessUp tile is closer than topEdge), relocate $ba directly onto its moved exit screen.
+    //    Relocate $ba directly onto its moved exit screen, align spawn.tile to the new exit's
+    //    actual entrance coordinates, and cover the full walkable width of the pass (3-4 tile wide
+    //    passes get a second $ba trigger so there is never an accidental hole to sneak past!).
+    const placed = this.placedExits;
     const relocateBa = (loc: Location, origMeta: Metalocation, newMeta: Metalocation) => {
-      const movedBa: Array<{spawn: Location['spawns'][number]; newScreen: Pos}> = [];
+      const movedBa: Array<{spawn: Location['spawns'][number]; pe: (typeof placed)[number]}> = [];
       const kept: Location['spawns'] = [];
       for (const sp of loc.spawns) {
         if (sp.used && sp.isTrigger() && sp.id === 0xba) {
-          const pe = this.placedExits.find(e => e.origPos === sp.screen);
+          const pe = placed.find(e => e.origPos === sp.screen);
           if (pe) {
-            movedBa.push({spawn: sp, newScreen: pe.newPos});
+            movedBa.push({spawn: sp, pe});
             continue;
           }
         }
@@ -1036,9 +1038,40 @@ export class CordelOverworldShuffle implements MazeShuffle {
       }
       loc.spawns = kept;
       newMeta.transferSpawns(origMeta, this.lastRandom);
-      for (const {spawn, newScreen} of movedBa) {
-        spawn.screen = newScreen;
-        loc.spawns.push(spawn);
+      const eff = newMeta.tileset.tileset.effects().effects;
+      const triggerDirAdj = [1, 0, 0, 0];
+      for (const {spawn, pe} of movedBa) {
+        spawn.screen = pe.newPos;
+        const scr = newMeta.get(pe.newPos);
+        const ex = scr.data.exits?.find(e => e.type === pe.newType);
+        if (ex && ex.exits.length) {
+          const raw = loc.rom.screens.getScreen(scr.sid);
+          const baseY = (ex.entrance >>> 12) + (triggerDirAdj[ex.dir] ?? 0);
+          const ty = Math.max(1, Math.min(13, baseY));
+          const seedX = (ex.entrance >>> 4) & 0xf;
+          const isOpen = (x: number) => x >= 0 && x < 16 && (eff[raw.tiles[(ty << 4) | x]] & 0x06) === 0;
+          let x0 = seedX;
+          while (x0 > 0 && isOpen(x0 - 1)) x0--;
+          let x1 = seedX;
+          while (x1 < 15 && isOpen(x1 + 1)) x1++;
+          const runWidth = x1 - x0 + 1;
+          if (runWidth <= 2) {
+            spawn.tile = (ty << 4) | Math.min(15, x0 + 1);
+            loc.spawns.push(spawn);
+          } else {
+            // Cover the full 3-4 tile wide pass with two adjacent 2-tile-wide trigger hitboxes!
+            spawn.tile = (ty << 4) | Math.min(15, x0 + 1);
+            loc.spawns.push(spawn);
+            if (loc.spawns.length < 18) {
+              const extra = spawn.clone();
+              extra.screen = pe.newPos;
+              extra.tile = (ty << 4) | x1;
+              loc.spawns.push(extra);
+            }
+          }
+        } else {
+          loc.spawns.push(spawn);
+        }
       }
     };
     relocateBa(this.locWest, this.origWest, west);

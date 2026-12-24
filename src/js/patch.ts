@@ -939,9 +939,6 @@ export function stampVersionSeedAndHash(rom: Uint8Array,
   if (v2Meta) {
     const blk = formatBootConfigBlock(v2Meta.cfgHash, v2Meta.presetName);
     embed(0x277ff, intercalate(blk.row1, blk.row2));
-    if (blk.row3) {
-      embed(0x2782f, intercalate(blk.row3, blk.row4 || ' '.repeat(23)));
-    }
   } else {
     let extraFlags;
     if (flagString.length > 46) {

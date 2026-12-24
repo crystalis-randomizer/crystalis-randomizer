@@ -18,14 +18,13 @@ describe('formatBootConfigBlock', () => {
     const blk = formatBootConfigBlock('a1b2c3d4', 'Standard+4');
     expect(blk.row1).toBe('  CONFIG     PRESET    ');
     expect(blk.row2).toBe('  A1B2C3D4   STANDARD+4');
-    expect(blk.row3).toBeUndefined();
   });
 
-  it('wraps longer preset/module chains cleanly onto rows 3-4', () => {
+  it('crops longer preset/module names to 10 chars without wrapping onto an extra screen', () => {
     const blk = formatBootConfigBlock('deadbeef', 'Standard + Overworld');
     expect(blk.row1).toBe('  CONFIG     PRESET    ');
     expect(blk.row2).toBe('  DEADBEEF   STANDARD +');
-    expect(blk.row3).toBe('  OVERWORLD            ');
+    expect('row3' in blk).toBe(false);
   });
 });
 

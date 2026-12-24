@@ -70,36 +70,22 @@ export function sanitizeBootLabel(name: string): string {
 }
 
 /**
- * Formats the 4x23-char Name-Entry computer config block:
+ * Formats the 2x23-char Name-Entry computer config block:
  *   Row 1: "  CONFIG     PRESET    "
  *   Row 2: "  <8-HEX>   <NAME10>   "
- *   Row 3-4 (optional, only if name > 10 chars): wrapped remainder.
+ * Long preset names are cropped to 10 characters so they never wrap onto an extra screen.
  */
 export function formatBootConfigBlock(cfgHash: string, rawName?: string): {
   row1: string;
   row2: string;
-  row3?: string;
-  row4?: string;
 } {
   const hashUpper = cfgHash.slice(0, 8).toUpperCase().padEnd(8, '0');
   const label = sanitizeBootLabel(rawName || 'CUSTOM') || 'CUSTOM';
   const row1 = '  CONFIG     PRESET    ';
   const firstWidth = 10; // cols 13..22 (fits e.g. "STANDARD+4" on a single line)
-  if (label.length <= firstWidth) {
-    const row2 = `  ${hashUpper}   ${label.padEnd(firstWidth, ' ')}`;
-    return {row1, row2};
-  }
-  // Prefer breaking at a space within firstWidth so words don't split mid-word.
-  let split = label.lastIndexOf(' ', firstWidth);
-  if (split <= 0) split = firstWidth;
-  const firstPart = label.slice(0, split).trim().padEnd(firstWidth, ' ');
-  const row2 = `  ${hashUpper}   ${firstPart}`;
-  const rest = label.slice(split).trim();
-  const row3 = `  ${rest.slice(0, 21)}`.padEnd(23, ' ');
-  const row4 = rest.length > 21
-    ? `  ${rest.slice(21, 42)}`.padEnd(23, ' ')
-    : ' '.repeat(23);
-  return {row1, row2, row3, row4};
+  const cropped = label.slice(0, firstWidth).trimEnd().padEnd(firstWidth, ' ');
+  const row2 = `  ${hashUpper}   ${cropped}`;
+  return {row1, row2};
 }
 
 /**

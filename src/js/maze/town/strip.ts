@@ -313,7 +313,8 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
     }
   }
 
-  // Generate 1–2 gentle organic south-cliff plateaus (stepping up to y=10 or down to y=12)
+  // Generate 1–2 gentle organic south-cliff plateaus stepping UP to y=10 (never dipping to y=12,
+  // because the NES HUD covers y=13..14 and makes a y=12 dip look like a fake south exit!)
   const isNearBottomExit = (x: number) => bottomExitXs.some(gx => x >= gx - 4 && x <= gx + 5);
   const cliffRangeStart = westX + 4;
   const cliffRangeEnd = W - 6;
@@ -321,7 +322,7 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
   const numBumps = isWide ? random.pick([1, 2]) : 1;
   for (let b = 0; b < numBumps; b++) {
     const bumpLen = random.pick([4, 5, 6, 7]);
-    const bumpY = random.next() < 0.65 ? 10 : 12;
+    const bumpY = 10;
     const tries: number[] = [];
     for (let x = cliffRangeStart; x <= cliffRangeEnd - bumpLen; x++) {
       let ok = true;
@@ -657,19 +658,27 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
       set(eastStartX, tY, 0x68, true);
       for (let x = eastStartX + 1; x < W; x++) set(x, tY, 0x62, true);
 
+      const stopY = rightExitY >= 0 ? rightExitY - 1 : eastSouthY - 1;
       let curY = tY + 1;
-      if (eastWallX > eastStartX) {
+      if (eastWallX > eastStartX && curY < stopY) {
         set(eastStartX, curY, 0x6e, true);
         for (let x = eastStartX + 1; x < W; x++) set(x, curY, 0x62, true);
         curY++;
-        if (curY < (rightExitY >= 0 ? rightExitY - 1 : eastSouthY - 1)) {
+        if (curY < stopY) {
           set(eastStartX, curY, 0xba, true);
+          for (let x = eastStartX + 1; x < eastWallX; x++) set(x, curY, 0x64, true);
           set(eastWallX, curY, 0x6e, true);
           for (let x = eastWallX + 1; x < W; x++) set(x, curY, 0x62, true);
           curY++;
+        } else if (rightExitY >= 0) {
+          // Close the overhang cleanly into the right-exit upper rim (no open sand gap!)
+          set(eastStartX, stopY, 0xba, true);
+          for (let x = eastStartX + 1; x < W; x++) set(x, stopY, 0x64, true);
         }
+      } else if (eastWallX > eastStartX && curY === stopY && rightExitY >= 0) {
+        set(eastStartX, stopY, 0xba, true);
+        for (let x = eastStartX + 1; x < W; x++) set(x, stopY, 0x64, true);
       }
-      const stopY = rightExitY >= 0 ? rightExitY - 1 : eastSouthY - 1;
       for (let y = curY; y < stopY; y++) {
         set(eastWallX, y, 0x6a, true);
         for (let x = eastWallX + 1; x < W; x++) set(x, y, 0x62, true);
@@ -686,8 +695,10 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
 
   // East exit opening OR SE cliff corner
   if (rightExitY >= 0) {
-    set(eastWallX, rightExitY - 1, 0xba, true);
-    for (let x = eastWallX + 1; x < W; x++) set(x, rightExitY - 1, 0x64, true);
+    if (grid[(rightExitY - 1) * W + eastWallX] !== 0x64) {
+      set(eastWallX, rightExitY - 1, 0xba, true);
+      for (let x = eastWallX + 1; x < W; x++) set(x, rightExitY - 1, 0x64, true);
+    }
     for (let x = eastWallX; x < W; x++) {
       set(x, rightExitY, 0xb2, false);
       set(x, rightExitY + 1, 0xb2, false);

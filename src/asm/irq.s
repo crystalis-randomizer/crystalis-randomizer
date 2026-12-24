@@ -31,10 +31,12 @@
 ;;; that MaybeUpdateMusic restores $50 as well as $8000, though this takes
 ;;; an extra two bytes that we need to recover from SelectCHRRomBanks (which
 ;;; immediately follows) by using smaller instructions.
+.ifndef _CUSTOM_MUSIC
 .org $f882
   stx $50
   rts
 FREE_UNTIL $f8cb
+.endif
 
 .reloc
 OVERRIDE

@@ -108,6 +108,7 @@ export interface ShuffleOptions {
   seed?: number;
   romPath?: string;
   predetermined?: ShuffleData;
+  customMusic?: patch.CustomMusicConfig;
   videoName?: string;
 }
 
@@ -115,6 +116,8 @@ export class CrystalisHarness {
   readonly nes: any;
   readonly rom: Uint8Array;
   readonly linkChunks: any[];
+  readonly crc: number;
+  readonly musicLog?: string;
   frameCount = 0;
   fault: CpuFault | null = null;
   private baseSavestate: ArrayBuffer | null = null;
@@ -125,10 +128,12 @@ export class CrystalisHarness {
   private videoName: string | undefined;
   private videoFrames: Uint8Array[] = [];
 
-  private constructor(nes: any, rom: Uint8Array, linkChunks: any[], videoName?: string) {
+  private constructor(nes: any, rom: Uint8Array, linkChunks: any[], crc: number, musicLog?: string, videoName?: string) {
     this.nes = nes;
     this.rom = rom;
     this.linkChunks = linkChunks;
+    this.crc = crc;
+    this.musicLog = musicLog;
     this.videoDir = getVideoOutputDir();
     this.videoName = videoName;
     this.installWatchdog();
@@ -145,9 +150,9 @@ export class CrystalisHarness {
         : new FlagSet(opts.flags ?? '@Standard');
     const seed = opts.seed ?? 1;
 
-    const log: {labels?: string} = {labels: ''};
-    const [shuffled]: [Uint8Array, number] =
-        await patch.shuffle(rom, seed, flags, undefined, log, undefined, opts.predetermined);
+    const log: {labels?: string; musicLog?: string} = {labels: ''};
+    const [shuffled, crc]: readonly [Uint8Array, number] =
+        await patch.shuffle(rom, seed, flags, undefined, log, undefined, opts.predetermined, opts.customMusic);
     const linkChunks = log.labels ? parseMlbToLinkChunks(log.labels) : [];
 
     const {NES} = await import(JSNESX_PATH);
@@ -155,7 +160,7 @@ export class CrystalisHarness {
     nes.ppu.renderThisFrame = false;
     nes.loadROM(shuffled);
 
-    return new CrystalisHarness(nes, shuffled, linkChunks, videoName);
+    return new CrystalisHarness(nes, shuffled, linkChunks, crc, log.musicLog, videoName);
   }
 
   /** Flush all harnesses that recorded frames during the current test to MP4. */

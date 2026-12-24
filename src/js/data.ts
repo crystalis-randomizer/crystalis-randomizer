@@ -19,6 +19,8 @@ import '../asm/enemy.s' with {type: 'text'};
 import '../asm/expandprg.s' with {type: 'text'};
 import '../asm/extendedmap.s' with {type: 'text'};
 import '../asm/flags.s' with {type: 'text'};
+import '../asm/ft_driver.s' with {type: 'text'};
+import '../asm/ft_music.s' with {type: 'text'};
 import '../asm/gamepad.s' with {type: 'text'};
 import '../asm/hud.s' with {type: 'text'};
 import '../asm/inventory.s' with {type: 'text'};

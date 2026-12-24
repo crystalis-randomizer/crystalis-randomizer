@@ -45,6 +45,13 @@ import { ShuffleData } from './appatch';
 import { Config, ConfigGenerator } from './config';
 import { isFieldLocked } from './config/runtime';
 import {
+  emitCrystalisMusicAsm,
+  getBuiltinSongs,
+  selectCrystalisSongs,
+  VALID_USES,
+} from './music/crystalis_music';
+import { MusicSong, parseFtLibrary } from './music/library';
+import {
   appendWatermark,
   bytesToBase64Url,
   configHashFromBytes,
@@ -103,7 +110,8 @@ const {} = {watchArray} as any;
 function defines(config: Config,
                  pass: 'early' | 'late',
                  predetermined?: ShuffleData,
-                 rom?: Rom): string {
+                 rom?: Rom,
+                 customMusic = false): string {
 
   const zebuStudentMoney =
     config.towns.initialMoneySource === Config.Towns.InitialMoneySource.STUDENT
@@ -126,6 +134,7 @@ function defines(config: Config,
     _CTRL1_SHORTCUTS: pass === 'late' &&
       (config.quality.quickSwapSword || config.quality.quickWildWarp),
     _CUSTOM_MAGIC_RING_MP: config.items.magicRingMp < 255,
+    _CUSTOM_MUSIC: pass === 'late' && customMusic,
     _CUSTOM_SHOOTING_WALLS: true,
     _DISABLE_SHOP_GLITCH: !config.glitches.shopGlitch,
     _DISABLE_STATUE_GLITCH: config.glitches.statueGlitch === Config.GlitchMode.FORBID,
@@ -269,13 +278,24 @@ export function expandRom(rom: Uint8Array, expandChr = true): Uint8Array {
   return rom;
 }
 
+export interface CustomMusicConfig {
+  readonly enabled: boolean;
+  readonly libraries: readonly string[];
+  readonly includeBuiltin?: boolean;
+  readonly includeDiverse?: boolean;
+  readonly includeUnsafe?: boolean;
+  readonly randomizeShyron?: boolean;
+  readonly musicSeed?: number;
+}
+
 export async function shuffle(rom: Uint8Array,
                               seed: number,
                               originalFlags: FlagSet,
                               spriteReplacements?: Sprite[],
-                              log?: {spoiler?: Spoiler, labels?: string, rom?: Rom, presetName?: string},
+                              log?: {spoiler?: Spoiler, labels?: string, rom?: Rom, presetName?: string, musicLog?: string},
                               progress?: ProgressTracker,
                               predetermined?: ShuffleData,
+                              customMusic?: CustomMusicConfig,
                             ): Promise<readonly [Uint8Array, number]> {
   // Trim overdumps (main.js already does this, but there are other entrypoints)
   const expectedSize =
@@ -308,7 +328,7 @@ export async function shuffle(rom: Uint8Array,
   // const maxAttempts = 1;
   for (let i = 0; i < maxAttempts; i++) { // for now, we'll try 5 attempts
     try {
-      return await shuffleInternal(rom, originalFlags, seed, random, log, progress, spriteReplacements, origPrg, predetermined);
+      return await shuffleInternal(rom, originalFlags, seed, random, log, progress, spriteReplacements, origPrg, predetermined, customMusic);
     } catch (error) {
       if (error.name === 'UsageError') throw error;
       attemptErrors.push(error);
@@ -322,11 +342,12 @@ async function shuffleInternal(rom: Uint8Array,
                                originalFlags: FlagSet,
                                originalSeed: number,
                                random: Random,
-                               log: {spoiler?: Spoiler, labels?: string, rom?: Rom, presetName?: string}|undefined,
+                               log: {spoiler?: Spoiler, labels?: string, rom?: Rom, presetName?: string, musicLog?: string}|undefined,
                                progress: ProgressTracker|undefined,
                                spriteReplacements: Sprite[]|undefined,
                                origPrg: Uint8Array,
                                predetermined?: ShuffleData,
+                               customMusic?: CustomMusicConfig,
                               ): Promise<readonly [Uint8Array, number]>  {
   // TODO - switch over generating Config once flags are gone
   const originalFlagString = String(originalFlags);
@@ -522,7 +543,7 @@ async function shuffleInternal(rom: Uint8Array,
 
   // Assembles the patch sources, and then the vanilla labels and refs
   // (from refs.json) that the patches don't replace, as a second module.
-  function asm(pass: 'early' | 'late'): [Module, Module] {
+  function asm(pass: 'early' | 'late', customMusicAsm?: string): [Module, Module] {
     const refsJson = refs();
     // Symbols that may cross between the two modules.
     const shared = new Set([...refsJson.labels, ...refsJson.assigns].map(l => l.name));
@@ -532,10 +553,13 @@ async function shuffleInternal(rom: Uint8Array,
 
     // First synthesize the flags file, then read and rehydrate all patch sources.
     const files = new Map<string, string>([
-      ['defines.s', defines(config, pass, predetermined, parsed)],
+      ['defines.s', defines(config, pass, predetermined, parsed, Boolean(customMusicAsm))],
       ...sources().map(({filename, contents}) =>
           [filename, smudge(contents, Cpu.P02, origPrg)] as const),
     ]);
+    if (customMusicAsm) {
+      files.set('ft_music_data.s', customMusicAsm);
+    }
     // Create the "header" for the shared symbols from the flags.
     const code = [
       ...[...files.keys()].map(f => `.include ${JSON.stringify(f)}\n`),
@@ -675,7 +699,6 @@ async function shuffleInternal(rom: Uint8Array,
   };
   setAsm(asm('early'));
   parsed.writeData(prgCopy);
-  setAsm(asm('late'));
 
   const hasGraphics = spriteReplacements?.some((spr) => Sprite.isCustom(spr)) || false;
 
@@ -712,7 +735,75 @@ async function shuffleInternal(rom: Uint8Array,
   // Do optional (unlocked) randomization now, using a child RNG so it never
   // perturbs main seed state or the race-fair CRC captured above.
   const optRandom = random.child();
-  if (!musicLocked && config.fun.randomizeMusic) {
+  let customMusicAsm: string | undefined;
+  if (!config.options.accessibility.disableMusic && customMusic?.enabled) {
+    const pool: MusicSong[] = [];
+    if (customMusic.includeBuiltin ?? true) {
+      pool.push(...getBuiltinSongs());
+    }
+    for (const libText of customMusic.libraries) {
+      const parsedSongs = await parseFtLibrary(libText, {
+        enabledOnly: true,
+        safeOnly: !(customMusic.includeUnsafe ?? false),
+        validUses: VALID_USES,
+      });
+      pool.push(...parsedSongs);
+    }
+    if (pool.length > 0) {
+      const musicRng = new Random(customMusic.musicSeed ?? originalSeed);
+      const plan = selectCrystalisSongs(pool, musicRng, {
+        includeDiverse: customMusic.includeDiverse ?? false,
+        includeUnsafe: customMusic.includeUnsafe ?? false,
+        randomizeShyron: customMusic.randomizeShyron ?? true,
+      });
+      if (log) log.musicLog = plan.log;
+
+      // Read vanilla 32-entry BGM pointer table from $18:$8c0c (PRG $30c0c).
+      const nativeAddrs: number[] = [];
+      for (let i = 0; i < 32; i++) {
+        const off = 0x30c0c + i * 2;
+        nativeAddrs.push(origPrg[off] | (origPrg[off + 1] << 8));
+      }
+      // Build 256-entry default area music table from parsed locations.
+      const baseAreaMusic = new Uint8Array(0x100);
+      for (const loc of parsed.locations) {
+        if (loc && loc.id >= 0 && loc.id < 0x100) {
+          baseAreaMusic[loc.id] = loc.bgm & 0xff;
+        }
+      }
+
+      // Dynamically discover completely blank 8KB map-plane tail banks in prgCopy
+      // so custom music never collides with compressMapData() or future map growth.
+      const freeSegs: string[] = ['39', '3a:a', '3b'];
+      const extraFreeDecls: string[] = ['FREE "3a:a" [$a000, $c000)'];
+      const candidateBanks = [
+        0x33, 0x34, 0x35, 0x36, 0x37,
+        0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
+        0x24, 0x25, 0x26, 0x27,
+      ];
+      for (const b of candidateBanks) {
+        const slice = prgCopy.subarray(b * 0x2000, (b + 1) * 0x2000);
+        let blank00 = true;
+        let blankFF = true;
+        for (let k = 0; k < slice.length; k++) {
+          if (slice[k] !== 0x00) blank00 = false;
+          if (slice[k] !== 0xff) blankFF = false;
+          if (!blank00 && !blankFF) break;
+        }
+        if (blank00 || blankFF) {
+          const segName = (b % 2 === 0)
+            ? `${b.toString(16).padStart(2, '0')}:a`
+            : b.toString(16).padStart(2, '0');
+          freeSegs.push(segName);
+          extraFreeDecls.push(`FREE "${segName}" [$a000, $c000)`);
+        }
+      }
+
+      customMusicAsm =
+        extraFreeDecls.join('\n') + '\n' +
+        emitCrystalisMusicAsm(plan, baseAreaMusic, nativeAddrs, freeSegs);
+    }
+  } else if (!musicLocked && config.fun.randomizeMusic) {
     shuffleMusic(parsed, flags, optRandom);
   }
   if (config.options.accessibility.disableMusic) {
@@ -721,6 +812,8 @@ async function shuffleInternal(rom: Uint8Array,
   if (!palettesLocked && config.fun.paletteSwapBackgrounds) {
     shufflePalettes(parsed, flags, optRandom);
   }
+
+  setAsm(asm('late', customMusicAsm));
 
   // Do this very late, since it's low-level on the locations.  Need to wait
   // until after the metalocations have been written back to the locations.

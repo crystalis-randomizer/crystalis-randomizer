@@ -97,8 +97,10 @@
 .segment "22"   :bank $22 :size $2000 :off $44000 :mem $8000 :dedupe
 .segment "23"   :bank $23 :size $2000 :off $46000 :mem $a000 :dedupe
 .segment "24"   :bank $24 :size $2000 :off $48000 :mem $8000 :dedupe
+.segment "24:a" :bank $24 :size $2000 :off $48000 :mem $a000 :dedupe
 .segment "25"   :bank $25 :size $2000 :off $4a000 :mem $a000 :dedupe
 .segment "26"   :bank $26 :size $2000 :off $4c000 :mem $8000 :dedupe
+.segment "26:a" :bank $26 :size $2000 :off $4c000 :mem $a000 :dedupe
 .segment "27"   :bank $27 :size $2000 :off $4e000 :mem $a000 :dedupe
 ;;; Plane 5 - reserved for map data
 .segment "28"   :bank $28 :size $2000 :off $50000 :mem $8000 :dedupe
@@ -106,8 +108,10 @@
 .segment "2a"   :bank $2a :size $2000 :off $54000 :mem $8000 :dedupe
 .segment "2b"   :bank $2b :size $2000 :off $56000 :mem $a000 :dedupe
 .segment "2c"   :bank $2c :size $2000 :off $58000 :mem $8000 :dedupe
+.segment "2c:a" :bank $2c :size $2000 :off $58000 :mem $a000 :dedupe
 .segment "2d"   :bank $2d :size $2000 :off $5a000 :mem $a000 :dedupe
 .segment "2e"   :bank $2e :size $2000 :off $5c000 :mem $8000 :dedupe
+.segment "2e:a" :bank $2e :size $2000 :off $5c000 :mem $a000 :dedupe
 .segment "2f"   :bank $2f :size $2000 :off $5e000 :mem $a000 :dedupe
 ;;; Plane 6 - currently unused
 .segment "30"   :bank $30 :size $2000 :off $60000 :mem $8000 :dedupe
@@ -115,14 +119,17 @@
 .segment "32"   :bank $32 :size $2000 :off $64000 :mem $8000 :dedupe
 .segment "33"   :bank $33 :size $2000 :off $66000 :mem $a000 :dedupe
 .segment "34"   :bank $34 :size $2000 :off $68000 :mem $8000 :dedupe
+.segment "34:a" :bank $34 :size $2000 :off $68000 :mem $a000 :dedupe
 .segment "35"   :bank $35 :size $2000 :off $6a000 :mem $a000 :dedupe
 .segment "36"   :bank $36 :size $2000 :off $6c000 :mem $8000 :dedupe
+.segment "36:a" :bank $36 :size $2000 :off $6c000 :mem $a000 :dedupe
 .segment "37"   :bank $37 :size $2000 :off $6e000 :mem $a000 :dedupe
 ;;; Plane 7 - available for code/data
 ;;;  - we move parts out of higher-value pages into here.
 .segment "38"   :bank $38 :size $2000 :off $70000 :mem $8000 :dedupe
 .segment "39"   :bank $39 :size $2000 :off $72000 :mem $a000 :dedupe
 .segment "3a"   :bank $3a :size $2000 :off $74000 :mem $8000 :dedupe
+.segment "3a:a" :bank $3a :size $2000 :off $74000 :mem $a000 :dedupe
 .segment "3b"   :bank $3b :size $2000 :off $76000 :mem $a000 :dedupe
 .segment "3c"   :bank $3c :size $2000 :off $78000 :mem $8000 :dedupe
 .segment "3d"   :bank $3d :size $2000 :off $7a000 :mem $a000 :dedupe
@@ -131,7 +138,11 @@
 .segment "fe"   :bank $1e :size $2000 :off $7c000 :mem $c000 :dedupe
 .segment "ff"   :bank $1f :size $2000 :off $7e000 :mem $e000 :dedupe
 
+.ifndef _CUSTOM_MUSIC
 FREE "38" [$8000, $a000)
+.else
+FREE "38" [$9d54, $a000)
+.endif
 FREE "39" [$a000, $c000)
 FREE "3a" [$8000, $a000)
 FREE "3b" [$a000, $c000)

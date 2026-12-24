@@ -693,6 +693,7 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
         },
       });
     }
+    const isWham = p.name.toLowerCase() === 'wham!';
     out.push({
       id: p.name.replace(/\s+/g, ''),
       name: p.name,
@@ -702,7 +703,25 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
       flagString: p.flagString,
       makeGenerator: isStandard
         ? () => new ConfigGenerator()
-        : () => cloneGenerator(new FlagSet(p.flagString).configGen),
+        : isWham
+          ? () => {
+              const g = cloneGenerator(new FlagSet(p.flagString).configGen);
+              const maps = (g.maps ??= new Config.MapsGenerator());
+              maps.dungeonMaps = true;
+              maps.overworldMaps = true;
+              maps.townMaps = true;
+              maps.shuffleAreaConnections = 1;
+              maps.shuffleHouseEntrances = 1;
+              maps.shuffleTowerMesia = true;
+              maps.shuffleGoaFloorConnections = true;
+              maps.reverseGoaFloorDirections = true;
+              maps.wallElements = Config.Randomization.RANDOM;
+              if (g.scripts?.length) {
+                g.scripts = g.scripts.filter(s => !s.includes('maps.wallElements'));
+              }
+              return g;
+            }
+          : () => cloneGenerator(new FlagSet(p.flagString).configGen),
     });
   }
   // Also expose pure-proto Vanilla preset if not already listed.

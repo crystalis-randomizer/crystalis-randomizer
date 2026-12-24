@@ -36,15 +36,19 @@ export class ScriptEvaluator extends SimplePresetEvaluator {
       /(^|[^0-9a-zA-Z_)])(\d+(?:\.\d+)?)\s*%(?!\s*[0-9a-zA-Z_(])/g,
       (_, prefix, pct) => `${prefix}(rand()<${Number(pct) / 100})`,
     );
-    return field.type.fromJson(this.evalTree(jsep(normalized), field.name === 'scripts'));
+    const res = this.evalTree(jsep(normalized), field.name === 'scripts');
+    if (res == null) return res;
+    return field.type.fromJson(res);
   }
 
   private evalTree(tree: any, mutable: boolean): Val {
     switch (tree.type) {
       case 'Literal':
+        if (tree.value === null) return null;
         if (!supportedTypes.has(typeof tree.value)) throw new Error(`unsupported literal type: ${typeof tree.value}`);
         return tree.value as Val;
       case 'Identifier':
+        if (tree.name === 'undefined') return undefined;
         if (this.values.has(tree.name)) {
           return this.values.get(tree.name)!;
         }

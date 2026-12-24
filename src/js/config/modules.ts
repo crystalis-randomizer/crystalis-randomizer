@@ -152,7 +152,24 @@ export function expandConfigModules(gen: ConfigGenerator): ConfigGenerator {
         }
       }
     }
-    if (src.options) out.options = src.options;
+    if (src.options) {
+      if (!out.options) out.options = new Config.OptionsGenerator();
+      const outOpts = out.options as unknown as Record<string, Record<string, unknown> | undefined>;
+      const srcOpts = src.options as unknown as Record<string, Record<string, unknown> | undefined>;
+      for (const sec of ['quality', 'fun', 'accessibility'] as const) {
+        const sObj = srcOpts[sec];
+        if (!sObj) continue;
+        const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
+        if (!secField || !(secField.type instanceof MessageType)) continue;
+        for (const sf of secField.type.fieldsById.values()) {
+          if (sf.type instanceof MessageType || sf.name === 'scripts' || sf.name === 'presets') continue;
+          const val = sObj[sf.name];
+          if (val === undefined) continue;
+          if (!outOpts[sec]) outOpts[sec] = new secField.type.generatorCtor();
+          outOpts[sec]![sf.name] = val;
+        }
+      }
+    }
   };
 
   applyConfig(gen);

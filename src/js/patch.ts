@@ -43,6 +43,7 @@ import { checkTriggers } from './pass/checktriggers';
 import { Sprite } from './characters';
 import { ShuffleData } from './appatch';
 import { Config, ConfigGenerator } from './config';
+import { isFieldLocked } from './config/runtime';
 import {
   appendWatermark,
   bytesToBase64Url,
@@ -290,9 +291,12 @@ export async function shuffle(rom: Uint8Array,
 
   deterministicPreParse(rom.subarray(0x10)); // TODO - trainer...
 
-  // First reencode the seed, mixing in the flags for security.
+  // First reencode the seed, mixing in the seed-affecting flags (excluding
+  // non-seed-affecting `options`) for security.
   if (typeof seed !== 'number') throw new Error('Bad seed');
-  const flagHash = originalFlags.configGen.toBinary();
+  const seedFlagsGen = ConfigGenerator.fromBinary(originalFlags.configGen.toBinary());
+  seedFlagsGen.options = undefined;
+  const flagHash = seedFlagsGen.toBinary();
   const seedBytes = new Uint32Array(1);
   seedBytes[0] = seed;
   const newSeed = crc32([...new Uint8Array(seedBytes.buffer), ...flagHash]);
@@ -496,10 +500,12 @@ async function shuffleInternal(rom: Uint8Array,
     ];
   }
 
-  if (config.fun.randomizeMusic) {
+  const musicLocked = isFieldLocked(config.fun, 'randomizeMusic');
+  const palettesLocked = isFieldLocked(config.fun, 'paletteSwapBackgrounds');
+  if (musicLocked && config.fun.randomizeMusic) {
     shuffleMusic(parsed, flags, random);
   }
-  if (config.fun.paletteSwapBackgrounds) {
+  if (palettesLocked && config.fun.paletteSwapBackgrounds) {
     shufflePalettes(parsed, flags, random);
   }
   updateTablesPreCommit(parsed, flags);
@@ -703,15 +709,17 @@ async function shuffleInternal(rom: Uint8Array,
       rom, originalSeed, originalFlagString, prgCopy, hasGraphics, predetermined,
       {cfgHash, presetName: bootPresetName});
 
-  // Do optional randomization now...
-  if (!config.fun.randomizeMusic && config.options.fun.randomizeMusic) {
-    shuffleMusic(parsed, flags, random);
+  // Do optional (unlocked) randomization now, using a child RNG so it never
+  // perturbs main seed state or the race-fair CRC captured above.
+  const optRandom = random.child();
+  if (!musicLocked && config.fun.randomizeMusic) {
+    shuffleMusic(parsed, flags, optRandom);
   }
   if (config.options.accessibility.disableMusic) {
     noMusic(parsed);
   }
-  if (!config.fun.paletteSwapBackgrounds && config.options.fun.paletteSwapBackgrounds) {
-    shufflePalettes(parsed, flags, random);
+  if (!palettesLocked && config.fun.paletteSwapBackgrounds) {
+    shufflePalettes(parsed, flags, optRandom);
   }
 
   // Do this very late, since it's low-level on the locations.  Need to wait

@@ -395,6 +395,8 @@ export class MessageType<M extends MessageBase<M, G>, G extends GeneratorBase<M,
     const gen = (generator || {}) as Record<string, unknown>;
     // TODO - {} or this.empty()?  - if former then we need to init() fields.
     const msg = new this.messageCtor() as Record<string, unknown>;
+    const locked = new Set<string>();
+    LOCKED_FIELDS.set(msg, locked);
     // First, look for `scripts` and `presets` fields.
     const scriptsField = this.fieldsByCanonicalizedName.get('scripts');
     const presetsField = this.fieldsByCanonicalizedName.get('presets');
@@ -474,10 +476,19 @@ export class MessageType<M extends MessageBase<M, G>, G extends GeneratorBase<M,
           (msg[field.name] as Map<unknown, unknown>).set(key, value);
         }
       } else { // singular
-        let value: unknown = gen[field.name] ?? defaultChild;
-        if (field.type instanceof MessageType) value = field.type.generate(value, evaluator, defaultChild);
-        if (value instanceof Script) value = evaluator.evaluate(value.script, field);
-        if (value != null) msg[field.name] = value;
+        if (field.type instanceof MessageType) {
+          const value = field.type.generate(gen[field.name], evaluator, defaultChild);
+          if (value != null) msg[field.name] = value;
+        } else {
+          let value: unknown = gen[field.name];
+          if (value instanceof Script) value = evaluator.evaluate(value.script, field);
+          if (value != null) {
+            locked.add(field.name);
+            msg[field.name] = value;
+          } else if (defaultOption && isFieldLocked(defaultOption, field.name) && defaultChild != null) {
+            msg[field.name] = defaultChild;
+          }
+        }
       }
     }
 
@@ -967,7 +978,19 @@ const PRIMITIVES = new Map<string, Type<any>>([
 ] satisfies Array<readonly [string, Type<any>]>);
 
 
-export type Val = number|string|boolean;
+const LOCKED_FIELDS = new WeakMap<object, Set<string>>();
+
+export function getLockedFields(msg: object): ReadonlySet<string> {
+  return LOCKED_FIELDS.get(msg) ?? EMPTY_SET;
+}
+
+export function isFieldLocked(msg: object, fieldName: string): boolean {
+  return LOCKED_FIELDS.get(msg)?.has(fieldName) ?? false;
+}
+
+const EMPTY_SET: ReadonlySet<string> = new Set();
+
+export type Val = number|string|boolean|null|undefined;
 
 export interface Evaluator {
   /** Evaluates the given script and returns the result. */

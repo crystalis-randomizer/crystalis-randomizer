@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'bun:test';
-import { Config, ConfigGenerator } from '../../src/js/config';
+import { Config, ConfigGenerator, ModuleGenerator } from '../../src/js/config';
+import { expandConfigModules } from '../../src/js/config/modules';
+import { isFieldLocked } from '../../src/js/config/runtime';
 import { ScriptEvaluator } from '../../src/js/config/script';
 import { Random } from '../../src/js/random';
 
@@ -81,6 +83,49 @@ describe('ConfigGenerator#generate', () => {
       const next2 = [r2.next(), r2.next(), r2.next()];
       expect(next2).toEqual(next1);
     }
+  });
+
+  it('supports locked scripts resolving to null/undefined falling back to options', () => {
+    const gen = ConfigGenerator.fromJson({
+      fun: {
+        randomizeMusic: '=50% ? true : null',
+        paletteSwapBackgrounds: false,
+      },
+      options: {
+        fun: {
+          randomizeMusic: true,
+          paletteSwapBackgrounds: true,
+        },
+      },
+    });
+    let sawLocked = false;
+    let sawFallback = false;
+    for (let i = 0; i < 40; i++) {
+      const cfg = gen.generate(new ScriptEvaluator(new Random(i)));
+      // Locked false beats unlocked true
+      expect(cfg.fun.paletteSwapBackgrounds).toBe(false);
+      expect(isFieldLocked(cfg.fun, 'paletteSwapBackgrounds')).toBe(true);
+      // Script either locks true or falls back to options.fun.randomizeMusic (true)
+      expect(cfg.fun.randomizeMusic).toBe(true);
+      if (isFieldLocked(cfg.fun, 'randomizeMusic')) sawLocked = true;
+      else sawFallback = true;
+    }
+    expect(sawLocked).toBe(true);
+    expect(sawFallback).toBe(true);
+  });
+
+  it('merges options field-by-field across modules', () => {
+    const m1 = new ModuleGenerator();
+    m1.title = 'M1';
+    m1.config = ConfigGenerator.fromJson({options: {fun: {randomizeMusic: true}}});
+    const m2 = new ModuleGenerator();
+    m2.title = 'M2';
+    m2.config = ConfigGenerator.fromJson({options: {fun: {paletteSwapBackgrounds: true}}});
+    const root = new ConfigGenerator();
+    root.modules = [m1, m2];
+    const expanded = expandConfigModules(root);
+    expect(expanded.options?.fun?.randomizeMusic).toBe(true);
+    expect(expanded.options?.fun?.paletteSwapBackgrounds).toBe(true);
   });
 
   // TODO - more tests!

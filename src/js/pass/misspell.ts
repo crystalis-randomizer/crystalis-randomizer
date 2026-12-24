@@ -84,7 +84,7 @@ const MONSTERS: ReadonlyMap<string, string[]> = new Map([
 ]);
 
 export function misspell(rom: Rom, flags: FlagSet, random: Random) {
-  if (!(flags.config.fun.communityJokes > 0 || flags.config.options.fun.communityJokes > 0)) return;
+  if (!(flags.config.fun.communityJokes > 0)) return;
   misspellItems(rom, flags, random);
   misspellCharacters(rom, random);
   misspellEnemies(rom, random);

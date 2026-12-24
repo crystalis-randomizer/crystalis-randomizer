@@ -326,7 +326,7 @@ export function unidentifiedItems(rom: Rom, flags: FlagSet, random: Random, pred
                                     [bows, BOW_NAMES],
                                    ] as const) {
     // palettes are :03 bit of item.itemDataValue
-    const jokes = flags.config.fun.communityJokes > 0 || flags.config.options.fun.communityJokes > 0;
+    const jokes = flags.config.fun.communityJokes > 0;
     const filteredNames =
         (jokes ? names : names.filter(n => n.startsWith('!')))
             .map(n => n.replace(/^!/, ''));

@@ -716,6 +716,8 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
               maps.shuffleGoaFloorConnections = true;
               maps.reverseGoaFloorDirections = true;
               maps.wallElements = Config.Randomization.RANDOM;
+              const towns = (g.towns ??= new Config.TownsGenerator());
+              towns.shuffleNpcs = true;
               if (g.scripts?.length) {
                 g.scripts = g.scripts.filter(s => !s.includes('maps.wallElements'));
               }

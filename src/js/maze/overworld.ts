@@ -1019,12 +1019,13 @@ export class CordelOverworldShuffle implements MazeShuffle {
     }
 
     // 3. Transfer spawns for both halves (West: ice bridge; East: grass chest + Teleport trigger).
-    //    Relocate $ba directly onto its moved exit screen, align spawn.tile to the new exit's
-    //    actual entrance coordinates, and cover the full walkable width of the pass (3-4 tile wide
-    //    passes get a second $ba trigger so there is never an accidental hole to sneak past!).
+    //    Place $ba on whichever physical half (West $14 or East $15) its moved exit actually
+    //    lands on, aligned to the exit's entrance coordinates, so you can never accidentally
+    //    walk past $ba on the wrong half (flightless Teleport Skip).
     const placed = this.placedExits;
-    const relocateBa = (loc: Location, origMeta: Metalocation, newMeta: Metalocation) => {
-      const movedBa: Array<{spawn: Location['spawns'][number]; pe: (typeof placed)[number]}> = [];
+    const eastExitSet = new Set(this.eastExitSeeds);
+    const movedBa: Array<{spawn: Location['spawns'][number]; pe: (typeof placed)[number]}> = [];
+    for (const loc of [this.locWest, this.locEast]) {
       const kept: Location['spawns'] = [];
       for (const sp of loc.spawns) {
         if (sp.used && sp.isTrigger() && sp.id === 0xba) {
@@ -1037,52 +1038,29 @@ export class CordelOverworldShuffle implements MazeShuffle {
         kept.push(sp);
       }
       loc.spawns = kept;
-      newMeta.transferSpawns(origMeta, this.lastRandom);
-      const eff = newMeta.tileset.tileset.effects().effects;
-      const triggerDirAdj = [1, 0, 0, 0];
-      for (const {spawn, pe} of movedBa) {
-        spawn.screen = pe.newPos;
-        const scr = newMeta.get(pe.newPos);
-        const ex = scr.data.exits?.find(e => e.type === pe.newType);
-        if (ex && ex.exits.length) {
-          const raw = loc.rom.screens.getScreen(scr.sid);
-          const baseY = (ex.entrance >>> 12) + (triggerDirAdj[ex.dir] ?? 0);
-          const ty = Math.max(1, Math.min(13, baseY));
-          const seedX = (ex.entrance >>> 4) & 0xf;
-          const isOpen = (x: number) => x >= 0 && x < 16 && (eff[raw.tiles[(ty << 4) | x]] & 0x06) === 0;
-          let x0 = seedX;
-          while (x0 > 0 && isOpen(x0 - 1)) x0--;
-          let x1 = seedX;
-          while (x1 < 15 && isOpen(x1 + 1)) x1++;
-          const runWidth = x1 - x0 + 1;
-          if (runWidth <= 2) {
-            spawn.tile = (ty << 4) | Math.min(15, x0 + 1);
-            loc.spawns.push(spawn);
-          } else {
-            // Cover the full 3-4 tile wide pass with two adjacent 2-tile-wide trigger hitboxes!
-            spawn.tile = (ty << 4) | Math.min(15, x0 + 1);
-            loc.spawns.push(spawn);
-            if (loc.spawns.length < 18) {
-              const extra = spawn.clone();
-              extra.screen = pe.newPos;
-              extra.tile = (ty << 4) | x1;
-              loc.spawns.push(extra);
-            }
-          }
-        } else {
-          loc.spawns.push(spawn);
-        }
+    }
+    west.transferSpawns(this.origWest, this.lastRandom);
+    east.transferSpawns(this.origEast, this.lastRandom);
+    const triggerDirAdj = [0x10, 0, 0, 0];
+    for (const {spawn, pe} of movedBa) {
+      const onEast = eastExitSet.has(pe.newPos);
+      const targetLoc = onEast ? this.locEast : this.locWest;
+      const targetMeta = onEast ? east : west;
+      spawn.screen = pe.newPos;
+      const ex = targetMeta.get(pe.newPos).data.exits?.find(e => e.type === pe.newType);
+      if (ex) {
+        spawn.tile =
+            (((ex.entrance & 0xf000) >>> 8) | ((ex.entrance & 0xf0) >>> 4)) +
+            (triggerDirAdj[ex.dir] ?? 0);
       }
-    };
-    relocateBa(this.locWest, this.origWest, west);
-    relocateBa(this.locEast, this.origEast, east);
+      targetLoc.spawns.push(spawn);
+    }
     // 3b. Place Cordel Plain East's hidden grass chest ($25) in the middle of a
     //     walkably-reachable East-side tall grass clump!
     placeHiddenOverworldChests(this.locEast, east, this.lastRandom, this.eastExitSeeds);
 
-    // 4. Update partner locations to point back to the moved exits (preserving whether
-    //    the partner originally targeted West or East, and remapping self-loops cleanly
-    //    between West $14 and East $15 if any exist).
+    // 4. Update partner locations to point back to the exact physical half (West $14 or East $15)
+    //    that each moved exit sits on, and remap self-loops cleanly if any exist.
     const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
     for (const pe of this.placedExits) {
       origToNew.set(`${pe.origPos}:${pe.origType}`, [pe.newPos, pe.newType]);
@@ -1095,14 +1073,13 @@ export class CordelOverworldShuffle implements MazeShuffle {
       if (destLocId === west.id || destLocId === east.id) {
         const mapped = origToNew.get(`${destLocPos & 0xff}:${destType}`);
         if (mapped) {
-          const targetLocId = destLocId;
+          const targetLocId = eastExitSet.has(mapped[0]) ? east.id : west.id;
           west.setExitOneWay(pe.newPos, pe.newType, [(targetLocId << 8) | mapped[0], mapped[1]]);
           east.setExitOneWay(pe.newPos, pe.newType, [(targetLocId << 8) | mapped[0], mapped[1]]);
         }
       } else {
         const destLoc = this.locWest.rom.locations[destLocId];
-        const existingBack = destLoc.meta.getExit(destLocPos & 0xff, destType);
-        const targetLocId = existingBack ? (existingBack[0] >>> 8) : west.id;
+        const targetLocId = eastExitSet.has(pe.newPos) ? east.id : west.id;
         destLoc.meta.setExitOneWay(destLocPos & 0xff, destType, [(targetLocId << 8) | pe.newPos, pe.newType]);
       }
     }

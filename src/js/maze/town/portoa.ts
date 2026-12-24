@@ -157,11 +157,11 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     palX = palaceOnEast ? random.pick([16, 17]) : random.pick([1, 2]);
     palCausewayX = palX + 6;
 
-    // North residential island (y1 >= 11 so vertical bridge $91 cap always has >= 1 clear grass row above it!)
+    // North residential island (y1 - y0 >= 9 so >= 1 full grass row above roof AND above $91 caps!)
     const northY0 = topExits.length > 0 ? 3 : random.pick([2, 3]);
-    const northY1 = topology === 'land_connected'
-      ? 11
-      : (topExits.length > 0 ? 12 : random.pick([11, 12]));
+    const northY1 = northY0 === 3
+      ? 12
+      : (topology === 'land_connected' ? random.pick([11, 12]) : random.pick([11, 12]));
     northIsl = palaceOnEast
       ? {x0: leftExits.length >= 2 ? 2 : random.pick([1, 2]), x1: palX - 2, y0: northY0, y1: northY1}
       : {x0: palX + 15, x1: rightExits.length >= 2 ? 29 : random.pick([29, 30]), y0: northY0, y1: northY1};
@@ -321,6 +321,7 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
   };
 
   const drawHorizontalBridge = (xL: number, xR: number, by: number) => {
+    const isInternal = xL > 0 && xR < W - 1;
     for (let x = xL; x <= xR; x++) {
       set(x, by - 1, 0x92, true);
       set(x, by, 0xd3, false);
@@ -328,11 +329,11 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       set(x, by + 2, 0x92, true);
 
       if (by + 3 < H) {
-        const meetsEastLand = x === xR && isLand(xR + 1, by + 3);
+        const meetsEastLand = !isInternal && x === xR && isLand(xR + 1, by + 3);
         set(x, by + 3, meetsEastLand ? 0x93 : 0x00, true);
       }
       if (by + 4 < H) {
-        const meetsEastCliff = x === xR && (isLand(xR + 1, by + 4) || isLand(xR + 1, by + 3));
+        const meetsEastCliff = !isInternal && x === xR && (isLand(xR + 1, by + 4) || isLand(xR + 1, by + 3));
         const meetsWestCliff = x === xL && (isLand(xL - 1, by + 4) || isLand(xL - 1, by + 3));
         if (meetsEastCliff) {
           set(x, by + 4, 0x97, true);
@@ -622,7 +623,7 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     const shedIdx = shuffledDoors.findIndex(d => !d.signTile);
     const shedDoor = shedIdx >= 0 ? shuffledDoors.splice(shedIdx, 1)[0] : shuffledDoors.pop()!;
     const hostDoor = shuffledDoors.pop()!;
-    const shedEligible = slots.filter(s => (s.isl.x1 - s.isl.x0 - 1) >= 8 && s.maxDoors >= 2);
+    const shedEligible = slots.filter(s => !s.isFlank && (s.isl.x1 - s.isl.x0 - 2) >= 8 && s.maxDoors >= 2);
     if (shedEligible.length > 0) {
       const target = random.pick(shedEligible);
       target.hasShed = true;
@@ -675,15 +676,16 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     if (doors.length === 0 && !slot.hasShed) continue;
 
     const innerX0 = isl.x0 + 1;
-    const innerX1 = isl.x1 - 1;
+    // Leave >= 2 walkable tiles ($b3 shadow + $d6 shore) between house right wall and canal/water edge!
+    const innerX1 = isFlank ? isl.x1 - 1 : isl.x1 - 2;
     const innerW = innerX1 - innerX0 + 1;
 
-    // Leave >= 1 full clear grass row above vertical bridge $91 caps on northIsl!
-    const northMargin = topology === 'four_quadrant' ? 3 : 2;
+    // Leave >= 1 full unobstructed grass row below north edge/landing (minTopY = isl.y0 + 2)
+    // and >= 1 full clear grass row above vertical bridge $91 caps on northIsl!
     const maxBotY = isNorth
-      ? isl.y1 - northMargin
+      ? isl.y1 - 2
       : Math.min(isl.y1 - 4, 23);
-    const minTopY = isNorth ? isl.y0 : isl.y0 + 2;
+    const minTopY = isl.y0 + 2;
 
     // Case 0: Host + Wooden Shed (when shedCount > 0)
     if (slot.hasShed && slot.shedDoor && doors.length >= 1) {
@@ -701,8 +703,9 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       const shed = drawProceduralShed(slot.shedDoor);
       const totalW = host.w + shed.w;
       const px = innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2);
-      const hostY = Math.max(isNorth ? isl.y0 + 1 : minTopY, maxBotY - host.h + 1);
-      const shedY = Math.max(isl.y0, hostY + host.h - shed.h - 1);
+      const hostY = Math.max(minTopY, maxBotY - host.h + 1);
+      const shedMinY = (isNorth && topExits.length > 0) ? isl.y0 + 2 : isl.y0 + 1;
+      const shedY = Math.max(shedMinY, hostY + host.h - shed.h - 1);
 
       const pHost = stampIslandHouse(host, px, hostY, true);
       const fx = px + totalW;
@@ -737,8 +740,8 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
             distressed: random.next() < 0.35,
             random,
           });
-          const px = innerX0 + random.pick([0, 1]);
-          const py = Math.max(isl.y0 + 1, Math.min(22 - gabled.h + 1, random.pick([13, 14, 15])));
+          const px = innerX0;
+          const py = Math.max(minTopY, Math.min(22 - gabled.h + 1, random.pick([13, 14, 15])));
           const placed = stampIslandHouse(gabled, px, py, true);
           if (random.next() < 0.65) placeFlowersBelow(px, px + gabled.w - 1, py + gabled.h, placed, isl);
         } else {
@@ -752,13 +755,14 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
             distressed: random.next() < 0.35,
             random,
           });
-          const py = Math.max(isl.y0 + 2, random.pick([15, 16, 17]));
+          const py = Math.max(minTopY, random.pick([15, 16, 17]));
           const placed = stampIslandHouse(house, innerX0, py, true);
           if (random.next() < 0.65) placeFlowersBelow(innerX0, innerX0 + house.w - 1, py + house.h, placed, isl);
         }
       } else {
         // 2 doors stacked vertically on a tall flank island!
-        const topGabled = !gabledUsed && isl.y0 <= 9 && random.next() < 0.75;
+        // Only use 8-tall gabled on top when isl.y0 <= 6 so >= 1 full grass row stays clear above roof!
+        const topGabled = !gabledUsed && isl.y0 <= 6 && random.next() < 0.75;
         const topHouse = topGabled
           ? drawProceduralHouse({
               style: 'gabled',
@@ -778,10 +782,8 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
               random,
             });
         if (topGabled) gabledUsed = true;
-        const topX = topGabled ? innerX0 + random.pick([0, 1]) : innerX0;
-        const topY = topGabled
-          ? Math.max(isl.y0, isl.y0 <= 6 ? 7 : isl.y0)
-          : Math.max(isl.y0 + 1, isl.y0 <= 6 ? 7 : 9);
+        const topX = innerX0;
+        const topY = Math.max(minTopY, isl.y0 <= 6 ? 7 : minTopY);
         const pTop = stampIslandHouse(topHouse, topX, topY, true);
         if (topY + topHouse.h <= 15) {
           placeFlowersBelow(topX, topX + topHouse.w - 1, topY + topHouse.h, pTop, isl);
@@ -796,7 +798,7 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
           distressed: random.next() < 0.35,
           random,
         });
-        const botY = Math.max(topY + topHouse.h + (topGabled ? 1 : 2), 17);
+        const botY = Math.max(topY + topHouse.h + (topGabled || isl.y0 >= 8 ? 1 : 2), 17);
         const pBot = stampIslandHouse(botHouse, innerX0, botY, true);
         if (botY + botHouse.h <= 23) {
           placeFlowersBelow(innerX0, innerX0 + botHouse.w - 1, botY + botHouse.h, pBot, isl);
@@ -808,7 +810,7 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     // Case 2: Standard wide islands (northIsl, swIsl, seIsl, centerIsl)
     if (doors.length === 1) {
       let placedSingle = false;
-      const canStandaloneGabled = (!isNorth || (isl.y0 <= 2 && isl.y1 >= 12 && topExits.length === 0));
+      const canStandaloneGabled = !isNorth && isl.y0 <= 16;
       if (canStandaloneGabled && !gabledUsed && random.next() < 0.65) {
         const gabled = drawProceduralHouse({
           style: 'gabled',
@@ -818,10 +820,10 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
           distressed: random.next() < 0.35,
           random,
         });
-        const gy = isNorth ? isl.y0 : Math.max(isl.y0, Math.min(23 - gabled.h + 1, maxBotY - gabled.h + 1));
+        const gy = Math.max(minTopY, Math.min(24 - gabled.h + 1, maxBotY - gabled.h + 1));
         const gxCands: number[] = [];
         for (let px = innerX0; px + gabled.w <= innerX1 + 1; px++) {
-          if (!isNorth && gy < isl.y0 + 2 && hitsNorthLanding(isl, px, px + gabled.w - 1)) continue;
+          if (gy + gabled.h - 1 > isl.y1 - 2) continue;
           if (!overlapsReserved(px, gy, px + gabled.w - 1, gy + gabled.h - 1)) gxCands.push(px);
         }
         if (gxCands.length > 0) {
@@ -834,7 +836,7 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       }
       if (!placedSingle) {
         const style = random.pick(['red', 'red', 'green'] as const);
-        const hw = Math.min(7, Math.max(5, Math.min(innerW - 1, random.pick([5, 6, 7]))));
+        const hw = Math.min(7, Math.max(5, Math.min(innerW, random.pick([5, 6, 7]))));
         const house = drawProceduralHouse({
           style,
           w: hw,
@@ -894,12 +896,12 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
             distressed: random.next() < 0.35,
             random,
           });
-          const hostBot = hostProtrudesSouth ? 23 : 22;
-          const gabledBot = hostProtrudesSouth ? 22 : 23;
+          const hostBot = hostProtrudesSouth ? 25 : 23;
+          const gabledBot = 24;
           const hostY = hostBot - host.h + 1;
           const gabledY = gabledBot - gabled.h + 1;
 
-          if (hostY >= isl.y0 + 1 && gabledY >= isl.y0 &&
+          if (hostY >= minTopY && gabledY >= minTopY &&
               !overlapsReserved(px, hostY, px + leftW - 1, hostBot) &&
               !overlapsReserved(gabledX0, gabledY, gabledX0 + 3, gabledBot)) {
             gabledUsed = true;
@@ -926,27 +928,52 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         }
       }
 
-      // 2b. Attached pair of red/green houses — strongly prefer vertically staggered (~75%)!
+      // 2b. Attached pair of red/green houses — strongly prefer vertically staggered (~82%),
+      // including occasional 2-row offset (like vanilla Portoa NE)!
       if (!placedPair && canPairTwo && random.next() < 0.8) {
         const w1 = Math.min(6, Math.floor(innerW / 2));
         const w2 = Math.min(6, innerW - w1);
         const totalW = w1 + w2;
         const px = innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2);
 
-        // Decide stagger: ~75% staggered (+/-1 row), ~25% flush (0)
+        // Decide stagger:
+        // dir = +2 -> right sits 2 rows lower (vanilla Portoa NE: $5b under h1, unshadowed left wall on h2)
         // dir = +1 -> right protrudes 1 row south (h1 higher, bent $5c/$5b flowerbed)
         // dir = -1 -> left protrudes 1 row south (h2 higher, h2 leftShadowed: true!)
-        let staggerDir = random.next() < 0.78 ? (random.next() < 0.55 ? 1 : -1) : 0;
+        // dir =  0 -> flush
+        const stRoll = random.next();
+        let staggerDir = stRoll < 0.28 ? 2 : stRoll < 0.56 ? 1 : stRoll < 0.82 ? -1 : 0;
         const baseY = Math.max(minTopY, maxBotY - 6 + 1);
-        const hiY = baseY - 1;
-        const minAllowedHiY = isNorth ? isl.y0 : isl.y0 + 1;
+        const maxLoBot = isNorth ? maxBotY : Math.min(isl.y1 - 2, 25);
 
-        if (hiY < minAllowedHiY) {
-          staggerDir = 0;
-        } else if (staggerDir === 1 && !isNorth && hitsNorthLanding(isl, px, px + w1 - 1)) {
-          staggerDir = hitsNorthLanding(isl, px + w1, px + totalW - 1) ? 0 : -1;
-        } else if (staggerDir === -1 && !isNorth && hitsNorthLanding(isl, px + w1, px + totalW - 1)) {
-          staggerDir = hitsNorthLanding(isl, px, px + w1 - 1) ? 0 : 1;
+        let y1 = baseY;
+        let y2 = baseY;
+        if (staggerDir === 2) {
+          const candY1 = Math.max(minTopY, baseY - 1);
+          const candY2 = candY1 + 2;
+          if (candY2 + 5 <= maxLoBot &&
+              !overlapsReserved(px, candY1, px + w1 - 1, candY1 + 5) &&
+              !overlapsReserved(px + w1, candY2, px + totalW - 1, candY2 + 5)) {
+            y1 = candY1;
+            y2 = candY2;
+          } else {
+            staggerDir = 1;
+          }
+        }
+        if (staggerDir === 1 || staggerDir === -1) {
+          const hiY = baseY - 1 >= minTopY ? baseY - 1 : minTopY;
+          const loY = hiY + 1;
+          if (loY + 5 > maxLoBot) {
+            staggerDir = 0;
+          } else {
+            if (staggerDir === 1 && !isNorth && hiY < isl.y0 + 2 && hitsNorthLanding(isl, px, px + w1 - 1)) {
+              staggerDir = hitsNorthLanding(isl, px + w1, px + totalW - 1) ? 0 : -1;
+            } else if (staggerDir === -1 && !isNorth && hiY < isl.y0 + 2 && hitsNorthLanding(isl, px + w1, px + totalW - 1)) {
+              staggerDir = hitsNorthLanding(isl, px, px + w1 - 1) ? 0 : 1;
+            }
+            y1 = staggerDir === 1 ? hiY : staggerDir === -1 ? loY : baseY;
+            y2 = staggerDir === -1 ? hiY : staggerDir === 1 ? loY : baseY;
+          }
         }
 
         const s1 = random.pick(['red', 'green'] as const);
@@ -970,15 +997,19 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
           random,
         });
 
-        const y1 = staggerDir === 1 ? hiY : baseY;
-        const y2 = staggerDir === -1 ? hiY : baseY;
-
         if (!overlapsReserved(px, y1, px + w1 - 1, y1 + h1.h - 1) &&
             !overlapsReserved(px + w1, y2, px + totalW - 1, y2 + h2.h - 1)) {
           const p1 = stampIslandHouse(h1, px, y1, staggerDir === -1);
           const p2 = stampIslandHouse(h2, px + w1, y2, true);
-          if (staggerDir === 1) {
-            // Right house protrudes south -> bent $5c/$5b flowerbed!
+          if (staggerDir === 2) {
+            // 2-row offset (vanilla Portoa NE): straight $5b flowerbed under left house,
+            // unshadowed left wall on protruding right house!
+            placeFlowersBelow(px, px + w1 - 1, y1 + h1.h, p1, isl);
+            if (random.next() < 0.4) {
+              placeFlowersBelow(px + w1, px + totalW - 1, y2 + h2.h, p2, isl);
+            }
+          } else if (staggerDir === 1) {
+            // Right house protrudes 1 row south -> bent $5c/$5b flowerbed!
             const f1Y = y1 + h1.h;
             const f2Y = y2 + h2.h;
             for (let x = px; x < px + w1 - 1; x++) {
@@ -991,7 +1022,7 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
               if (!p2.some(d => d.dgx === x)) setFlowerIfClear(x, f2Y, 0x5b, isl);
             }
           } else if (staggerDir === -1) {
-            // Left house protrudes south -> h2 leftShadowed + $b3 on protruding row
+            // Left house protrudes 1 row south -> h2 leftShadowed + $b3 on protruding row
             placeFlowersBelow(px, px + w1 - 1, y1 + h1.h, p1, isl);
             if (random.next() < 0.5) {
               placeFlowersBelow(px + w1 + 1, px + totalW - 1, y2 + h2.h, p2, isl);
@@ -1003,9 +1034,9 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         }
       }
 
-      // 2c. Fallback: Single wide double-door house (7..8 tiles wide)
+      // 2c. Fallback: Single wide double-door house (5..8 tiles wide)
       if (!placedPair) {
-        const hw = Math.min(8, Math.max(7, innerW - 1));
+        const hw = Math.min(8, Math.max(5, Math.min(innerW, 7)));
         const house = drawProceduralHouse({
           style: random.pick(['red', 'green'] as const),
           w: hw,
@@ -1023,12 +1054,12 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         }
       }
     } else {
-      // 3 doors on one island: 7-wide double-door house + 4-wide gabled (or 5-wide single)
-      const useGabled = innerW >= 11 && !isNorth && !hitsNorthLanding(isl, innerX0 + 7, innerX0 + 10);
-      const w1 = useGabled ? Math.min(7, innerW - 4) : Math.min(7, innerW - 5);
+      // 3 doors on one island: 5..7-wide double-door house + 4-wide gabled (or 5-wide single)
+      const useGabled = innerW >= 9 && !isNorth && !hitsNorthLanding(isl, innerX0 + Math.min(7, innerW - 4), innerX0 + innerW - 1);
+      const w1 = useGabled ? Math.max(5, Math.min(7, innerW - 4)) : Math.max(5, Math.min(7, innerW - 5));
       const h1 = drawProceduralHouse({
         style: 'red',
-        w: Math.max(6, w1),
+        w: w1,
         roofRows: 2,
         doors: [doors[0], doors[1]],
         leftShadowed: false,
@@ -1045,9 +1076,9 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       });
       if (useGabled) gabledUsed = true;
       const totalW = h1.w + h2.w;
-      const px = Math.max(isl.x0 + 1, innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2));
-      const y2 = useGabled ? Math.max(isl.y0, 23 - h2.h + 1) : Math.max(minTopY, maxBotY - h2.h + 1);
-      const y1 = Math.max(isNorth ? isl.y0 : isl.y0 + 1, y2 + h2.h - h1.h - 1);
+      const px = Math.max(innerX0, innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2));
+      const y2 = useGabled ? Math.max(minTopY, 24 - h2.h + 1) : Math.max(minTopY, maxBotY - h2.h + 1);
+      const y1 = Math.max(minTopY, y2 + h2.h - h1.h - 1);
       const p1 = stampIslandHouse(h1, px, y1, false);
       const p2 = stampIslandHouse(h2, px + h1.w, y2, true);
       if (y1 + h1.h === y2 + h2.h - 1) {

@@ -724,9 +724,6 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
       // Step OUTWARD (west wall narrowed by 1 on this row): $6f + $b9!
       set(ex, y, 0x6f, true);
       if (!blocked[y * W + (ex + 1)] && grid[y * W + (ex + 1)] === 0xb2) set(ex + 1, y, 0xb9, false);
-    } else if (nextW < w) {
-      // Rounded convex corner on the last row of a wider west inset before stepping out!
-      set(ex, y, 0x6f, true);
     } else {
       const flush = isHouseFlushAt('west', y);
       const nextFlush = y < wallEndY && leftW[y + 1] === w && isHouseFlushAt('west', y + 1);
@@ -755,9 +752,6 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
       // Step OUTWARD (east wall narrowed by 1 on this row): $ba + $6e!
       if (!blocked[y * W + (ex - 1)] && grid[y * W + (ex - 1)] === 0xb2) set(ex - 1, y, 0xba, false);
       set(ex, y, 0x6e, true);
-    } else if (nextW < w) {
-      // Rounded convex corner on the last row of a wider east inset before stepping out!
-      set(ex, y, 0x6e, true);
     } else {
       const flush = isHouseFlushAt('east', y);
       const nextFlush = y < wallEndY && rightW[y + 1] === w && isHouseFlushAt('east', y + 1);
@@ -767,6 +761,33 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
       } else {
         set(ex, y, 0x6a, true);
       }
+    }
+  }
+
+  // In Shyron, where no house is tucked directly up against row 15..16 under the upper plateau
+  // cliff, bring the cliff down 1 more row (row 15) with a clean rounded boulder base ($65/$64)
+  // so it never cuts off flat with dark $67/$66 directly over open grass!
+  if (!isZombie) {
+    const westOpen = leftW[16] === 1 && leftW[17] === 1 &&
+      !placedHouses.some(h => h.y <= 16 && h.x < stairX - 1);
+    const eastOpen = rightW[16] === 1 && rightW[17] === 1 &&
+      !placedHouses.some(h => h.y <= 16 && h.x + h.w > stairX + 2);
+    if (westOpen) {
+      for (let x = 0; x < stairX - 1; x++) {
+        set(x, 13, 0x63, true);
+        set(x, 14, 0x63, true);
+        set(x, 15, x === 0 ? 0x63 : 0x65, true);
+      }
+      set(stairX - 1, 15, 0x78, true);
+      set(0, 16, 0x6f, true);
+    }
+    if (eastOpen) {
+      for (let x = stairX + 3; x < W; x++) {
+        set(x, 13, 0x62, true);
+        set(x, 14, 0x62, true);
+        set(x, 15, x === W - 1 ? 0x62 : 0x64, true);
+      }
+      set(W - 1, 16, 0x6e, true);
     }
   }
 
@@ -866,13 +887,11 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
       if (x >= tx - 1 && x <= tx + 2) set(x, H - 3, 0xb2, false);
     }
     for (let x = 0; x < W; x++) {
-      if (x < tx - 2) set(x, H - 2, x < 2 ? 0x63 : 0x61, true);
-      else if (x === tx - 2) set(x, H - 2, 0x6d, true);
+      if (x < tx - 1) set(x, H - 2, x === 0 ? 0x63 : (x === 1 ? 0x6d : 0x61), true);
       else if (x === tx - 1) set(x, H - 2, 0xbb, false);
       else if (x === tx || x === tx + 1) set(x, H - 2, 0xb2, false);
       else if (x === tx + 2) set(x, H - 2, 0xbc, false);
-      else if (x === tx + 3) set(x, H - 2, 0x6c, true);
-      else set(x, H - 2, x >= W - 2 ? 0x62 : 0x60, true);
+      else set(x, H - 2, x === W - 1 ? 0x62 : (x === W - 2 ? 0x6c : 0x60), true);
 
       if (x < tx - 1) set(x, H - 1, 0x63, true);
       else if (x === tx - 1) set(x, H - 1, 0x6b, true);
@@ -883,11 +902,9 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
     // Corner curve above row H-2 if tx is not flush with the wall
     if (tx >= 4) {
       set(0, H - 3, 0x6d, true); set(1, H - 3, 0xbb, false);
-      set(1, H - 2, 0x6d, true);
     }
     if (tx <= W - 6) {
       set(W - 2, H - 3, 0xbc, false); set(W - 1, H - 3, 0x6c, true);
-      set(W - 2, H - 2, 0x6c, true);
     }
     addScreenExit(0x20, bottomEdge({left: tx, width: 2}));
     placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: 0x20, newType: 'edge:bottom'});

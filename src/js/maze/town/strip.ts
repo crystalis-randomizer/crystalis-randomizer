@@ -366,11 +366,15 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
     }
   }
 
-  // Smooth southRimY so adjacent columns never differ by > 1 (guaranteeing clean single-step corners)
+  // Smooth southRimY so adjacent columns never differ by > 1 and no 1-tile valleys occur
+  // (guaranteeing clean single-step corners with no conflicting step-down + step-up on one column)
   for (let pass = 0; pass < 3; pass++) {
     for (let x = westX + 2; x < eastWallX - 1; x++) {
       if (southRimY[x] - southRimY[x - 1] > 1) southRimY[x] = southRimY[x - 1] + 1;
       if (southRimY[x - 1] - southRimY[x] > 1) southRimY[x - 1] = southRimY[x] + 1;
+      if (southRimY[x - 1] < southRimY[x] && southRimY[x + 1] < southRimY[x]) {
+        southRimY[x] = Math.min(southRimY[x - 1], southRimY[x + 1]);
+      }
     }
   }
 
@@ -685,9 +689,9 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
       set(x, rightExitY, 0xb2, false);
       set(x, rightExitY + 1, 0xb2, false);
     }
-    set(eastWallX, rightExitY + 2, 0xbc, true);
-    for (let x = eastWallX + 1; x < W; x++) set(x, rightExitY + 2, 0x60, true);
     const joinY = southRimY[eastWallX - 1];
+    set(eastWallX, rightExitY + 2, joinY > rightExitY + 2 ? 0xbc : 0x60, true);
+    for (let x = eastWallX + 1; x < W; x++) set(x, rightExitY + 2, 0x60, true);
     for (let y = rightExitY + 3; y < H; y++) {
       if (y < joinY) set(eastWallX, y, 0x6a, true);
       else if (y === joinY) set(eastWallX, y, 0x6c, true);
@@ -725,7 +729,10 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
     const prevY = southRimY[x - 1];
     const nextY = southRimY[x + 1];
 
-    if (nextY === ry - 1) {
+    // Note: when rightExitY >= 0, column eastWallX already renders the ($bc, $6c) step-up into
+    // the right-exit cliff rim, so x === eastWallX - 1 must not emit a duplicate ($bc, $6c).
+    const stepUpHandledByEastExit = rightExitY >= 0 && x === eastWallX - 1;
+    if (nextY === ry - 1 && !stepUpHandledByEastExit) {
       // Step UP going left -> right: ($bc at ry-1, $6c at ry)
       set(x, ry - 1, 0xbc, true);
       set(x, ry, 0x6c, true);

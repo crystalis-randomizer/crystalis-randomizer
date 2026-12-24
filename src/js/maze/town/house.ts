@@ -200,7 +200,7 @@ export function drawProceduralHouse(opts: {
       } else if (isRight) {
         set(x, botY, 0x1f);
       } else if (dHere) {
-        set(x, botY, 0xb1);
+        set(x, botY, ruined ? 0xdd : 0xb1);
       } else if (bHere) {
         set(x, botY, 0xdd);
       } else {
@@ -212,7 +212,7 @@ export function drawProceduralHouse(opts: {
       } else if (isRight) {
         set(x, botY, dLeft ? 0x56 : (distressed || ruined ? 0x18 : 0x0c));
       } else if (dHere) {
-        set(x, botY, 0xb1);
+        set(x, botY, ruined ? 0xdd : 0xb1);
       } else if (bHere) {
         set(x, botY, 0xdd);
       } else if (dLeft && dRight) {

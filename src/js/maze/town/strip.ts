@@ -292,19 +292,22 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
   const southRimY = new Int8Array(W).fill(11);
   const midX = Math.floor(W / 2);
 
-  // Pick bottom exit x-coordinates (each width 2, cleanly inside one screen with 3-tile shoulders)
+  // Pick bottom exit x-coordinates (each width 2, cleanly inside one screen with 3-tile shoulders
+  // and >= 2 flat rim tiles clear of any west/east exit's step-down!)
+  const minWestMargin = leftExits.length > 0 ? westX + 7 : westX + 5;
+  const maxEastMargin = rightExits.length > 0 ? eastStartX - 6 : eastStartX - 4;
   const bottomExitXs: number[] = [];
   if (bottomExits.length === 1) {
     const screenPick = isWide ? random.pick([0, 1, 2]) : random.pick([0, 1]);
-    const minGx = Math.max(westX + 5, screenPick * 16 + 3);
-    const maxGx = Math.min(eastStartX - 4, screenPick * 16 + 11);
+    const minGx = Math.max(minWestMargin, screenPick * 16 + 3);
+    const maxGx = Math.min(maxEastMargin, screenPick * 16 + 11);
     if (maxGx < minGx) return undefined;
     bottomExitXs.push(minGx + random.nextInt(maxGx - minGx + 1));
   } else if (bottomExits.length === 2) {
     const scrPair = isWide ? random.pick([[0, 2], [0, 1], [1, 2]]) : [0, 1];
     for (const sc of scrPair) {
-      const minGx = Math.max(westX + 5, sc * 16 + 3);
-      const maxGx = Math.min(W - 6, sc * 16 + 11);
+      const minGx = Math.max(minWestMargin, sc * 16 + 3);
+      const maxGx = Math.min(rightExits.length > 0 ? W - 8 : W - 6, sc * 16 + 11);
       if (maxGx < minGx) return undefined;
       bottomExitXs.push(minGx + random.nextInt(maxGx - minGx + 1));
     }

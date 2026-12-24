@@ -1237,7 +1237,17 @@ export class Metalocation {
     for (const [srcPos, srcType] of this._exits) {
       srcExits.push([srcPos, srcType]);
     }
+    // Sort edge exits before cave/gate/stair exits and before house/fortress doors
+    // so Wild Warp / Town Warp (entrances[0]) always lands at an edge (or cave for Zombie Town).
+    const entrancePriority = (t: ConnectionType): number => {
+      if (t.startsWith('edge:')) return 0;
+      if (t === 'cave' || t === 'gate' || t.startsWith('stair:')) return 1;
+      return 2;
+    };
     srcExits.sort((n1, n2) => {
+      const p1 = entrancePriority(n1[1]);
+      const p2 = entrancePriority(n2[1]);
+      if (p1 !== p2) return p1 - p2;
       if (n1[0] !== n2[0]) return n1[0] - n2[0];
       if (n1[1] !== n2[1]) return n1[1].localeCompare(n2[1]);
       return 0;

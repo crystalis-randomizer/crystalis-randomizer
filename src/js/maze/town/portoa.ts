@@ -9,7 +9,7 @@ import {
   topEdge,
 } from '../../rom/metascreendata';
 import {Pos} from '../../rom/metalocation';
-import {drawProceduralHouse, verifyTownConnectivity} from './house';
+import {drawProceduralHouse, drawProceduralShed, verifyTownConnectivity} from './house';
 import {DrawnHouse, ProceduralDoorSpec, TownBuildParams, TownBuildResult} from './types';
 
 /**
@@ -45,21 +45,27 @@ interface IslandRect {
 }
 
 type SouthConnector = 'causeway_inlet' | 'canal_bridge';
+type PortoaTopology = 'four_quadrant' | 'land_connected' | 'centered_palace';
 
 /**
  * Procedural Canal Town builder for Portoa (32x30, 2x2 screens).
  *
  * Features:
- *  - Grand Palace northern facade & causeway (placed on NW or NE depending on seed & exits).
+ *  - Three distinct macro topologies:
+ *      1. `four_quadrant`: NW or NE Palace + North residential island + SW/SE islands joined by
+ *         either a land causeway with water inlets or a full canal with horizontal timber bridge.
+ *      2. `land_connected`: NW or NE Palace + North & South islands joined by a land isthmus on
+ *         the non-palace side (forming a C-shaped harbor or central neck).
+ *      3. `centered_palace`: Palace centered along the north (`x=8..21` or `10..23`) with a Grand
+ *         Central Landmass below it and flanking West/East islands connected by horizontal bridges.
  *  - Auto-tiled canal islands (`$d5..$da` shores, `$7a/$7b/$7c/$81` retaining walls, `$89` water shadows).
- *  - Exact vertical timber bridges (`$91` top cap, `$90/$db/$d4` span, `$78` bottom cap stopping strictly at land).
- *  - Exact horizontal timber bridges (`$92/$d3` deck stopping strictly at water edge, `$00/$93/$97` west arch & `$00/$89` east shadow).
- *  - Varied island layouts across seeds (causeway + water inlet vs full canal + horizontal bridge,
- *    varying canal widths/positions, NW vs NE palace, shuffled house styles & gabled cottages).
+ *  - Exact vertical & horizontal timber bridges with generous railing clearance.
+ *  - Vertically-staggered house attachments (with left-shadow & bent `$5c/$5b` flowerbeds),
+ *    regular gabled cottages (`style: 'gabled'`), and optional wooden sheds (`shedCount`).
  *  - Supports 4..8 doors (including Palace `fortress` entrance) and 0..1 top, 0..2 bottom, 0..2 left, 0..2 right edge exits.
  */
 export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | undefined {
-  const {W, H, edgeExits, doorSpecs, isWalkable, random} = opts;
+  const {W, H, edgeExits, doorSpecs, shedCount, isWalkable, random} = opts;
   const grid = new Uint8Array(W * H).fill(0x88);
   const blocked = new Uint8Array(W * H).fill(1);
   const landMask = new Uint8Array(W * H);
@@ -96,61 +102,120 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
   const palaceSpec = doorSpecs.find(d => d.origType === 'fortress');
   const houseDoorSpecs = doorSpecs.filter(d => d !== palaceSpec);
 
-  // 1. Choose macro layout: Palace side (NW vs NE), canal geometry, and south connector
-  let palaceOnEast = random.next() < 0.45;
-  if (leftExits.length >= 2 && rightExits.length < 2) palaceOnEast = true;
-  if (rightExits.length >= 2 && leftExits.length < 2) palaceOnEast = false;
+  // 1. Choose macro topology
+  const canUseCentered = leftExits.length <= 1 && rightExits.length <= 1 && houseDoorSpecs.length <= 6;
+  let topology: PortoaTopology;
+  if (canUseCentered) {
+    const r = random.next();
+    topology = r < 0.34 ? 'four_quadrant' : r < 0.68 ? 'land_connected' : 'centered_palace';
+  } else {
+    topology = random.next() < 0.5 ? 'four_quadrant' : 'land_connected';
+  }
 
-  const palX = palaceOnEast ? random.pick([16, 17]) : random.pick([1, 2]);
-  const palCausewayX = palX + 6; // 2-wide causeway at palCausewayX .. palCausewayX + 1
-
-  // North residential island (opposite side from Palace)
-  const northIsl: IslandRect = palaceOnEast
-    ? {
-        x0: random.pick([1, 2]),
-        x1: palX - 2, // 14 or 15
-        y0: topExits.length > 0 ? 3 : random.pick([2, 3]),
-        y1: random.pick([10, 11]),
-      }
-    : {
-        x0: palX + 15, // 16 or 17
-        x1: random.pick([29, 30]),
-        y0: topExits.length > 0 ? 3 : random.pick([2, 3]),
-        y1: random.pick([10, 11]),
-      };
-
-  // South islands (SW and SE)
-  const southConnector: SouthConnector = random.next() < 0.5 ? 'causeway_inlet' : 'canal_bridge';
-  const canalW = southConnector === 'canal_bridge' ? random.pick([2, 3]) : random.pick([2, 3]);
-  const swX0 = leftExits.length > 0 ? 2 : random.pick([2, 3]);
-  const seX1 = rightExits.length > 0 ? 29 : random.pick([28, 29]);
-
-  // Split point between SW and SE islands, leaving balanced widths (>= 11 tiles each)
-  const canalX0 = random.pick([13, 14, 15]);
-  const swX1 = canalX0 - 1;
-  const seX0 = canalX0 + canalW;
-
+  let palaceOnEast = false;
+  let palX = 1;
+  let palCausewayX = 7;
   const palSouthY0 = 16;
-  const nonPalSouthY0 = random.pick([15, 16]);
-  const swY0 = palaceOnEast ? nonPalSouthY0 : palSouthY0;
-  const seY0 = palaceOnEast ? palSouthY0 : nonPalSouthY0;
   const southY1 = 27; // Retaining wall $7a at y=28, water reflection $81 at y=29
 
-  const swIsl: IslandRect = {x0: swX0, x1: swX1, y0: swY0, y1: southY1};
-  const seIsl: IslandRect = {x0: seX0, x1: seX1, y0: seY0, y1: southY1};
-
-  // Fill land mask for the 3 islands
-  fillLand(northIsl.x0, northIsl.y0, northIsl.x1, northIsl.y1);
-  fillLand(swIsl.x0, swIsl.y0, swIsl.x1, swIsl.y1);
-  fillLand(seIsl.x0, seIsl.y0, seIsl.x1, seIsl.y1);
-
-  // If using causeway_inlet, join SW and SE with a land causeway leaving north & south water inlets
+  // Islands (populated per topology)
+  let northIsl: IslandRect | undefined;
+  let swIsl: IslandRect | undefined;
+  let seIsl: IslandRect | undefined;
+  let westIsl: IslandRect | undefined;
+  let centerIsl: IslandRect | undefined;
+  let eastIsl: IslandRect | undefined;
+  let southConnector: SouthConnector = 'canal_bridge';
   let causewayY0 = 19;
   let causewayY1 = 24;
-  if (southConnector === 'causeway_inlet') {
-    causewayY0 = random.pick([19, 20]);
-    causewayY1 = random.pick([23, 24]);
-    fillLand(swIsl.x1 + 1, causewayY0, seIsl.x0 - 1, causewayY1);
+  let isthmusX0 = -1;
+  let isthmusX1 = -1;
+
+  if (topology === 'centered_palace') {
+    // palX in {8, 10} keeps the 2-tile Palace door ($02 $02 at palX+6..palX+7) strictly inside 1 screen!
+    palX = random.pick([8, 10]);
+    palCausewayX = palX + 6;
+    const westClear = palX === 10;
+    const westY0 = westClear
+      ? (topExits.length > 0 ? 3 : random.pick([6, 8, 9]))
+      : 9;
+    const eastY0 = !westClear
+      ? (topExits.length > 0 ? 3 : random.pick([6, 8, 9]))
+      : 9;
+    westIsl = {x0: 2, x1: 8, y0: westY0, y1: southY1};
+    centerIsl = {x0: 11, x1: 20, y0: palSouthY0, y1: southY1};
+    eastIsl = {x0: 23, x1: 29, y0: eastY0, y1: southY1};
+
+    fillLand(westIsl.x0, westIsl.y0, westIsl.x1, westIsl.y1);
+    fillLand(centerIsl.x0, centerIsl.y0, centerIsl.x1, centerIsl.y1);
+    fillLand(eastIsl.x0, eastIsl.y0, eastIsl.x1, eastIsl.y1);
+  } else {
+    palaceOnEast = random.next() < 0.45;
+    if (leftExits.length >= 2 && rightExits.length < 2) palaceOnEast = true;
+    if (rightExits.length >= 2 && leftExits.length < 2) palaceOnEast = false;
+
+    palX = palaceOnEast ? random.pick([16, 17]) : random.pick([1, 2]);
+    palCausewayX = palX + 6;
+
+    // North residential island (y1 >= 11 so vertical bridge $91 cap always has >= 1 clear grass row above it!)
+    const northY0 = topExits.length > 0 ? 3 : random.pick([2, 3]);
+    const northY1 = topology === 'land_connected'
+      ? 11
+      : (topExits.length > 0 ? 12 : random.pick([11, 12]));
+    northIsl = palaceOnEast
+      ? {x0: leftExits.length >= 2 ? 2 : random.pick([1, 2]), x1: palX - 2, y0: northY0, y1: northY1}
+      : {x0: palX + 15, x1: rightExits.length >= 2 ? 29 : random.pick([29, 30]), y0: northY0, y1: northY1};
+
+    // South islands (SW and SE) with generous width so innerW >= 10 supports staggered pairs
+    southConnector = topology === 'land_connected'
+      ? (random.next() < 0.7 ? 'canal_bridge' : 'causeway_inlet')
+      : (random.next() < 0.5 ? 'causeway_inlet' : 'canal_bridge');
+    const canalW = random.pick([2, 2, 3]);
+    const swX0 = 2;
+    const seX1 = 29;
+    const canalX0 = random.pick([14, 15]);
+    const swX1 = canalX0 - 1;
+    const seX0 = canalX0 + canalW;
+
+    const nonPalSouthY0 = northY1 >= 12 ? 16 : 15;
+    const swY0 = palaceOnEast ? nonPalSouthY0 : palSouthY0;
+    const seY0 = palaceOnEast ? palSouthY0 : nonPalSouthY0;
+
+    swIsl = {x0: swX0, x1: swX1, y0: swY0, y1: southY1};
+    seIsl = {x0: seX0, x1: seX1, y0: seY0, y1: southY1};
+
+    fillLand(northIsl.x0, northIsl.y0, northIsl.x1, northIsl.y1);
+    fillLand(swIsl.x0, swIsl.y0, swIsl.x1, swIsl.y1);
+    fillLand(seIsl.x0, seIsl.y0, seIsl.x1, seIsl.y1);
+
+    if (southConnector === 'causeway_inlet') {
+      causewayY0 = random.pick([19, 20]);
+      causewayY1 = random.pick([23, 24]);
+      fillLand(swIsl.x1 + 1, causewayY0, seIsl.x0 - 1, causewayY1);
+    }
+
+    if (topology === 'land_connected') {
+      const southUnderNorth = palaceOnEast ? swIsl : seIsl;
+      const overlapX0 = Math.max(northIsl.x0, southUnderNorth.x0);
+      const overlapX1 = Math.min(northIsl.x1, southUnderNorth.x1);
+      const isthmusW = random.pick([4, 5, 6]);
+      if (random.next() < 0.45) {
+        // Flush with outer edge for a scenic C-shaped harbor!
+        if (palaceOnEast) {
+          isthmusX0 = overlapX0;
+          isthmusX1 = overlapX0 + isthmusW - 1;
+        } else {
+          isthmusX1 = overlapX1;
+          isthmusX0 = overlapX1 - isthmusW + 1;
+        }
+      } else {
+        const minIX = overlapX0 + 2;
+        const maxIX = overlapX1 - isthmusW - 1;
+        isthmusX0 = minIX <= maxIX ? minIX + random.nextInt(maxIX - minIX + 1) : overlapX0;
+        isthmusX1 = isthmusX0 + isthmusW - 1;
+      }
+      fillLand(isthmusX0, northIsl.y1 + 1, isthmusX1, southUnderNorth.y0 - 1);
+    }
   }
 
   // 2. Auto-tile all islands & 2-row south retaining walls ($7a/$7b, $81/$7c)
@@ -192,7 +257,6 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       set(palX + dx, dy, t, !PALACE_WALKABLE.has(t));
     }
   }
-  // Open the landing strip on the southern island where the Palace causeway meets it
   for (let x = palCausewayX - 1; x <= palCausewayX + 2; x++) {
     if (isLand(x, palSouthY0)) set(x, palSouthY0, 0xb2, false);
   }
@@ -215,22 +279,21 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
   }
 
   // 4. Bridge Builders (strictly bounded at shoreline, exact caps/undersides/shadows!)
+  const reservedRects: Array<{x0: number; y0: number; x1: number; y1: number}> = [
+    // Keep Palace causeway landing clear
+    {x0: palCausewayX - 1, y0: palSouthY0, x1: palCausewayX + 2, y1: palSouthY0 + 1},
+  ];
 
-  /**
-   * Draws an exact Portoa vertical timber bridge spanning water from `yTop` (southmost land row
-   * of north island, or `-1` if entering from top screen edge) to `yBot` (northmost land row of
-   * south island, or `H` if exiting bottom screen edge).
-   */
   const drawVerticalBridge = (bx: number, deckW: number, yTop: number, yBot: number) => {
     const rightRailX = bx + deckW + 1;
-    // Top cap row on north island's south edge
     if (yTop >= 0) {
       set(bx, yTop, 0x91, true);
       set(bx + 1, yTop, 0xb6, false);
       for (let x = bx + 2; x <= bx + deckW; x++) set(x, yTop, 0xb2, false);
       set(rightRailX, yTop, 0x91, true);
+      // Reserve 1 full clear grass tile above & diagonally beside $91 top railing caps!
+      reservedRects.push({x0: bx - 1, y0: yTop - 1, x1: rightRailX + 1, y1: yTop});
     }
-    // Bridge span over water (strictly yTop+1 .. yBot-1)
     const spanY0 = Math.max(0, yTop + 1);
     const spanY1 = Math.min(H - 1, yBot - 1);
     for (let y = spanY0; y <= spanY1; y++) {
@@ -241,7 +304,6 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       for (let x = bx + 2; x <= bx + deckW; x++) set(x, y, 0xd4, false);
       set(rightRailX, y, railTile, true);
 
-      // Exact east shadow next to right rail
       const ex = rightRailX + 1;
       if (ex < W) {
         const cur = grid[y * W + ex];
@@ -250,19 +312,14 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         else if (cur === 0x88) set(ex, y, 0x89, true);
       }
     }
-    // Clean landing on south island's north edge (NO $d5 curb, NO $78 overhang!)
     if (yBot < H) {
       for (let x = bx; x <= rightRailX; x++) {
         if (isLand(x, yBot)) set(x, yBot, 0xb2, false);
       }
+      reservedRects.push({x0: bx, y0: yBot, x1: rightRailX, y1: yBot + 1});
     }
   };
 
-  /**
-   * Draws an exact Portoa horizontal timber bridge strictly over water columns `xL .. xR`
-   * at walkable deck rows `by, by + 1` (rails at `by - 1` and `by + 2`, underside at `by + 3`,
-   * reflection at `by + 4`). NEVER overlaps land, houses, or flower hedges!
-   */
   const drawHorizontalBridge = (xL: number, xR: number, by: number) => {
     for (let x = xL; x <= xR; x++) {
       set(x, by - 1, 0x92, true);
@@ -270,12 +327,10 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       set(x, by + 1, 0xd3, false);
       set(x, by + 2, 0x92, true);
 
-      // Underside row (by + 3): $93 arch pillar against east shore, $00 elsewhere
       if (by + 3 < H) {
         const meetsEastLand = x === xR && isLand(xR + 1, by + 3);
         set(x, by + 3, meetsEastLand ? 0x93 : 0x00, true);
       }
-      // Reflection row (by + 4): $97 under $93 arch, $89 shadow east of west cliff, $88 elsewhere
       if (by + 4 < H) {
         const meetsEastCliff = x === xR && (isLand(xR + 1, by + 4) || isLand(xR + 1, by + 3));
         const meetsWestCliff = x === xL && (isLand(xL - 1, by + 4) || isLand(xL - 1, by + 3));
@@ -289,7 +344,6 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       }
     }
 
-    // Open walkable land landings at xL - 1 and xR + 1 (never leave shore curb or obstacle)
     if (xL - 1 >= 0 && isLand(xL - 1, by)) {
       set(xL - 1, by, 0xb2, false);
       if (isLand(xL - 1, by + 1)) set(xL - 1, by + 1, 0xb2, false);
@@ -303,74 +357,95 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     }
   };
 
-  // 4a. Primary vertical bridge connecting North Island to its corresponding South Island
-  const southUnderNorth = palaceOnEast ? swIsl : seIsl;
-  const vBridgeDeckW = random.pick([2, 3, 4]);
-  const vBridgeTotalW = vBridgeDeckW + 2;
-  const vMinX = Math.max(northIsl.x0 + 1, southUnderNorth.x0 + 1);
-  const vMaxX = Math.min(northIsl.x1 - vBridgeTotalW, southUnderNorth.x1 - vBridgeTotalW);
-  const vBridgeX = vMinX <= vMaxX ? vMinX + random.nextInt(vMaxX - vMinX + 1) : vMinX;
-  drawVerticalBridge(vBridgeX, vBridgeDeckW, northIsl.y1, southUnderNorth.y0);
-
-  // 4b. Internal horizontal bridge between SW and SE islands (when southConnector === 'canal_bridge')
-  // Always align at by=24 so the underside ($93/$00 at y=27) & reflection ($97/$89 at y=28)
-  // sit flush with the island south cliff ($7a at y=28) and leave y<=22 clear for houses!
+  // 4a. Internal bridges & reserved corridors
   const hBridgeY = 24;
-  if (southConnector === 'canal_bridge') {
-    drawHorizontalBridge(swIsl.x1 + 1, seIsl.x0 - 1, hBridgeY);
-  }
+  let vBridgeX = -1;
+  let vBridgeTotalW = 0;
 
-  // 4c. Edge Exits (0..1 top, 0..2 bottom, 0..2 left, 0..2 right)
-  const reservedRects: Array<{x0: number; y0: number; x1: number; y1: number}> = [
-    // Keep Palace causeway landing clear
-    {x0: palCausewayX - 1, y0: palSouthY0, x1: palCausewayX + 2, y1: palSouthY0 + 1},
-    // Keep vertical bridge landings clear on both north and south islands
-    {x0: vBridgeX, y0: northIsl.y1 - 1, x1: vBridgeX + vBridgeTotalW - 1, y1: northIsl.y1},
-    {x0: vBridgeX, y0: southUnderNorth.y0, x1: vBridgeX + vBridgeTotalW - 1, y1: southUnderNorth.y0 + 1},
-  ];
-  if (southConnector === 'canal_bridge') {
-    reservedRects.push({
-      x0: swIsl.x1 - 1,
-      y0: hBridgeY - 1,
-      x1: seIsl.x0 + 1,
-      y1: hBridgeY + 2,
-    });
+  if (topology === 'centered_palace') {
+    drawHorizontalBridge(westIsl!.x1 + 1, centerIsl!.x0 - 1, hBridgeY);
+    drawHorizontalBridge(centerIsl!.x1 + 1, eastIsl!.x0 - 1, hBridgeY);
+    reservedRects.push(
+      {x0: westIsl!.x1 - 1, y0: hBridgeY - 1, x1: centerIsl!.x0 + 1, y1: hBridgeY + 2},
+      {x0: centerIsl!.x1 - 1, y0: hBridgeY - 1, x1: eastIsl!.x0 + 1, y1: hBridgeY + 2},
+    );
   } else {
-    reservedRects.push({
-      x0: swIsl.x1,
-      y0: causewayY0,
-      x1: seIsl.x0,
-      y1: causewayY1,
-    });
+    const southUnderNorth = palaceOnEast ? swIsl! : seIsl!;
+    if (topology === 'four_quadrant') {
+      const vBridgeDeckW = random.pick([2, 3, 4]);
+      vBridgeTotalW = vBridgeDeckW + 2;
+      const vMinX = Math.max(northIsl!.x0 + 1, southUnderNorth.x0 + 1);
+      const vMaxX = Math.min(northIsl!.x1 - vBridgeTotalW, southUnderNorth.x1 - vBridgeTotalW);
+      vBridgeX = vMinX <= vMaxX ? vMinX + random.nextInt(vMaxX - vMinX + 1) : vMinX;
+      drawVerticalBridge(vBridgeX, vBridgeDeckW, northIsl!.y1, southUnderNorth.y0);
+    } else {
+      reservedRects.push({
+        x0: isthmusX0,
+        y0: northIsl!.y1,
+        x1: isthmusX1,
+        y1: southUnderNorth.y0,
+      });
+    }
+
+    if (southConnector === 'canal_bridge') {
+      drawHorizontalBridge(swIsl!.x1 + 1, seIsl!.x0 - 1, hBridgeY);
+      reservedRects.push({
+        x0: swIsl!.x1 - 1,
+        y0: hBridgeY - 1,
+        x1: seIsl!.x0 + 1,
+        y1: hBridgeY + 2,
+      });
+    } else {
+      reservedRects.push({
+        x0: swIsl!.x1,
+        y0: causewayY0,
+        x1: seIsl!.x0,
+        y1: causewayY1,
+      });
+    }
   }
 
-  // Top edge exit (0..1) -> vertical bridge from northIsl to y=0
+  // 4b. Edge Exits (0..1 top, 0..2 bottom, 0..2 left, 0..2 right)
   if (topExits.length > 0) {
     const ex = topExits[0];
     const tDeckW = 2;
-    const tbx = Math.max(northIsl.x0 + 1, Math.min(northIsl.x1 - 4, vBridgeX));
-    // Ensure bridge deck (tbx+1, tbx+2) lies cleanly on one 16-tile screen
-    const safeTbx = (tbx + 1) % 16 === 15 ? tbx - 1 : tbx;
-    drawVerticalBridge(safeTbx, tDeckW, -1, northIsl.y0);
+    const topIsl = topology === 'centered_palace'
+      ? (palX === 10 ? westIsl! : eastIsl!)
+      : northIsl!;
+    const preferX = vBridgeX >= 0 ? vBridgeX : topIsl.x0 + Math.floor((topIsl.x1 - topIsl.x0 - 3) / 2);
+    let safeTbx = Math.max(topIsl.x0 + 1, Math.min(topIsl.x1 - 4, preferX));
+    if ((safeTbx + 1) % 16 === 15) safeTbx -= 1;
+    drawVerticalBridge(safeTbx, tDeckW, -1, topIsl.y0);
     const sx = Math.floor((safeTbx + 1) / 16);
     const tx = (safeTbx + 1) % 16;
     addScreenExit(sx, topEdge({left: tx, width: 2}));
     placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: sx, newType: 'edge:top'});
     keyNodes.push({x: safeTbx + 1, y: 2});
-    reservedRects.push({x0: safeTbx, y0: northIsl.y0, x1: safeTbx + 3, y1: northIsl.y0 + 1});
   }
 
-  // Bottom edge exits (0..2) -> vertical bridges from swIsl and/or seIsl to y=H-1
-  const bottomTargets: IslandRect[] =
-    bottomExits.length >= 2 ? [swIsl, seIsl] :
-    bottomExits.length === 1 ? [random.pick([swIsl, seIsl])] : [];
+  const bottomTargets: Array<{isl: IslandRect; scrIdx: number}> = [];
+  if (topology === 'centered_palace') {
+    if (bottomExits.length >= 2) {
+      bottomTargets.push({isl: westIsl!, scrIdx: 0}, {isl: eastIsl!, scrIdx: 1});
+    } else if (bottomExits.length === 1) {
+      bottomTargets.push(random.pick([
+        {isl: westIsl!, scrIdx: 0},
+        {isl: eastIsl!, scrIdx: 1},
+        {isl: centerIsl!, scrIdx: palX === 8 ? 0 : 1},
+      ]));
+    }
+  } else {
+    if (bottomExits.length >= 2) {
+      bottomTargets.push({isl: swIsl!, scrIdx: 0}, {isl: seIsl!, scrIdx: 1});
+    } else if (bottomExits.length === 1) {
+      bottomTargets.push(random.pick([{isl: swIsl!, scrIdx: 0}, {isl: seIsl!, scrIdx: 1}]));
+    }
+  }
   for (let i = 0; i < bottomTargets.length; i++) {
     const ex = bottomExits[i];
-    const isl = bottomTargets[i];
+    const {isl, scrIdx} = bottomTargets[i];
     const bDeckW = 2;
-    // Choose x on this island so deck (bx+1..bx+2) stays strictly within one screen
-    const scrIdx = isl === swIsl ? 0 : 1;
-    const minBx = Math.max(isl.x0 + 2, scrIdx * 16 + 1);
+    const minBx = Math.max(isl.x0 + 1, scrIdx * 16 + 1);
     const maxBx = Math.min(isl.x1 - 4, scrIdx * 16 + 12);
     const bx = minBx <= maxBx ? minBx + random.nextInt(maxBx - minBx + 1) : minBx;
     drawVerticalBridge(bx, bDeckW, isl.y1, H);
@@ -379,71 +454,63 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     addScreenExit(pos, bottomEdge({left: tx, width: 2}));
     placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: pos, newType: 'edge:bottom'});
     keyNodes.push({x: bx + 1, y: H - 2});
-    reservedRects.push({x0: bx, y0: isl.y1 - 1, x1: bx + 3, y1: isl.y1});
   }
 
-  // Left edge exits (0..2) -> horizontal bridges on SW (and NW if 2)
-  const leftBridgeYs: number[] = [];
-  if (leftExits.length === 1) {
-    leftBridgeYs.push(24);
-  } else if (leftExits.length >= 2) {
-    leftBridgeYs.push(6, 24);
-  }
+  const leftBridgeYs = leftExits.length === 1 ? [24] : leftExits.length >= 2 ? [6, 24] : [];
   for (let i = 0; i < leftBridgeYs.length; i++) {
     const ex = leftExits[i];
     const by = leftBridgeYs[i];
     const sy = Math.floor(by / 15);
     const ty = by % 15;
-    if (sy === 0) {
+    if (topology === 'centered_palace') {
+      drawHorizontalBridge(0, westIsl!.x0 - 1, by);
+      reservedRects.push({x0: westIsl!.x0, y0: by - 1, x1: westIsl!.x0 + 1, y1: by + 2});
+    } else if (sy === 0) {
       if (palaceOnEast) {
-        drawHorizontalBridge(0, northIsl.x0 - 1, by);
-        reservedRects.push({x0: northIsl.x0, y0: by - 1, x1: northIsl.x0 + 1, y1: by + 2});
+        drawHorizontalBridge(0, northIsl!.x0 - 1, by);
+        reservedRects.push({x0: northIsl!.x0, y0: by - 1, x1: northIsl!.x0 + 1, y1: by + 2});
       } else {
-        // Open side archway into Palace courtyard if both left & right have 2 exits
         drawHorizontalBridge(0, palX + 2, by);
         set(palX + 3, by, 0xb2, false);
         set(palX + 3, by + 1, 0xb2, false);
       }
     } else {
-      drawHorizontalBridge(0, swIsl.x0 - 1, by);
-      reservedRects.push({x0: swIsl.x0, y0: by - 1, x1: swIsl.x0 + 1, y1: by + 2});
+      drawHorizontalBridge(0, swIsl!.x0 - 1, by);
+      reservedRects.push({x0: swIsl!.x0, y0: by - 1, x1: swIsl!.x0 + 1, y1: by + 2});
     }
     addScreenExit(sy << 4, leftEdge({top: ty, height: 2}));
     placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: sy << 4, newType: 'edge:left'});
     keyNodes.push({x: 1, y: by});
   }
 
-  // Right edge exits (0..2) -> horizontal bridges on SE (and NE if 2)
-  const rightBridgeYs: number[] = [];
-  if (rightExits.length === 1) {
-    rightBridgeYs.push(24);
-  } else if (rightExits.length >= 2) {
-    rightBridgeYs.push(6, 24);
-  }
+  const rightBridgeYs = rightExits.length === 1 ? [24] : rightExits.length >= 2 ? [6, 24] : [];
   for (let i = 0; i < rightBridgeYs.length; i++) {
     const ex = rightExits[i];
     const by = rightBridgeYs[i];
     const sy = Math.floor(by / 15);
     const ty = by % 15;
-    if (sy === 0) {
+    if (topology === 'centered_palace') {
+      drawHorizontalBridge(eastIsl!.x1 + 1, W - 1, by);
+      reservedRects.push({x0: eastIsl!.x1 - 1, y0: by - 1, x1: eastIsl!.x1, y1: by + 2});
+    } else if (sy === 0) {
       if (!palaceOnEast) {
-        drawHorizontalBridge(northIsl.x1 + 1, W - 1, by);
-        reservedRects.push({x0: northIsl.x1 - 1, y0: by - 1, x1: northIsl.x1, y1: by + 2});
+        drawHorizontalBridge(northIsl!.x1 + 1, W - 1, by);
+        reservedRects.push({x0: northIsl!.x1 - 1, y0: by - 1, x1: northIsl!.x1, y1: by + 2});
       } else {
         drawHorizontalBridge(palX + 11, W - 1, by);
         set(palX + 10, by, 0xb2, false);
         set(palX + 10, by + 1, 0xb2, false);
       }
     } else {
-      drawHorizontalBridge(seIsl.x1 + 1, W - 1, by);
-      reservedRects.push({x0: seIsl.x1 - 1, y0: by - 1, x1: seIsl.x1, y1: by + 2});
+      drawHorizontalBridge(seIsl!.x1 + 1, W - 1, by);
+      reservedRects.push({x0: seIsl!.x1 - 1, y0: by - 1, x1: seIsl!.x1, y1: by + 2});
     }
     addScreenExit((sy << 4) | 1, rightEdge({top: ty, height: 2}));
     placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: (sy << 4) | 1, newType: 'edge:right'});
     keyNodes.push({x: W - 2, y: by});
   }
 
-  // 5. Partition house doors across the 3 islands (North, SW, SE) & stamp houses!
+  // 5. Partition house doors across islands & stamp houses!
   const overlapsReserved = (x0: number, y0: number, x1: number, y1: number) => {
     for (const r of reservedRects) {
       if (x0 <= r.x1 && x1 >= r.x0 && y0 <= r.y1 && y1 >= r.y0) return true;
@@ -464,7 +531,6 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         set(px + rx, py + ry, t, true);
       }
     }
-    // Right-side drop shadow: $b3 on grass, $d7 on east shore, $89 on water!
     if (paintRightShadow) {
       const sx = px + house.w;
       for (let ry = house.shadowStartRow; ry < house.h; ry++) {
@@ -505,22 +571,13 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     return out;
   };
 
-  // Distribute house doors across [northIsl, swIsl, seIsl]
-  // Each island can comfortably hold 1..3 doors (e.g. 2 houses or 1 double + 1 single/gabled)
-  const shuffledDoors = random.shuffle([...houseDoorSpecs]);
-  const islandDoorBuckets: [ProceduralDoorSpec[], ProceduralDoorSpec[], ProceduralDoorSpec[]] = [
-    [], [], [],
-  ];
-  // Give each island at least 1 door first (if enough doors), then distribute remaining
-  const initOrder = random.shuffle([0, 1, 2]);
-  for (const idx of initOrder) {
-    if (shuffledDoors.length > 0) islandDoorBuckets[idx].push(shuffledDoors.shift()!);
-  }
-  while (shuffledDoors.length > 0) {
-    const cands = [0, 1, 2].filter(i => islandDoorBuckets[i].length < 3);
-    if (cands.length === 0) return undefined;
-    islandDoorBuckets[random.pick(cands)].push(shuffledDoors.shift()!);
-  }
+  const setFlowerIfClear = (x: number, y: number, tile: number, isl: IslandRect) => {
+    if (y > isl.y1 - 1 || x <= isl.x0 || x >= isl.x1) return;
+    if (overlapsReserved(x, y, x, y)) return;
+    if (!blocked[y * W + x] && grid[y * W + x] === 0xb2) {
+      set(x, y, tile, true);
+    }
+  };
 
   const placeFlowersBelow = (
     x0: number,
@@ -529,29 +586,80 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     doors: Array<{dgx: number; dgy: number}>,
     isl: IslandRect,
   ) => {
-    if (fy > isl.y1 - 1) return;
     for (let x = x0; x <= x1; x++) {
       if (doors.some(d => d.dgx === x)) continue;
-      if (x <= isl.x0 || x >= isl.x1) continue;
-      if (overlapsReserved(x, fy, x, fy)) continue;
-      if (!blocked[fy * W + x] && grid[fy * W + x] === 0xb2) {
-        set(x, fy, 0x5b, true);
-      }
+      setFlowerIfClear(x, fy, 0x5b, isl);
     }
   };
 
-  // Helper to place 1..3 doors on a given island
-  const islands: Array<{isl: IslandRect; isNorth: boolean; doors: ProceduralDoorSpec[]}> = [
-    {isl: northIsl, isNorth: true, doors: islandDoorBuckets[0]},
-    {isl: swIsl, isNorth: false, doors: islandDoorBuckets[1]},
-    {isl: seIsl, isNorth: false, doors: islandDoorBuckets[2]},
-  ];
+  // Build island descriptors for door distribution
+  interface IslandSlot {
+    isl: IslandRect;
+    isNorth: boolean;
+    isFlank: boolean; // tall 7-wide flanking island in centered_palace
+    maxDoors: number;
+    doors: ProceduralDoorSpec[];
+    hasShed?: boolean;
+    shedDoor?: ProceduralDoorSpec;
+  }
 
-  // Track bridge/causeway x-spans landing on the north edge of each southern island so
-  // walk-behind roofs NEVER sit directly below a bridge/causeway landing!
+  const slots: IslandSlot[] = topology === 'centered_palace'
+    ? [
+        {isl: westIsl!, isNorth: false, isFlank: true, maxDoors: 2, doors: []},
+        {isl: centerIsl!, isNorth: false, isFlank: false, maxDoors: 2, doors: []},
+        {isl: eastIsl!, isNorth: false, isFlank: true, maxDoors: 2, doors: []},
+      ]
+    : [
+        {isl: northIsl!, isNorth: true, isFlank: false, maxDoors: 3, doors: []},
+        {isl: swIsl!, isNorth: false, isFlank: false, maxDoors: 3, doors: []},
+        {isl: seIsl!, isNorth: false, isFlank: false, maxDoors: 3, doors: []},
+      ];
+
+  // Handle explicit shedCount (0 or 1)
+  const shuffledDoors = random.shuffle([...houseDoorSpecs]);
+  const wantShed = shedCount != null && shedCount > 0 && shuffledDoors.length >= 2;
+  if (wantShed) {
+    const shedIdx = shuffledDoors.findIndex(d => !d.signTile);
+    const shedDoor = shedIdx >= 0 ? shuffledDoors.splice(shedIdx, 1)[0] : shuffledDoors.pop()!;
+    const hostDoor = shuffledDoors.pop()!;
+    const shedEligible = slots.filter(s => (s.isl.x1 - s.isl.x0 - 1) >= 8 && s.maxDoors >= 2);
+    if (shedEligible.length > 0) {
+      const target = random.pick(shedEligible);
+      target.hasShed = true;
+      target.shedDoor = shedDoor;
+      target.doors.push(hostDoor);
+    } else {
+      shuffledDoors.push(hostDoor, shedDoor);
+    }
+  }
+
+  // Give each empty island at least 1 door first, then distribute remaining
+  const emptyOrder = random.shuffle(slots.filter(s => s.doors.length === 0));
+  for (const s of emptyOrder) {
+    if (shuffledDoors.length > 0) s.doors.push(shuffledDoors.shift()!);
+  }
+  while (shuffledDoors.length > 0) {
+    const cands = slots.filter(s => {
+      const used = s.doors.length + (s.hasShed ? 1 : 0);
+      return used < s.maxDoors && !s.hasShed;
+    });
+    if (cands.length === 0) return undefined;
+    random.pick(cands).doors.push(shuffledDoors.shift()!);
+  }
+
+  // Track north bridge/causeway/isthmus landing columns on south islands
   const landingColsFor = (isl: IslandRect): {x0: number; x1: number} | undefined => {
+    if (topology === 'centered_palace') {
+      if (isl === centerIsl) return {x0: palCausewayX - 1, x1: palCausewayX + 2};
+      return undefined;
+    }
     if (isl === northIsl) return undefined;
-    if (isl === southUnderNorth) return {x0: vBridgeX, x1: vBridgeX + vBridgeTotalW - 1};
+    const southUnderNorth = palaceOnEast ? swIsl! : seIsl!;
+    if (isl === southUnderNorth) {
+      return topology === 'land_connected'
+        ? {x0: isthmusX0, x1: isthmusX1}
+        : {x0: vBridgeX, x1: vBridgeX + vBridgeTotalW - 1};
+    }
     return {x0: palCausewayX - 1, x1: palCausewayX + 2};
   };
   const hitsNorthLanding = (isl: IslandRect, x0: number, x1: number): boolean => {
@@ -562,37 +670,158 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
 
   let gabledUsed = false;
 
-  for (const {isl, isNorth, doors} of islands) {
-    if (doors.length === 0) continue;
+  for (const slot of slots) {
+    const {isl, isNorth, isFlank, doors} = slot;
+    if (doors.length === 0 && !slot.hasShed) continue;
 
-    // Usable horizontal span inside the island (leave 1 tile margin on west & east shore)
     const innerX0 = isl.x0 + 1;
     const innerX1 = isl.x1 - 1;
     const innerW = innerX1 - innerX0 + 1;
 
-    // Target bottom row of facade so there are always >= 2 walkable promenade rows below
-    // (and clear of horizontal bridge top rail $92 at y=23 -> facade bottom <= 22 on canal_bridge)
+    // Leave >= 1 full clear grass row above vertical bridge $91 caps on northIsl!
+    const northMargin = topology === 'four_quadrant' ? 3 : 2;
     const maxBotY = isNorth
-      ? isl.y1 - 2
-      : (southConnector === 'canal_bridge' ? Math.min(isl.y1 - 4, hBridgeY - 2) : Math.min(isl.y1 - 3, 23));
-    const minTopY = isNorth ? 1 : isl.y0 + 2;
+      ? isl.y1 - northMargin
+      : Math.min(isl.y1 - 4, 23);
+    const minTopY = isNorth ? isl.y0 : isl.y0 + 2;
 
+    // Case 0: Host + Wooden Shed (when shedCount > 0)
+    if (slot.hasShed && slot.shedDoor && doors.length >= 1) {
+      const hostW = Math.min(6, Math.max(5, innerW - 3));
+      const host = drawProceduralHouse({
+        style: random.pick(['red', 'green'] as const),
+        w: hostW,
+        roofRows: 2,
+        doors: [doors[0]],
+        leftShadowed: false,
+        stoneFoundation: random.next() < 0.35,
+        distressed: random.next() < 0.35,
+        random,
+      });
+      const shed = drawProceduralShed(slot.shedDoor);
+      const totalW = host.w + shed.w;
+      const px = innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2);
+      const hostY = Math.max(isNorth ? isl.y0 + 1 : minTopY, maxBotY - host.h + 1);
+      const shedY = Math.max(isl.y0, hostY + host.h - shed.h - 1);
+
+      const pHost = stampIslandHouse(host, px, hostY, true);
+      const fx = px + totalW;
+      const shedTopTile = grid[shedY * W + fx];
+      const useFlushFence = fx <= innerX1 && !blocked[shedY * W + fx] &&
+        (shedTopTile === 0xb2 || shedTopTile === 0xd5) &&
+        !overlapsReserved(fx, shedY, fx, hostY + host.h);
+      stampIslandHouse(shed, px + host.w, shedY, !useFlushFence);
+
+      if (useFlushFence) {
+        for (let fy = Math.max(isl.y0 + 1, shedY); fy <= Math.min(isl.y1 - 1, hostY + host.h); fy++) {
+          if (blocked[fy * W + fx] || overlapsReserved(fx, fy, fx, fy)) continue;
+          const isShedWallRow = fy >= shedY + 3 && fy <= shedY + 5;
+          set(fx, fy, isShedWallRow ? 0x7f : 0x3d, true);
+        }
+      }
+      placeFlowersBelow(px, px + host.w - 1, hostY + host.h, pHost, isl);
+      continue;
+    }
+
+    // Case 1: Tall flanking islands in centered_palace (innerW = 5, tall y0..27)
+    if (isFlank) {
+      if (doors.length === 1) {
+        const useGabled = !gabledUsed && random.next() < 0.7;
+        if (useGabled) {
+          gabledUsed = true;
+          const gabled = drawProceduralHouse({
+            style: 'gabled',
+            w: 4,
+            doors: [doors[0]],
+            leftShadowed: false,
+            distressed: random.next() < 0.35,
+            random,
+          });
+          const px = innerX0 + random.pick([0, 1]);
+          const py = Math.max(isl.y0 + 1, Math.min(22 - gabled.h + 1, random.pick([13, 14, 15])));
+          const placed = stampIslandHouse(gabled, px, py, true);
+          if (random.next() < 0.65) placeFlowersBelow(px, px + gabled.w - 1, py + gabled.h, placed, isl);
+        } else {
+          const house = drawProceduralHouse({
+            style: random.pick(['red', 'green'] as const),
+            w: 5,
+            roofRows: 2,
+            doors: [doors[0]],
+            leftShadowed: false,
+            stoneFoundation: random.next() < 0.35,
+            distressed: random.next() < 0.35,
+            random,
+          });
+          const py = Math.max(isl.y0 + 2, random.pick([15, 16, 17]));
+          const placed = stampIslandHouse(house, innerX0, py, true);
+          if (random.next() < 0.65) placeFlowersBelow(innerX0, innerX0 + house.w - 1, py + house.h, placed, isl);
+        }
+      } else {
+        // 2 doors stacked vertically on a tall flank island!
+        const topGabled = !gabledUsed && isl.y0 <= 9 && random.next() < 0.75;
+        const topHouse = topGabled
+          ? drawProceduralHouse({
+              style: 'gabled',
+              w: 4,
+              doors: [doors[0]],
+              leftShadowed: false,
+              distressed: random.next() < 0.35,
+              random,
+            })
+          : drawProceduralHouse({
+              style: random.pick(['red', 'green'] as const),
+              w: 5,
+              roofRows: 2,
+              doors: [doors[0]],
+              leftShadowed: false,
+              stoneFoundation: random.next() < 0.35,
+              random,
+            });
+        if (topGabled) gabledUsed = true;
+        const topX = topGabled ? innerX0 + random.pick([0, 1]) : innerX0;
+        const topY = topGabled
+          ? Math.max(isl.y0, isl.y0 <= 6 ? 7 : isl.y0)
+          : Math.max(isl.y0 + 1, isl.y0 <= 6 ? 7 : 9);
+        const pTop = stampIslandHouse(topHouse, topX, topY, true);
+        if (topY + topHouse.h <= 15) {
+          placeFlowersBelow(topX, topX + topHouse.w - 1, topY + topHouse.h, pTop, isl);
+        }
+
+        const botHouse = drawProceduralHouse({
+          style: random.pick(['red', 'green'] as const),
+          w: 5,
+          roofRows: 2,
+          doors: [doors[1]],
+          leftShadowed: false,
+          distressed: random.next() < 0.35,
+          random,
+        });
+        const botY = Math.max(topY + topHouse.h + (topGabled ? 1 : 2), 17);
+        const pBot = stampIslandHouse(botHouse, innerX0, botY, true);
+        if (botY + botHouse.h <= 23) {
+          placeFlowersBelow(innerX0, innerX0 + botHouse.w - 1, botY + botHouse.h, pBot, isl);
+        }
+      }
+      continue;
+    }
+
+    // Case 2: Standard wide islands (northIsl, swIsl, seIsl, centerIsl)
     if (doors.length === 1) {
-      // Single house: either standalone 4-wide gabled cottage (if clear of north landing!) OR red/green (5..7)
       let placedSingle = false;
-      if (!isNorth && !gabledUsed && random.next() < 0.55) {
+      const canStandaloneGabled = (!isNorth || (isl.y0 <= 2 && isl.y1 >= 12 && topExits.length === 0));
+      if (canStandaloneGabled && !gabledUsed && random.next() < 0.65) {
         const gabled = drawProceduralHouse({
           style: 'gabled',
           w: 4,
           doors: [doors[0]],
-          leftShadowed: false, // ALWAYS unshadowed when standalone!
+          leftShadowed: false,
           distressed: random.next() < 0.35,
           random,
         });
-        const gy = Math.max(isl.y0, maxBotY - gabled.h + 1);
+        const gy = isNorth ? isl.y0 : Math.max(isl.y0, Math.min(23 - gabled.h + 1, maxBotY - gabled.h + 1));
         const gxCands: number[] = [];
-        for (let px = innerX0; px + gabled.w <= innerX1; px++) {
-          if (gy < isl.y0 + 2 && hitsNorthLanding(isl, px, px + gabled.w - 1)) continue;
+        for (let px = innerX0; px + gabled.w <= innerX1 + 1; px++) {
+          if (!isNorth && gy < isl.y0 + 2 && hitsNorthLanding(isl, px, px + gabled.w - 1)) continue;
           if (!overlapsReserved(px, gy, px + gabled.w - 1, gy + gabled.h - 1)) gxCands.push(px);
         }
         if (gxCands.length > 0) {
@@ -618,8 +847,8 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         });
         const py = Math.max(minTopY, maxBotY - house.h + 1);
         const xCands: number[] = [];
-        for (let px = innerX0; px + house.w <= innerX1; px++) {
-          if (!overlapsReserved(px, py, px + house.w, py + house.h)) xCands.push(px);
+        for (let px = innerX0; px + house.w <= innerX1 + 1; px++) {
+          if (!overlapsReserved(px, py, px + house.w - 1, py + house.h - 1)) xCands.push(px);
         }
         const px = xCands.length > 0
           ? random.pick(xCands)
@@ -630,19 +859,24 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         }
       }
     } else if (doors.length === 2) {
-      // Two doors: flush pair (red/green + gabled, or staggered red/green) OR 7..8-wide double-door house!
-      const canPairGabled = !isNorth && !gabledUsed && innerW >= 9 && (isl.y1 - 3 - isl.y0 + 1 >= 8);
+      const canPairGabled = !isNorth && !gabledUsed && innerW >= 9;
       const canPairTwo = innerW >= 10;
-
       let placedPair = false;
-      if (canPairGabled && random.next() < 0.7) {
+
+      // 2a. Attached Host + Gabled Cottage (staggered by 1 row!)
+      if (canPairGabled && random.next() < 0.85) {
         const leftW = Math.min(6, Math.max(5, innerW - 4));
         const totalW = leftW + 4;
-        const px = innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2);
-        const gabledX0 = px + leftW;
-        // Only place gabled on the right if gabled's top (isl.y0) doesn't sit under the north bridge landing!
-        if (!hitsNorthLanding(isl, gabledX0, gabledX0 + 3)) {
-          gabledUsed = true;
+        const pxCands: number[] = [];
+        for (let candPx = innerX0; candPx + totalW <= innerX1 + 1; candPx++) {
+          if (!hitsNorthLanding(isl, candPx + leftW, candPx + totalW - 1)) pxCands.push(candPx);
+        }
+        if (pxCands.length > 0) {
+          const px = random.pick(pxCands);
+          const gabledX0 = px + leftW;
+          // Vanilla Portoa SE style (host protrudes 1 row south, gabled leftShadowed) when isl.y0 <= 15,
+          // OR Leaf SW style (gabled protrudes 1 row south, unshadowed + bent $5c/$5b flowers)!
+          const hostProtrudesSouth = isl.y0 <= 15 && random.next() < 0.55;
           const host = drawProceduralHouse({
             style: random.pick(['red', 'green'] as const),
             w: leftW,
@@ -652,8 +886,6 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
             stoneFoundation: random.next() < 0.4,
             random,
           });
-          // Host protrudes 1 row further south -> gabled is leftShadowed (like vanilla Portoa SE!)
-          const hostProtrudesSouth = true;
           const gabled = drawProceduralHouse({
             style: 'gabled',
             w: 4,
@@ -662,58 +894,117 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
             distressed: random.next() < 0.35,
             random,
           });
-          const hostBot = Math.min(isl.y1 - 3, Math.max(maxBotY, isl.y0 + 7));
-          const gabledBot = hostBot - 1;
+          const hostBot = hostProtrudesSouth ? 23 : 22;
+          const gabledBot = hostProtrudesSouth ? 22 : 23;
           const hostY = hostBot - host.h + 1;
           const gabledY = gabledBot - gabled.h + 1;
 
-          if (hostY >= minTopY && gabledY >= isl.y0) {
-            const p1 = stampIslandHouse(host, px, hostY, false);
-            stampIslandHouse(gabled, gabledX0, gabledY, true);
-            if (random.next() < 0.5) {
-              placeFlowersBelow(px, px + host.w - 1, hostY + host.h, p1, isl);
+          if (hostY >= isl.y0 + 1 && gabledY >= isl.y0 &&
+              !overlapsReserved(px, hostY, px + leftW - 1, hostBot) &&
+              !overlapsReserved(gabledX0, gabledY, gabledX0 + 3, gabledBot)) {
+            gabledUsed = true;
+            const p1 = stampIslandHouse(host, px, hostY, hostProtrudesSouth);
+            const p2 = stampIslandHouse(gabled, gabledX0, gabledY, true);
+            if (hostProtrudesSouth) {
+              if (random.next() < 0.6) placeFlowersBelow(px, px + host.w - 1, hostY + host.h, p1, isl);
+            } else {
+              // Bent $5c/$5b flowerbed wrapping around protruding gabled house!
+              const hBotF = hostY + host.h;
+              const gBotF = gabledY + gabled.h;
+              for (let x = px; x < px + host.w - 1; x++) {
+                if (!p1.some(d => d.dgx === x)) setFlowerIfClear(x, hBotF, 0x5b, isl);
+              }
+              if (!p1.some(d => d.dgx === px + host.w - 1)) {
+                setFlowerIfClear(px + host.w - 1, hBotF, 0x5c, isl);
+              }
+              for (let x = px + host.w - 1; x < px + totalW; x++) {
+                if (!p2.some(d => d.dgx === x)) setFlowerIfClear(x, gBotF, 0x5b, isl);
+              }
             }
             placedPair = true;
           }
         }
       }
 
-      if (!placedPair && canPairTwo && random.next() < 0.65) {
-        // Staggered pair of 5..6-wide houses (like vanilla Portoa NE island!)
+      // 2b. Attached pair of red/green houses — strongly prefer vertically staggered (~75%)!
+      if (!placedPair && canPairTwo && random.next() < 0.8) {
         const w1 = Math.min(6, Math.floor(innerW / 2));
         const w2 = Math.min(6, innerW - w1);
+        const totalW = w1 + w2;
+        const px = innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2);
+
+        // Decide stagger: ~75% staggered (+/-1 row), ~25% flush (0)
+        // dir = +1 -> right protrudes 1 row south (h1 higher, bent $5c/$5b flowerbed)
+        // dir = -1 -> left protrudes 1 row south (h2 higher, h2 leftShadowed: true!)
+        let staggerDir = random.next() < 0.78 ? (random.next() < 0.55 ? 1 : -1) : 0;
+        const baseY = Math.max(minTopY, maxBotY - 6 + 1);
+        const hiY = baseY - 1;
+        const minAllowedHiY = isNorth ? isl.y0 : isl.y0 + 1;
+
+        if (hiY < minAllowedHiY) {
+          staggerDir = 0;
+        } else if (staggerDir === 1 && !isNorth && hitsNorthLanding(isl, px, px + w1 - 1)) {
+          staggerDir = hitsNorthLanding(isl, px + w1, px + totalW - 1) ? 0 : -1;
+        } else if (staggerDir === -1 && !isNorth && hitsNorthLanding(isl, px + w1, px + totalW - 1)) {
+          staggerDir = hitsNorthLanding(isl, px, px + w1 - 1) ? 0 : 1;
+        }
+
+        const s1 = random.pick(['red', 'green'] as const);
+        const s2 = random.next() < 0.55 ? (s1 === 'red' ? 'green' : 'red') : s1;
         const h1 = drawProceduralHouse({
-          style: random.pick(['red', 'green'] as const),
+          style: s1,
           w: w1,
           roofRows: 2,
           doors: [doors[0]],
           leftShadowed: false,
-          stoneFoundation: random.next() < 0.5,
+          stoneFoundation: random.next() < 0.45,
           random,
         });
         const h2 = drawProceduralHouse({
-          style: random.pick(['red', 'green'] as const),
+          style: s2,
           w: w2,
           roofRows: 2,
           doors: [doors[1]],
-          leftShadowed: false,
+          leftShadowed: staggerDir === -1,
           distressed: random.next() < 0.4,
           random,
         });
-        const totalW = h1.w + h2.w;
-        const px = innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2);
-        const y2 = Math.max(minTopY, maxBotY - h2.h + 1);
-        const stagger = isNorth ? random.pick([1, 2]) : (hitsNorthLanding(isl, px, px + h1.w - 1) ? 0 : 1);
-        const y1 = Math.max(isNorth ? 1 : minTopY, y2 - stagger);
 
-        const p1 = stampIslandHouse(h1, px, y1, false);
-        stampIslandHouse(h2, px + h1.w, y2, true);
-        placeFlowersBelow(px, px + h1.w - 1, y1 + h1.h, p1, isl);
-        placedPair = true;
+        const y1 = staggerDir === 1 ? hiY : baseY;
+        const y2 = staggerDir === -1 ? hiY : baseY;
+
+        if (!overlapsReserved(px, y1, px + w1 - 1, y1 + h1.h - 1) &&
+            !overlapsReserved(px + w1, y2, px + totalW - 1, y2 + h2.h - 1)) {
+          const p1 = stampIslandHouse(h1, px, y1, staggerDir === -1);
+          const p2 = stampIslandHouse(h2, px + w1, y2, true);
+          if (staggerDir === 1) {
+            // Right house protrudes south -> bent $5c/$5b flowerbed!
+            const f1Y = y1 + h1.h;
+            const f2Y = y2 + h2.h;
+            for (let x = px; x < px + w1 - 1; x++) {
+              if (!p1.some(d => d.dgx === x)) setFlowerIfClear(x, f1Y, 0x5b, isl);
+            }
+            if (!p1.some(d => d.dgx === px + w1 - 1)) {
+              setFlowerIfClear(px + w1 - 1, f1Y, 0x5c, isl);
+            }
+            for (let x = px + w1 - 1; x < px + totalW; x++) {
+              if (!p2.some(d => d.dgx === x)) setFlowerIfClear(x, f2Y, 0x5b, isl);
+            }
+          } else if (staggerDir === -1) {
+            // Left house protrudes south -> h2 leftShadowed + $b3 on protruding row
+            placeFlowersBelow(px, px + w1 - 1, y1 + h1.h, p1, isl);
+            if (random.next() < 0.5) {
+              placeFlowersBelow(px + w1 + 1, px + totalW - 1, y2 + h2.h, p2, isl);
+            }
+          } else {
+            placeFlowersBelow(px, px + totalW - 1, y1 + h1.h, [...p1, ...p2], isl);
+          }
+          placedPair = true;
+        }
       }
 
+      // 2c. Fallback: Single wide double-door house (7..8 tiles wide)
       if (!placedPair) {
-        // Single wide double-door house (7..8 tiles wide)
         const hw = Math.min(8, Math.max(7, innerW - 1));
         const house = drawProceduralHouse({
           style: random.pick(['red', 'green'] as const),
@@ -752,22 +1043,37 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
         leftShadowed: false,
         random,
       });
+      if (useGabled) gabledUsed = true;
       const totalW = h1.w + h2.w;
       const px = Math.max(isl.x0 + 1, innerX0 + Math.floor(Math.max(0, innerW - totalW) / 2));
-      const y2 = Math.max(useGabled ? isl.y0 : minTopY, maxBotY - h2.h + 1);
-      const y1 = Math.max(isNorth ? 1 : minTopY, y2 - (useGabled ? 0 : 1));
-      stampIslandHouse(h1, px, y1, false);
-      stampIslandHouse(h2, px + h1.w, y2, true);
+      const y2 = useGabled ? Math.max(isl.y0, 23 - h2.h + 1) : Math.max(minTopY, maxBotY - h2.h + 1);
+      const y1 = Math.max(isNorth ? isl.y0 : isl.y0 + 1, y2 + h2.h - h1.h - 1);
+      const p1 = stampIslandHouse(h1, px, y1, false);
+      const p2 = stampIslandHouse(h2, px + h1.w, y2, true);
+      if (y1 + h1.h === y2 + h2.h - 1) {
+        const f1Y = y1 + h1.h;
+        for (let x = px; x < px + h1.w - 1; x++) {
+          if (!p1.some(d => d.dgx === x)) setFlowerIfClear(x, f1Y, 0x5b, isl);
+        }
+        if (!p1.some(d => d.dgx === px + h1.w - 1)) {
+          setFlowerIfClear(px + h1.w - 1, f1Y, 0x5c, isl);
+        }
+        for (let x = px + h1.w - 1; x < px + totalW; x++) {
+          if (!p2.some(d => d.dgx === x)) setFlowerIfClear(x, y2 + h2.h, 0x5b, isl);
+        }
+      }
     }
   }
 
   // 6. Authentic Portoa Shoreline Trim (fences $3d, flower hedge $5c/$5d, bordered meadows $bd..$c2, well $3c)
-  // 6a. West flower hedge ($5c/$5d) along SW island's west rim (like vanilla Portoa!)
+  // 6a. West flower hedge ($5c/$5d) along westmost south island rim (like vanilla Portoa!)
+  const westRimIsl = topology === 'centered_palace' ? westIsl! : swIsl!;
   if (random.next() < 0.75) {
-    const hedgeX = swIsl.x0;
-    const stopY = leftExits.length > 0 ? 23 : swIsl.y1 - 1;
+    const hedgeX = westRimIsl.x0;
+    const startY = topology === 'centered_palace' ? Math.max(westRimIsl.y0 + 1, 15) : westRimIsl.y0;
+    const stopY = leftExits.length > 0 ? 23 : westRimIsl.y1 - 1;
     let runStart = -1;
-    for (let y = swIsl.y0; y <= stopY; y++) {
+    for (let y = startY; y <= stopY; y++) {
       const ok = !blocked[y * W + hedgeX] && (grid[y * W + hedgeX] === 0xd9 || grid[y * W + hedgeX] === 0xd8) &&
         !overlapsReserved(hedgeX, y, hedgeX, y);
       if (ok) {
@@ -793,7 +1099,6 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     const flush = () => {
       if (run.length >= 3) {
         if (breakLongRuns && run.length >= 8) {
-          // Leave a scenic 2-tile promenade gap in the middle like vanilla Portoa SE!
           const mid = Math.floor(run.length / 2);
           for (let i = 0; i < run.length; i++) {
             if (i === mid || i === mid + 1) continue;
@@ -816,15 +1121,24 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
     }
     flush();
   };
-  addRimFences(northIsl, false);
-  if (random.next() < 0.75) addRimFences(seIsl, true);
-  if (random.next() < 0.5) addRimFences(swIsl, true);
+  if (topology === 'centered_palace') {
+    if (random.next() < 0.8) addRimFences(centerIsl!, true);
+    if (random.next() < 0.7) addRimFences(westIsl!, false);
+    if (random.next() < 0.7) addRimFences(eastIsl!, false);
+  } else {
+    addRimFences(northIsl!, false);
+    if (random.next() < 0.75) addRimFences(seIsl!, true);
+    if (random.next() < 0.5) addRimFences(swIsl!, true);
+  }
 
-  // 6c. Portoa well ($3c + $c2) inside a cozy bordered meadow ($be/$bd/$bf/$c0/$c1) on a southern island
-  const wellIsland = random.pick([swIsl, seIsl]);
+  // 6c. Portoa well ($3c + $c2) inside a cozy bordered meadow ($be/$bd/$bf/$c0/$c1)
+  const wellCandidates = topology === 'centered_palace'
+    ? [centerIsl!, westIsl!, eastIsl!]
+    : [swIsl!, seIsl!];
+  const wellIsland = random.pick(wellCandidates);
   const wellCands: Array<{x: number; y: number}> = [];
-  for (let y = wellIsland.y0 + 5; y <= wellIsland.y1 - 2; y++) {
-    for (let x = wellIsland.x0 + 2; x <= wellIsland.x1 - 3; x++) {
+  for (let y = wellIsland.y0 + 4; y <= wellIsland.y1 - 2; y++) {
+    for (let x = wellIsland.x0 + 2; x <= wellIsland.x1 - 2; x++) {
       let ok = true;
       for (let dy = -1; dy <= 1 && ok; dy++) {
         for (let dx = -1; dx <= 1 && ok; dx++) {

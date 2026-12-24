@@ -69,7 +69,8 @@ export function drawProceduralHouse(opts: {
   const set = (x: number, y: number, t: number) => { tiles[y * w + x] = t; };
 
   // 1. Roof crest (row 0) & slope (rows 1..roofRows)
-  const useChimney = (opts.chimney ?? (style === 'red')) && style === 'red' && w >= 5 && !ruined;
+  const useChimney = (opts.chimney ?? (style === 'red' && (!ruined || random.next() < 0.65))) &&
+    style === 'red' && w >= 5;
   const chimX = useChimney ? w - 2 : -1;
   const crestTile = style === 'green' ? 0xe0 : (random.next() < 0.5 ? 0xe1 : 0xa3);
   const slopeTile = style === 'green' ? 0x35 : 0xa4;
@@ -100,8 +101,12 @@ export function drawProceduralHouse(opts: {
     doorAt.set(dx, doors[0]);
     placedDoors.push({x: dx, y: h - 1, spec: doors[0]});
   } else if (doors.length >= 2) {
-    const dx1 = 1;
-    const dx2 = w >= 7 ? w - 2 : Math.min(w - 2, dx1 + 2);
+    // Support symmetric doors [1, w-2] OR paired doors on one side of the window [1, 3] / [w-4, w-2]
+    // (like vanilla Shyron's double-door shop house)!
+    const layouts: Array<[number, number]> = w >= 7
+      ? [[1, w - 2], [w - 4, w - 2], [1, 3]]
+      : [[1, Math.min(w - 2, 3)]];
+    const [dx1, dx2] = random.pick(layouts);
     doorAt.set(dx1, doors[0]);
     doorAt.set(dx2, doors[1]);
     placedDoors.push({x: dx1, y: h - 1, spec: doors[0]});
@@ -169,13 +174,13 @@ export function drawProceduralHouse(opts: {
       set(x, eaveY, 0x06);
     }
 
-    // Middle facade row
+    // Middle facade row (ruined towns use broken door top $9b even on enterable doors!)
     if (isLeft) {
       set(x, midY, leftShadowed ? 0x0f : 0x08);
     } else if (isRight) {
       set(x, midY, dLeft ? 0x55 : 0x09);
     } else if (dHere) {
-      set(x, midY, 0x3e);
+      set(x, midY, ruined ? 0x9b : 0x3e);
     } else if (bHere) {
       set(x, midY, 0x9b);
     } else if (dLeft && dRight) {

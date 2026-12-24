@@ -128,20 +128,24 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
   const reservedZones: Rect[] = [];
 
   const carveTopExit = (ex: {origPos: Pos; origType: ConnectionType}, gx: number) => {
-    // gx is odd, opening is (gx, gx+1) on y=0..2 so gx-1 is even ($f4/$f6 right of $f3 at gx-2)
-    // and gx+2 is odd ($f3/$8f natural pine peak)!
+    // gx is EVEN; walkable opening is (gx, gx+1) on y=0..2 with $3d fence rails at gx-1 and gx+2.
+    // Top canopy trees are centered on odd columns (c-1 even = $f2/$f5, c odd = $f3/$8f, c+1 even = $f4/$f6):
+    // - gx-2 (even) cleanly closes the right edge of tree gx-3 ($f4/$f6).
+    // - gx+3 (odd) is cleared to $b2 grass, and gx+4 (even) cleanly opens the left edge of tree gx+5 ($f2/$f5).
     const sx = gx >= 16 ? 1 : 0;
     const tx = gx % 16;
-    set(gx - 1, 0, 0xf4, true);
-    set(gx - 1, 1, 0xf6, true);
-    set(gx + 2, 0, 0xf3, true);
-    set(gx + 2, 1, 0x8f, true);
+    set(gx - 2, 0, 0xf4, true);
+    set(gx - 2, 1, 0xf6, true);
+    set(gx + 3, 0, 0xb2, true);
+    set(gx + 3, 1, 0xb2, true);
+    set(gx + 4, 0, 0xf2, true);
+    set(gx + 4, 1, 0xf5, true);
     for (let y = 0; y <= 2; y++) {
+      set(gx - 1, y, 0x3d, true);
       set(gx, y, 0xb2, false);
       set(gx + 1, y, 0xb2, false);
+      set(gx + 2, y, 0x3d, true);
     }
-    set(gx - 1, 2, 0x3d, true);
-    set(gx + 2, 2, 0x3d, true);
     gateNodes.push({x: gx, y: 1});
     reservedZones.push({x0: gx - 2, y0: 0, x1: gx + 3, y1: 5});
     addScreenExit(sx, topEdge({left: tx, width: 2}));
@@ -188,24 +192,35 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
   };
 
   const carveLeftExit = (ex: {origPos: Pos; origType: ConnectionType}, gy: number) => {
-    // gy is even, opening is (gy, gy+1) on x=0..3
+    // gy is EVEN; walkable opening is (gy, gy+1) on x=0..3 with $3d fence rails at gy-1 and gy+2.
+    // West canopy has x=1 trees on even body rows / odd trunk rows:
+    // - gy-4 (even): $8c stops the x=0 tree from starting below, keeping x=1 ($f3/$f4) intact.
+    // - gy-3 (odd):  $f7/$8f/$f6 cleanly terminates x=1 tree trunks above the grass buffer at gy-2.
+    // - gy+3 (odd):  $f1 pine peak starts x=1 tree cleanly below the bottom fence rail.
+    // - gy+4 (even): $f9/$f3/$f4 opens x=1 tree + x=0 diagonal peak seamlessly into normal canopy at gy+5.
     const sy = Math.floor(gy / 15);
     const ty = gy % 15;
-    // Tree trunks cleanly terminate canopy above gy
-    set(0, gy - 1, 0xf7, true);
-    set(1, gy - 1, 0x8f, true);
-    set(2, gy - 1, 0xf6, true);
-    // Open path through canopy & fence
+    set(0, gy - 4, 0x8c, true);
+    set(1, gy - 4, 0xf3, true);
+    set(2, gy - 4, 0xf4, true);
+    set(0, gy - 3, 0xf7, true);
+    set(1, gy - 3, 0x8f, true);
+    set(2, gy - 3, 0xf6, true);
+    for (let x = 0; x <= 2; x++) {
+      set(x, gy - 2, 0xb2, true);
+    }
     for (let x = 0; x <= 3; x++) {
+      set(x, gy - 1, 0x3d, true);
       set(x, gy, 0xb2, false);
       set(x, gy + 1, 0xb2, false);
+      set(x, gy + 2, 0x3d, true);
     }
-    // Clean canopy tops below gy+1
-    set(0, gy + 2, 0xfa, true);
-    set(1, gy + 2, 0xf3, true);
-    set(2, gy + 2, 0xf8, true);
-    set(3, gy - 1, 0x3d, true);
-    set(3, gy + 2, 0x3d, true);
+    set(0, gy + 3, 0xb2, true);
+    set(1, gy + 3, 0xf1, true);
+    set(2, gy + 3, 0xb2, true);
+    set(0, gy + 4, 0xf9, true);
+    set(1, gy + 4, 0xf3, true);
+    set(2, gy + 4, 0xf4, true);
     gateNodes.push({x: 1, y: gy});
     reservedZones.push({x0: 0, y0: gy - 2, x1: 6, y1: gy + 3});
     addScreenExit(sy << 4, leftEdge({top: ty, height: 2}));
@@ -213,19 +228,27 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
   };
 
   const carveRightExit = (ex: {origPos: Pos; origType: ConnectionType}, gy: number) => {
-    // gy is even, opening is (gy, gy+1) on x=29..31
+    // gy is EVEN; walkable opening is (gy, gy+1) on x=29..31 with $3d fence rails at gy-1 and gy+2.
+    // East canopy has x=31 trees on even body rows ($f2/$f3) and odd trunk rows ($f5/$8f — note $f5,
+    // NOT $f7, so no stray leaf protrudes between the x=29 fence and x=31 pine tree!).
     const sy = Math.floor(gy / 15);
     const ty = gy % 15;
-    set(W - 2, gy - 1, 0xf7, true);
-    set(W - 1, gy - 1, 0x8f, true);
+    set(W - 2, gy - 4, 0xf2, true);
+    set(W - 1, gy - 4, 0xf3, true);
+    set(W - 2, gy - 3, 0xf5, true);
+    set(W - 1, gy - 3, 0x8f, true);
+    set(W - 2, gy - 2, 0xb2, true);
+    set(W - 1, gy - 2, 0xb2, true);
     for (let x = W - 3; x < W; x++) {
+      set(x, gy - 1, 0x3d, true);
       set(x, gy, 0xb2, false);
       set(x, gy + 1, 0xb2, false);
+      set(x, gy + 2, 0x3d, true);
     }
-    set(W - 2, gy + 2, 0xf9, true);
-    set(W - 1, gy + 2, 0xf3, true);
-    set(W - 3, gy - 1, 0x3d, true);
-    set(W - 3, gy + 2, 0x3d, true);
+    set(W - 2, gy + 3, 0xb2, true);
+    set(W - 1, gy + 3, 0xf1, true);
+    set(W - 2, gy + 4, 0xf2, true);
+    set(W - 1, gy + 4, 0xf3, true);
     gateNodes.push({x: W - 2, y: gy});
     reservedZones.push({x0: W - 7, y0: gy - 2, x1: W - 1, y1: gy + 3});
     addScreenExit((sy << 4) | 1, rightEdge({top: ty, height: 2}));
@@ -238,11 +261,12 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
   };
 
   if (topExits.length === 1) {
-    // Odd gx (never 15 which straddles screen 0/1) for seamless pine tree phase
-    carveTopExit(topExits[0], random.pick([7, 9, 11, 13, 17, 19, 21, 23]));
+    // Even gx so fence rails align cleanly with the odd-column pine tree lattice
+    carveTopExit(topExits[0], random.pick([8, 10, 12, 18, 20, 22]));
   } else if (topExits.length >= 2) {
-    carveTopExit(topExits[0], random.pick([7, 9, 11]));
-    carveTopExit(topExits[1], random.pick([19, 21, 23]));
+    // Keep >= 10 tiles apart so tree edge transitions never collide
+    carveTopExit(topExits[0], random.pick([6, 8, 10]));
+    carveTopExit(topExits[1], random.pick([20, 22, 24]));
   }
 
   if (bottomExits.length === 1) {
@@ -407,67 +431,80 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
   };
 
   // Pre-place central pond or well for `pond_amphitheater` so cottages arrange organically around it
-  let pondPlaced = false;
+  const isSparseTown = doorSpecs.length <= 3;
+  let pondsPlaced = 0;
   let wellPlaced = false;
   let gardenPlaced = false;
 
-  const tryPlacePond = (preferredZones: Array<{x0: number; x1: number; y0: number; y1: number}>): boolean => {
-    if (pondPlaced) return true;
-    const useCurved = random.next() < 0.45;
-    const pw = useCurved ? 7 : random.pick([3, 4]);
-    const ph = useCurved ? 5 : random.pick([3, 4]);
-    const wantNorthFence = !useCurved && random.next() < 0.7;
+  const tryPlacePond = (
+    preferredZones: Array<{x0: number; x1: number; y0: number; y1: number}>,
+    preferCurved = random.next() < 0.45,
+  ): boolean => {
+    // Try preferred pond shape first, then fall back to smaller rectangular sizes so ponds reliably place
+    const specs: Array<{useCurved: boolean; pw: number; ph: number; wantNorthFence: boolean}> = preferCurved
+      ? [
+          {useCurved: true, pw: 7, ph: 5, wantNorthFence: false},
+          {useCurved: false, pw: 4, ph: 4, wantNorthFence: random.next() < 0.7},
+          {useCurved: false, pw: 4, ph: 3, wantNorthFence: random.next() < 0.7},
+          {useCurved: false, pw: 3, ph: 3, wantNorthFence: false},
+        ]
+      : [
+          {useCurved: false, pw: random.pick([3, 4]), ph: random.pick([3, 4]), wantNorthFence: random.next() < 0.7},
+          {useCurved: false, pw: 3, ph: 3, wantNorthFence: false},
+        ];
 
-    for (const z of preferredZones) {
-      const cands: Array<{x: number; y: number}> = [];
-      for (let y = Math.max(4, z.y0); y <= Math.min(H - 6 - ph, z.y1); y++) {
-        for (let x = Math.max(5, z.x0); x <= Math.min(W - 5 - pw, z.x1); x++) {
-          const rect: Rect = {x0: x - 1, y0: y - (wantNorthFence ? 2 : 1), x1: x + pw, y1: y + ph};
-          let ok = true;
-          for (const r of reservedZones) if (rectsOverlap(rect, r)) { ok = false; break; }
-          if (!ok) continue;
-          for (const r of scenicRects) if (rectsOverlap(rect, r)) { ok = false; break; }
-          if (!ok) continue;
-          for (const h of placedHouses) {
-            const hr: Rect = {x0: h.x - 1, y0: h.y - 1, x1: h.x + h.w + 1, y1: h.y + h.h + 1};
-            if (rectsOverlap(rect, hr)) { ok = false; break; }
-          }
-          if (ok) cands.push({x, y});
-        }
-      }
-      if (cands.length > 0) {
-        const spot = random.pick(cands);
-        if (useCurved) {
-          stampScenicTiles(grid, blocked, W, spot.x, spot.y, CLEAN_LAKE_STAMP);
-        } else {
-          for (let dy = 0; dy < ph; dy++) {
-            for (let dx = 0; dx < pw; dx++) {
-              let t = 0x88;
-              if (dy === 0 && dx === 0) t = 0x80;
-              else if (dy === 0 && dx === pw - 1) t = 0x82;
-              else if (dy === 0) t = 0x81;
-              else if (dy === ph - 1 && dx === 0) t = 0x83;
-              else if (dy === ph - 1 && dx === pw - 1) t = 0x85;
-              else if (dy === ph - 1) t = 0x84;
-              else if (dx === 0) t = 0x86;
-              else if (dx === pw - 1) t = 0x87;
-              set(spot.x + dx, spot.y + dy, t, true);
+    for (const {useCurved, pw, ph, wantNorthFence} of specs) {
+      for (const z of preferredZones) {
+        const cands: Array<{x: number; y: number}> = [];
+        for (let y = Math.max(4, z.y0); y <= Math.min(H - 6 - ph, z.y1); y++) {
+          for (let x = Math.max(5, z.x0); x <= Math.min(W - 5 - pw, z.x1); x++) {
+            const rect: Rect = {x0: x - 1, y0: y - (wantNorthFence ? 2 : 1), x1: x + pw, y1: y + ph};
+            let ok = true;
+            for (const r of reservedZones) if (rectsOverlap(rect, r)) { ok = false; break; }
+            if (!ok) continue;
+            for (const r of scenicRects) if (rectsOverlap(rect, r)) { ok = false; break; }
+            if (!ok) continue;
+            for (const h of placedHouses) {
+              const hr: Rect = {x0: h.x - 1, y0: h.y - 1, x1: h.x + h.w + 1, y1: h.y + h.h + 1};
+              if (rectsOverlap(rect, hr)) { ok = false; break; }
             }
-          }
-          if (wantNorthFence) {
-            for (let dx = 0; dx < pw; dx++) {
-              set(spot.x + dx, spot.y - 1, 0x3d, true);
-            }
+            if (ok) cands.push({x, y});
           }
         }
-        scenicRects.push({
-          x0: spot.x,
-          y0: spot.y - (wantNorthFence ? 1 : 0),
-          x1: spot.x + pw - 1,
-          y1: spot.y + ph - 1,
-        });
-        pondPlaced = true;
-        return true;
+        if (cands.length > 0) {
+          const spot = random.pick(cands);
+          if (useCurved) {
+            stampScenicTiles(grid, blocked, W, spot.x, spot.y, CLEAN_LAKE_STAMP);
+          } else {
+            for (let dy = 0; dy < ph; dy++) {
+              for (let dx = 0; dx < pw; dx++) {
+                let t = 0x88;
+                if (dy === 0 && dx === 0) t = 0x80;
+                else if (dy === 0 && dx === pw - 1) t = 0x82;
+                else if (dy === 0) t = 0x81;
+                else if (dy === ph - 1 && dx === 0) t = 0x83;
+                else if (dy === ph - 1 && dx === pw - 1) t = 0x85;
+                else if (dy === ph - 1) t = 0x84;
+                else if (dx === 0) t = 0x86;
+                else if (dx === pw - 1) t = 0x87;
+                set(spot.x + dx, spot.y + dy, t, true);
+              }
+            }
+            if (wantNorthFence) {
+              for (let dx = 0; dx < pw; dx++) {
+                set(spot.x + dx, spot.y - 1, 0x3d, true);
+              }
+            }
+          }
+          scenicRects.push({
+            x0: spot.x,
+            y0: spot.y - (wantNorthFence ? 1 : 0),
+            x1: spot.x + pw - 1,
+            y1: spot.y + ph - 1,
+          });
+          pondsPlaced++;
+          return true;
+        }
       }
     }
     return false;
@@ -614,17 +651,30 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
   }
 
   // 5. Place Oak's iconic scenic landmarks in the open clearings:
-  //    (a) Fenced Herb/Berry Garden ($fe bushes inside $3d fence, tucked in a corner like vanilla Oak!)
-  const gardenSizes: Array<{gw: number; gh: number}> = [{gw: 9, gh: 5}, {gw: 7, gh: 4}];
+  //    (a) Fenced Herb/Berry Garden ($fe bushes inside $3d fence, tucked in a corner or along a perimeter wall)
+  const gardenSizes: Array<{gw: number; gh: number}> = [{gw: 9, gh: 5}, {gw: 7, gh: 4}, {gw: 6, gh: 4}];
   for (const {gw, gh} of gardenSizes) {
     if (gardenPlaced) break;
-    const gardenCorners = random.shuffle([
-      {x0: 3, y0: 2, openSide: 'south' as const},
-      {x0: W - 3 - gw + 1, y0: 2, openSide: 'south' as const},
-      {x0: 3, y0: H - 4 - gh + 1, openSide: 'north' as const},
-      {x0: W - 3 - gw + 1, y0: H - 4 - gh + 1, openSide: 'north' as const},
-    ]);
-    for (const gc of gardenCorners) {
+    const gardenCands: Array<{x0: number; y0: number; openSide: 'south' | 'north' | 'east' | 'west'}> =
+      random.shuffle([
+        {x0: 3, y0: 2, openSide: 'south' as const},
+        {x0: W - 3 - gw + 1, y0: 2, openSide: 'south' as const},
+        {x0: 3, y0: H - 4 - gh + 1, openSide: 'north' as const},
+        {x0: W - 3 - gw + 1, y0: H - 4 - gh + 1, openSide: 'north' as const},
+      ]);
+    // Fallback candidates tucked anywhere along north, south, west, or east inner fence if corners are busy
+    const edgeFallbacks: Array<{x0: number; y0: number; openSide: 'south' | 'north' | 'east' | 'west'}> = [];
+    for (let x0 = 4; x0 <= W - 3 - gw; x0 += 2) {
+      edgeFallbacks.push({x0, y0: 2, openSide: 'south'});
+      edgeFallbacks.push({x0, y0: H - 4 - gh + 1, openSide: 'north'});
+    }
+    for (let y0 = 4; y0 <= H - 4 - gh; y0 += 2) {
+      edgeFallbacks.push({x0: 3, y0, openSide: 'east'});
+      edgeFallbacks.push({x0: W - 3 - gw + 1, y0, openSide: 'west'});
+    }
+    gardenCands.push(...random.shuffle(edgeFallbacks));
+
+    for (const gc of gardenCands) {
       if (gardenPlaced) break;
       const innerRect: Rect = {x0: gc.x0, y0: gc.y0, x1: gc.x0 + gw - 1, y1: gc.y0 + gh - 1};
       let ok = true;
@@ -639,6 +689,7 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
       if (!ok) continue;
 
       const openDx0 = Math.floor((gw - 2) / 2);
+      const openDy0 = Math.floor((gh - 2) / 2);
       for (let dy = 0; dy < gh; dy++) {
         for (let dx = 0; dx < gw; dx++) {
           const gx = gc.x0 + dx;
@@ -647,14 +698,20 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
           if (isEdge) {
             const isOpening =
               (gc.openSide === 'south' && dy === gh - 1 && (dx === openDx0 || dx === openDx0 + 1)) ||
-              (gc.openSide === 'north' && dy === 0 && (dx === openDx0 || dx === openDx0 + 1));
+              (gc.openSide === 'north' && dy === 0 && (dx === openDx0 || dx === openDx0 + 1)) ||
+              (gc.openSide === 'east' && dx === gw - 1 && (dy === openDy0 || dy === openDy0 + 1)) ||
+              (gc.openSide === 'west' && dx === 0 && (dy === openDy0 || dy === openDy0 + 1));
             set(gx, gy, isOpening ? 0xb2 : 0x3d, !isOpening);
           } else {
-            const isPathCol = dx === openDx0 - 1 || dx === openDx0 + 2;
-            const isEntryRow =
+            const isPathCol =
+              (gc.openSide === 'south' || gc.openSide === 'north') &&
+              (dx === openDx0 - 1 || dx === openDx0 + 2);
+            const isEntryCell =
               (gc.openSide === 'south' && dy === gh - 2 && (dx === openDx0 || dx === openDx0 + 1)) ||
-              (gc.openSide === 'north' && dy === 1 && (dx === openDx0 || dx === openDx0 + 1));
-            if (isEntryRow || (isPathCol && random.next() < 0.7)) {
+              (gc.openSide === 'north' && dy === 1 && (dx === openDx0 || dx === openDx0 + 1)) ||
+              (gc.openSide === 'east' && dx === gw - 2 && (dy === openDy0 || dy === openDy0 + 1)) ||
+              (gc.openSide === 'west' && dx === 1 && (dy === openDy0 || dy === openDy0 + 1));
+            if (isEntryCell || (isPathCol && random.next() < 0.7)) {
               set(gx, gy, random.next() < 0.25 ? 0xde : 0xb2, false);
             } else {
               set(gx, gy, 0xfe, false);
@@ -667,12 +724,26 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
     }
   }
 
-  //    (b) Woodland Pond ($80..$88)
-  if (!pondPlaced) {
-    tryPlacePond([
-      {x0: 12, x1: 18, y0: 16, y1: 21},
-      {x0: 6, x1: 24, y0: 6, y1: 21},
-    ]);
+  //    (b) Woodland Pond(s) ($80..$88 / curved lake)
+  if (pondsPlaced === 0) {
+    tryPlacePond(
+      [
+        {x0: 12, x1: 18, y0: 16, y1: 21},
+        {x0: 5, x1: 24, y0: 4, y1: 21},
+      ],
+      isSparseTown || random.next() < 0.45,
+    );
+  }
+  // For sparse 2-3 house towns, add a second woodland pond so the village feels lush and full!
+  if (isSparseTown && pondsPlaced < 2) {
+    tryPlacePond(
+      [
+        {x0: 5, x1: 14, y0: 4, y1: 15},
+        {x0: 16, x1: 24, y0: 4, y1: 15},
+        {x0: 5, x1: 24, y0: 4, y1: 21},
+      ],
+      false,
+    );
   }
 
   //    (c) Speckled Pebble Well Clearing ($be..$c2 + $3c well)
@@ -731,13 +802,13 @@ export function buildProceduralForest(opts: TownBuildParams): TownBuildResult | 
     }
   }
 
-  // Paint 3-4 sweeping meandering organic meadow ribbons by random-walking 3x3 / 4x3 brushes
+  // Paint 3-4 sweeping meandering organic meadow ribbons (5-6 for sparse 2-3 house towns)
   const rawMeadow = new Uint8Array(W * H);
-  const numRibbons = 3 + random.nextInt(2);
+  const numRibbons = isSparseTown ? 5 + random.nextInt(2) : 3 + random.nextInt(2);
   for (let ri = 0; ri < numRibbons; ri++) {
     let cx = 5 + random.nextInt(W - 11);
     let cy = 4 + random.nextInt(H - 11);
-    const steps = 6 + random.nextInt(5);
+    const steps = (isSparseTown ? 8 : 6) + random.nextInt(5);
     for (let s = 0; s < steps; s++) {
       const bw = 3 + random.nextInt(2);
       const bh = 2 + random.nextInt(3);

@@ -459,6 +459,12 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
       });
       const shed = drawProceduralShed(b.doors[1]);
       stampDrawnHouse(host, b.x, 0, false);
+      if (leftShadowed) {
+        // Use true 8px left-shadow wall tiles ($16/$1c/$20 or $0e) matching vanilla Brynmaer
+        set(b.x, b.hostBotY - 2, 0x16, true);
+        set(b.x, b.hostBotY - 1, 0x1c, true);
+        set(b.x, b.hostBotY, b.stoneFoundation ? 0x20 : 0x0e, true);
+      }
       const shedX = b.x + b.hostW;
       stampDrawnHouse(shed, shedX, 0, false);
       // Host house casts crisp $b3 shadow next to the shed's top chimney row (y=0)
@@ -488,6 +494,12 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
       });
       const paintShadow = !isFlushWithNext && !isRightmostFlushWithCliff;
       stampDrawnHouse(house, b.x, 0, paintShadow);
+      if (leftShadowed) {
+        // Use true 8px left-shadow wall tiles ($16/$1c/$20 or $0e) matching vanilla Brynmaer
+        set(b.x, b.hostBotY - 2, 0x16, true);
+        set(b.x, b.hostBotY - 1, 0x1c, true);
+        set(b.x, b.hostBotY, b.stoneFoundation ? 0x20 : 0x0e, true);
+      }
     }
   }
 
@@ -879,25 +891,13 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
       setFlower(x, fby, 0x5b);
     }
 
-    // 9d. If this building has a shed, ensure NO road touches the shed door, and add a $7f/$3d fence if space allows!
+    // 9d. If this building has a shed, ensure NO road touches the shed door
+    //     (its dedicated $3d/$7f/$3d right-hand fence column was already placed at shedX + 3 in Step 6).
     if (b.hasShed) {
       const shedX0 = b.x + b.hostW;
       const shedDoorX = shedX0 + 1;
       // Guarantee plain grass in front of shed door
       if (grid[6 * W + shedDoorX] === 0xb4) set(shedDoorX, 6, 0xb2, false);
-      // If flush with nothing on the right and not a top exit alley, add $7f/$3d fence!
-      const fx = b.x + b.w;
-      const isTopAlley = topAlleyX.includes(fx);
-      if (!flushNext && !isTopAlley && fx < eastWallX - 1) {
-        for (let fy = 3; fy <= 5; fy++) {
-          if (!blocked[fy * W + fx] && (grid[fy * W + fx] === 0xb2 || grid[fy * W + fx] === 0xb3)) {
-            set(fx, fy, 0x7f, true);
-          }
-        }
-        if (!blocked[6 * W + fx] && grid[6 * W + fx] === 0xb2) {
-          set(fx, 6, 0x3d, true);
-        }
-      }
     }
   }
 
@@ -943,14 +943,34 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
     }
   }
 
-  // 11. Place a Cozy Well ($3c/$b6) on open grass with walkable neighbors
+  // Shared edge-exit clearance helper: keeps wells, fences, and stationary NPCs well clear of every exit mouth.
+  const isNearEdgeExit = (x: number, y: number, margin: number): boolean => {
+    if (leftExitY >= 0 && x <= westX + 1 + margin && y >= leftExitY - margin && y <= leftExitY + 1 + margin) {
+      return true;
+    }
+    if (rightExitY >= 0 && x >= eastWallX - margin && y >= rightExitY - margin && y <= rightExitY + 1 + margin) {
+      return true;
+    }
+    if (topAlleyX.some(ax => x >= ax - margin && x <= ax + 1 + margin && y <= 6 + margin)) {
+      return true;
+    }
+    if (bottomExitXs.some(gx => x >= gx - margin && x <= gx + 1 + margin && y >= southRimY[gx] - 1 - margin)) {
+      return true;
+    }
+    return false;
+  };
+
+  // 11. Place a Cozy Well ($3c/$b6) on open grass with walkable neighbors, >= 3 tiles from all edge exits
   const wellCands: Array<{x: number; y: number}> = [];
   for (let y = 7; y <= 9; y++) {
     for (let x = westX + 2; x <= eastWallX - 3; x++) {
+      if (isNearEdgeExit(x, y, 3) || isNearEdgeExit(x + 1, y, 3)) continue;
+      if (doorAtX.has(x) || doorAtX.has(x + 1)) continue;
       const idx = y * W + x;
       if (y >= southRimY[x] - 1 || y >= southRimY[x + 1] - 1) continue;
       if (!blocked[idx] && !blocked[idx + 1] && grid[idx] === 0xb2 && grid[idx + 1] === 0xb2 &&
-          !blocked[idx - W] && !blocked[idx + W] && !blocked[idx - 1] && !blocked[idx + 2]) {
+          !blocked[idx - W] && !blocked[idx + W] && !blocked[idx + 1 - W] && !blocked[idx + 1 + W] &&
+          !blocked[idx - 1] && !blocked[idx + 2]) {
         wellCands.push({x, y});
       }
     }
@@ -961,7 +981,7 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
     set(spot.x + 1, spot.y, 0xb6, false);
   }
 
-  // 12. Place 1–2 neat contiguous $3d fence runs (length 2..4, NEVER isolated 1-tile stubs!)
+  // 12. Place 1–2 neat contiguous $3d fence runs (length 2..4, NEVER isolated 1-tile stubs or near exits/$b3)
   let fencesPlaced = 0;
   const maxFences = isWide ? 2 : 1;
   for (let attempt = 0; attempt < 25 && fencesPlaced < maxFences; attempt++) {
@@ -975,11 +995,11 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
       const idx = fy * W + x;
       if (k >= 0 && k < len) {
         if (blocked[idx] || grid[idx] !== 0xb2) { ok = false; break; }
-        // Never block directly in front of a door or top alley
-        if (doorAtX.has(x) || topAlleyX.some(ax => x === ax || x === ax + 1)) { ok = false; break; }
-        if (bottomExitXs.some(gx => x >= gx - 1 && x <= gx + 2)) { ok = false; break; }
+        // Never block directly in front of a door, within 3 tiles of any edge exit, or adjacent to $b3
+        if (doorAtX.has(x) || isNearEdgeExit(x, fy, 3)) { ok = false; break; }
+        if (grid[idx - W] === 0xb3 || grid[idx + W] === 0xb3) { ok = false; break; }
       } else {
-        if (blocked[idx]) { ok = false; break; }
+        if (blocked[idx] || grid[idx] === 0xb3) { ok = false; break; }
       }
     }
     if (ok) {
@@ -1007,20 +1027,38 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
     return undefined;
   }
 
-  // 15. Collect clean walkable NPC plaza tiles
-  const walkablePlazas: Array<{pos: Pos; tile: number}> = [];
-  for (let y = 6; y <= 10; y++) {
-    for (let x = westX + 2; x < eastWallX - 1; x++) {
-      const idx = y * W + x;
-      if (blocked[idx] || !isWalkable(grid[idx])) continue;
-      if (isWalkable(grid[idx - 1]) && isWalkable(grid[idx + 1]) &&
-          isWalkable(grid[idx - W]) && isWalkable(grid[idx + W])) {
-        const pos = Math.floor(x / 16);
-        const tile = (y << 4) | (x % 16);
-        walkablePlazas.push({pos, tile});
+  // 15. Collect clean walkable NPC plaza tiles: 3x3 open clearance (never a 1–2 tile bottleneck),
+  //     clear of doors, and at least 3 tiles (fallback 2 tiles) clear of every edge exit mouth.
+  const isNearDoor = (x: number, y: number): boolean => {
+    for (const [dgx, info] of doorAtX.entries()) {
+      if (Math.abs(x - dgx) <= 1 && y <= info.y + 2) return true;
+    }
+    return false;
+  };
+  const isOpen3x3 = (x: number, y: number): boolean => {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const idx = (y + dy) * W + (x + dx);
+        if (blocked[idx] || !isWalkable(grid[idx])) return false;
       }
     }
-  }
+    return true;
+  };
+  const collectPlazas = (exitMargin: number): Array<{pos: Pos; tile: number}> => {
+    const out: Array<{pos: Pos; tile: number}> = [];
+    for (let y = 6; y <= 10; y++) {
+      for (let x = westX + 2; x < eastWallX - 1; x++) {
+        if (isNearEdgeExit(x, y, exitMargin) || isNearDoor(x, y)) continue;
+        if (!isOpen3x3(x, y)) continue;
+        const pos = Math.floor(x / 16);
+        const tile = (y << 4) | (x % 16);
+        out.push({pos, tile});
+      }
+    }
+    return out;
+  };
+  let walkablePlazas = collectPlazas(3);
+  if (walkablePlazas.length < 4) walkablePlazas = collectPlazas(2);
   if (walkablePlazas.length < 4) return undefined;
 
   return {grid, screenExits, placedExits, walkablePlazas};

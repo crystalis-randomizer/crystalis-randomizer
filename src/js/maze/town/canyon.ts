@@ -11,6 +11,7 @@ import {
 import {Pos} from '../../rom/metalocation';
 import {
   drawProceduralHouse,
+  drawProceduralShed,
   MEADOW_STAMPS,
   ROOF_OR_CHIMNEY_TILES,
   verifyTownConnectivity,
@@ -59,6 +60,7 @@ interface PlacedHouseRect {
   h: number;
   side: 'west' | 'east';
   hasWalkBehindTop: boolean;
+  hasShed?: boolean;
 }
 
 /**
@@ -218,13 +220,46 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
   }
 
   // =========================================================================
-  // 2. Plan Organic Canyon Wall Width Profile (leftW[y], rightW[y] in {1, 2})
-  //    Using 1-tile organic mountain insets ($6e/$6f + $6c/$6d) so it's never a plain box!
+  // 2. Plan Organic Canyon Wall Width Profile (leftW[y], rightW[y] in {1, 2, 3})
+  //    Using organic mountain insets ($6e/$6f + $6c/$6d) and projecting E/W exit shoulders!
   // =========================================================================
   const leftW = new Uint8Array(H).fill(1);
   const rightW = new Uint8Array(H).fill(1);
   const caveOnEast = Boolean(caveSpec) && random.next() < 0.5;
   const cavePromY = 34; // rows 34..40 (screen 0x20 rows 4..10)
+
+  // Plan E/W side exit rows up front so their projecting mountain shoulders (width 2–3)
+  // are baked into leftW/rightW and kept clear of houses!
+  interface SideExitPlan {
+    gy: number;
+    sw: 2 | 3;
+  }
+  const leftExitPlans: SideExitPlan[] = [];
+  const rightExitPlans: SideExitPlan[] = [];
+  if (leftExits.length > 0) {
+    if (isZombie && caveSpec) {
+      leftExitPlans.push(caveOnEast
+        ? {gy: 34 + random.nextInt(2), sw: 3}
+        : {gy: 27, sw: 2});
+    } else {
+      leftExitPlans.push({gy: 22 + random.nextInt(3), sw: 3});
+    }
+    if (leftExits.length > 1) {
+      leftExitPlans.push({gy: isZombie && caveSpec && !caveOnEast ? 20 : 34 + random.nextInt(2), sw: 2});
+    }
+  }
+  if (rightExits.length > 0) {
+    if (isZombie && caveSpec) {
+      rightExitPlans.push(!caveOnEast
+        ? {gy: 34 + random.nextInt(2), sw: 3}
+        : {gy: 27, sw: 2});
+    } else {
+      rightExitPlans.push({gy: 22 + random.nextInt(3), sw: 3});
+    }
+    if (rightExits.length > 1) {
+      rightExitPlans.push({gy: isZombie && caveSpec && caveOnEast ? 20 : 34 + random.nextInt(2), sw: 2});
+    }
+  }
 
   if (isZombie) {
     // Zombie Town starts at width 2 at row 16 (matching overhanging cliff), then widens to 1
@@ -234,52 +269,98 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
       rightW[y] = 1;
     }
     // Upper west/east inset (rows 17..24 or 17..26 on one side)
-    if (random.next() < 0.5) {
+    if (leftExitPlans.length === 0 && (rightExitPlans.length > 0 || random.next() < 0.5)) {
       const endY = 23 + random.nextInt(5);
       for (let y = 17; y <= endY; y++) leftW[y] = 2;
       rightW[16] = 2;
-    } else {
+    } else if (rightExitPlans.length === 0) {
       const endY = 23 + random.nextInt(5);
       for (let y = 17; y <= endY; y++) rightW[y] = 2;
       leftW[16] = 2;
+    } else {
+      leftW[16] = 2;
+      rightW[16] = 2;
     }
     // Lower inset leading into cave promontory (row 34..41)
     if (caveSpec) {
       if (!caveOnEast) {
         for (let y = cavePromY; y <= 41; y++) leftW[y] = 2;
-        for (let y = 39; y <= 41; y++) rightW[y] = 2;
+        if (rightExitPlans.length === 0) {
+          for (let y = 39; y <= 41; y++) rightW[y] = 2;
+        }
       } else {
         for (let y = cavePromY; y <= 41; y++) rightW[y] = 2;
-        for (let y = 39; y <= 41; y++) leftW[y] = 2;
+        if (leftExitPlans.length === 0) {
+          for (let y = 39; y <= 41; y++) leftW[y] = 2;
+        }
       }
     }
   } else {
     // Shyron: mostly 14-wide canyon (leftW=1, rightW=1), with 1-2 small organic mountain insets!
-    // Place an organic 4-6 row cliff promontory on a side where no house sits (we'll verify after placing houses,
-    // or carve an upper/lower inset cleanly).
-    const insetSide = random.next() < 0.5 ? 'west' : 'east';
+    const insetSide = leftExitPlans.length > 0 && rightExitPlans.length === 0
+      ? 'east'
+      : rightExitPlans.length > 0 && leftExitPlans.length === 0
+        ? 'west'
+        : (random.next() < 0.5 ? 'west' : 'east');
     const insetY0 = 21 + random.nextInt(3);
     const insetY1 = insetY0 + 3 + random.nextInt(2);
-    if (insetSide === 'west') {
+    if (insetSide === 'west' && leftExitPlans.length === 0) {
       for (let y = insetY0; y <= insetY1; y++) leftW[y] = 2;
-    } else {
+    } else if (insetSide === 'east' && rightExitPlans.length === 0) {
       for (let y = insetY0; y <= insetY1; y++) rightW[y] = 2;
     }
   }
 
+  // Sculpt projecting mountain shoulders (width 2 or 3) around each E/W exit pass!
+  const applyExitShoulder = (arr: Uint8Array, {gy, sw}: SideExitPlan) => {
+    if (sw === 3) {
+      if (gy - 3 >= 17) arr[gy - 3] = Math.max(arr[gy - 3], 2);
+      for (let y = Math.max(17, gy - 2); y <= Math.min(H - 5, gy + 3); y++) arr[y] = 3;
+      if (gy + 4 <= H - 4) arr[gy + 4] = Math.max(arr[gy + 4], 2);
+    } else {
+      for (let y = Math.max(17, gy - 2); y <= Math.min(H - 4, gy + 3); y++) arr[y] = Math.max(arr[y], 2);
+    }
+  };
+  for (const p of leftExitPlans) applyExitShoulder(leftW, p);
+  for (const p of rightExitPlans) applyExitShoulder(rightW, p);
+
   // =========================================================================
-  // 3. Build House List (Shyron: double-door + singles; Zombie: ruined enterable + decorative)
+  // 3. Build House List (Shyron: double-door + singles + optional shed; Zombie: ruined + optional shed)
   // =========================================================================
   interface HousePlan {
     house: DrawnHouse;
+    shed?: DrawnHouse;
+    totalW: number;
     doorCount: number;
   }
   const housePlans: HousePlan[] = [];
   const shuffledDoors = random.shuffle([...houseDoors]);
+  const wantShed = Boolean(opts.shedCount && opts.shedCount > 0 && shuffledDoors.length >= 2);
+
+  if (wantShed) {
+    // Prefer an unsigned door for the wooden shed!
+    const shedIdx = shuffledDoors.findIndex(d => !d.signTile);
+    const shedSpec = shuffledDoors.splice(shedIdx >= 0 ? shedIdx : shuffledDoors.length - 1, 1)[0];
+    const hostSpec = shuffledDoors.shift()!;
+    const host = drawProceduralHouse({
+      style: isZombie ? 'red' : (random.next() < 0.25 ? 'green' : 'red'),
+      w: 5,
+      roofRows: 2,
+      doors: [hostSpec],
+      stoneFoundation: !isZombie && random.next() < 0.2,
+      distressed: isZombie || random.next() < 0.35,
+      ruined: isZombie,
+      chimney: isZombie ? undefined : true,
+      random,
+    });
+    const shed = drawProceduralShed(shedSpec);
+    // 5-wide host + 3-wide shed + 1-wide $7f/$3d fence column = 9 tiles total
+    housePlans.push({house: host, shed, totalW: host.w + shed.w + 1, doorCount: 2});
+  }
 
   if (!isZombie) {
-    // Shyron: include iconic 2-door shop house when >= 4 doors!
-    if (shuffledDoors.length >= 4) {
+    // Shyron: include iconic 2-door shop house when >= 4 remaining doors (or >= 3 when no shed)!
+    if (shuffledDoors.length >= (wantShed ? 3 : 4)) {
       // Prefer two signed shop doors (e.g. Armor + Tool) for the double-door house
       const signed = shuffledDoors.filter(d => d.signTile && d.signTile !== 0x37);
       let d1: ProceduralDoorSpec;
@@ -302,11 +383,11 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
         chimney: true,
         random,
       });
-      housePlans.push({house: dbl, doorCount: 2});
+      housePlans.push({house: dbl, totalW: dbl.w, doorCount: 2});
     }
 
     // Remaining doors as single-door houses (5..7 wide, at most 1 green roof)
-    let greenUsed = false;
+    let greenUsed = housePlans.some(p => p.house.tiles[0] === 0xe0);
     while (shuffledDoors.length > 0) {
       const spec = shuffledDoors.shift()!;
       const isInn = spec.signTile === 0x37;
@@ -323,7 +404,7 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
         chimney: true,
         random,
       });
-      housePlans.push({house: h, doorCount: 1});
+      housePlans.push({house: h, totalW: h.w, doorCount: 1});
     }
     random.shuffle(housePlans);
   } else {
@@ -338,10 +419,9 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
         doors: [spec],
         distressed: true,
         ruined: true,
-        chimney: false,
         random,
       });
-      housePlans.push({house: h, doorCount: 1});
+      housePlans.push({house: h, totalW: h.w, doorCount: 1});
     }
     while (housePlans.length < 3) {
       const hw = random.pick([5, 6]);
@@ -352,49 +432,81 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
         doors: [],
         distressed: true,
         ruined: true,
-        chimney: false,
         random,
       });
-      housePlans.push({house: h, doorCount: 0});
+      housePlans.push({house: h, totalW: h.w, doorCount: 0});
     }
     random.shuffle(housePlans);
   }
 
   // =========================================================================
-  // 4. Place Houses Against West & East Canyon Walls with Natural Stagger
+  // 4. Place Houses Against (or 1–2 Tiles Offset From) West & East Canyon Walls
   //    Invariants:
   //      - Walk-behind roofs kept well clear of stair landings (y >= 17, never under stairX-1..stairX+2 at y=16..17).
   //      - Houses on opposite sides have gap >= 2 (NEVER 1-tile gap!).
   //      - Houses on the same side have >= 2 rows of vertical yard between them.
   //      - Screen door count <= 3 per screen (0x10 and 0x20).
+  //      - Keep E/W exit passes & projecting mountain shoulders completely clear of houses.
   // =========================================================================
   const placedHouses: PlacedHouseRect[] = [];
   const allDoorNodes: Array<{x: number; y: number}> = [];
   const maxHouseBotY = caveSpec ? cavePromY - 2 : H - 6;
 
-  // Clear organic insets where a house will actually sit so the house is flush against the canyon cliff!
+  const overlapsExitShoulder = (side: 'west' | 'east', y0: number, y1: number): boolean => {
+    const exits = side === 'west' ? leftExitPlans : rightExitPlans;
+    return exits.some(({gy, sw}) => {
+      const padTop = sw === 3 ? 4 : 3;
+      const padBot = sw === 3 ? 5 : 4;
+      return y0 <= gy + padBot && y1 >= gy - padTop;
+    });
+  };
+
+  // Clear organic insets where a flush house will actually sit so the house is flush against the canyon cliff!
   const clearInsetForHouse = (side: 'west' | 'east', y0: number, y1: number) => {
     const arr = side === 'west' ? leftW : rightW;
+    const exits = side === 'west' ? leftExitPlans : rightExitPlans;
     // Keep a 1-row buffer above/below house flat so transitions don't collide with the house roof/foundation
     const r0 = Math.max(17, y0 - 1);
     const r1 = Math.min(caveSpec ? cavePromY - 1 : H - 4, y1 + 1);
     const targetW = arr[Math.min(H - 1, Math.max(17, y0))];
-    for (let y = r0; y <= r1; y++) arr[y] = targetW;
+    for (let y = r0; y <= r1; y++) {
+      if (exits.some(({gy, sw}) => y >= gy - (sw === 3 ? 3 : 2) && y <= gy + (sw === 3 ? 4 : 3))) continue;
+      arr[y] = targetW;
+    }
   };
 
   const canPlaceHouse = (
-    house: DrawnHouse,
-    doorCount: number,
+    plan: HousePlan,
     side: 'west' | 'east',
     py: number,
+    wallGap: number,
   ): {ok: boolean; px: number} => {
-    const wallW = side === 'west' ? leftW[py] : rightW[py];
-    const px = side === 'west' ? wallW : W - wallW - house.w;
-    if (px < 1 || px + house.w > W - 1) return {ok: false, px};
-    if (py < 16 || py + house.h - 1 > maxHouseBotY) return {ok: false, px};
+    const {house, totalW, doorCount} = plan;
+    if (py < 16 || py + house.h - 1 > maxHouseBotY) return {ok: false, px: 0};
+    if (overlapsExitShoulder(side, py, py + house.h - 1)) return {ok: false, px: 0};
+
+    const sideArr = side === 'west' ? leftW : rightW;
+    const oppArr = side === 'west' ? rightW : leftW;
+    let maxSideW = sideArr[py];
+    if (wallGap > 0) {
+      for (let y = Math.max(16, py - 1); y <= Math.min(H - 4, py + house.h); y++) {
+        if (sideArr[y] > maxSideW) maxSideW = sideArr[y];
+      }
+    }
+    const px = side === 'west' ? maxSideW + wallGap : W - maxSideW - totalW - wallGap;
+    if (px < 1 || px + totalW > W - 1) return {ok: false, px};
+
+    // Ensure at least 2 walkable tiles between the building and the opposite canyon wall on every row
+    for (let y = py; y < py + house.h; y++) {
+      if (side === 'west') {
+        if (px + totalW > W - oppArr[y] - 2) return {ok: false, px};
+      } else {
+        if (px < oppArr[y] + 2) return {ok: false, px};
+      }
+    }
 
     // Never let a walk-behind roof sit directly below or overlapping the stair landing (rows 16..17)!
-    if (py <= 17 && px < stairX + 3 && px + house.w > stairX - 1) {
+    if (py <= 17 && px < stairX + 3 && px + totalW > stairX - 1) {
       return {ok: false, px};
     }
 
@@ -417,7 +529,7 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
           return {ok: false, px};
         }
       } else if (yOverlap) {
-        const leftEnd = side === 'west' ? px + house.w : o.x + o.w;
+        const leftEnd = side === 'west' ? px + totalW : o.x + o.w;
         const rightStart = side === 'west' ? o.x : px;
         const hGap = rightStart - leftEnd;
         // Never allow a cramped 1-tile gap (2+ tiles gives $b3 walkable shadow + clear path!)
@@ -434,6 +546,10 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
     const plan = housePlans[i];
     let placed = false;
 
+    // Occasionally offset a house 1–2 tiles away from the mountain wall for organic depth!
+    const wantsGap = !plan.shed && plan.house.w <= 6 && random.next() < 0.38;
+    const gapOrder = wantsGap ? [random.pick([1, 2]), 0] : [0];
+
     // Build candidate y list starting at cursorY, then wrapping to fill any earlier opposite-side slot
     const yOrder: number[] = [];
     const maxPy = maxHouseBotY - plan.house.h + 1;
@@ -442,72 +558,96 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
 
     for (const tryY of yOrder) {
       if (placed) break;
-      const sides: Array<'west' | 'east'> = [nextSide, nextSide === 'west' ? 'east' : 'west'];
+      const sides: Array<'west' | 'east'> = plan.shed
+        ? ['west', 'east']
+        : [nextSide, nextSide === 'west' ? 'east' : 'west'];
       for (const side of sides) {
+        if (placed) break;
         // Prefer organic 1..3 row stagger against opposite-side houses (avoid rigid same-row alignment)
         const sameYOpposite = placedHouses.some(o => o.side !== side && o.y === tryY);
         if (sameYOpposite && tryY < maxPy) continue;
 
-        const check = canPlaceHouse(plan.house, plan.doorCount, side, tryY);
-        if (!check.ok) continue;
+        for (const wallGap of gapOrder) {
+          const check = canPlaceHouse(plan, side, tryY, wallGap);
+          if (!check.ok) continue;
 
-        // Commit house placement!
-        clearInsetForHouse(side, tryY, tryY + plan.house.h - 1);
-        const wallW = side === 'west' ? leftW[tryY] : rightW[tryY];
-        const px = side === 'west' ? wallW : W - wallW - plan.house.w;
-
-        for (let ry = 0; ry < plan.house.h; ry++) {
-          for (let rx = 0; rx < plan.house.w; rx++) {
-            const t = plan.house.tiles[ry * plan.house.w + rx];
-            if (t < 0) continue;
-            set(px + rx, tryY + ry, t, true);
+          // Commit house placement!
+          if (wallGap === 0) {
+            clearInsetForHouse(side, tryY, tryY + plan.house.h - 1);
           }
-        }
+          const px = check.px;
 
-        // Right-side $b3 shadow (ONLY if not flush against east canyon wall!)
-        if (side === 'west') {
-          const sx = px + plan.house.w;
-          for (let ry = plan.house.shadowStartRow; ry < plan.house.h; ry++) {
-            if (plan.house.tiles[ry * plan.house.w + (plan.house.w - 1)] < 0) continue;
-            if (sx < W - rightW[tryY + ry] && !blocked[(tryY + ry) * W + sx]) {
-              set(sx, tryY + ry, 0xb3, false);
+          const stampBuilding = (b: DrawnHouse, bx: number, by: number, paintShadow: boolean) => {
+            for (let ry = 0; ry < b.h; ry++) {
+              for (let rx = 0; rx < b.w; rx++) {
+                const t = b.tiles[ry * b.w + rx];
+                if (t < 0) continue;
+                set(bx + rx, by + ry, t, true);
+              }
             }
+            if (paintShadow) {
+              const sx = bx + b.w;
+              for (let ry = b.shadowStartRow; ry < b.h; ry++) {
+                if (b.tiles[ry * b.w + (b.w - 1)] < 0) continue;
+                if (sx < W - rightW[by + ry] && !blocked[(by + ry) * W + sx]) {
+                  set(sx, by + ry, 0xb3, false);
+                }
+              }
+            }
+            for (const d of b.doors) {
+              const dgx = bx + d.x;
+              const dgy = by + d.y;
+              blocked[dgy * W + dgx] = 0;
+              const dPos = (Math.floor(dgy / 15) << 4) | Math.floor(dgx / 16);
+              const dTile = ((dgy % 15) << 4) | (dgx % 16);
+              const dCount = doorCountByScreen.get(dPos) ?? 0;
+              doorCountByScreen.set(dPos, dCount + 1);
+              const newType: ConnectionType = dCount === 0 ? 'door' : dCount === 1 ? 'door2' : 'door3';
+              addScreenExit(dPos, door(dTile, newType));
+              placedExits.push({
+                origPos: d.spec.origPos,
+                origType: d.spec.origType,
+                newPos: dPos,
+                newType,
+                newDoorTile: dTile,
+              });
+              allDoorNodes.push({x: dgx, y: dgy});
+            }
+          };
+
+          if (plan.shed) {
+            stampBuilding(plan.house, px, tryY, false);
+            const shedX = px + plan.house.w;
+            stampBuilding(plan.shed, shedX, tryY, false);
+            // Dedicated $7f/$3d wooden fence flush on the right side of the shed (no walkway!)
+            const fx = shedX + plan.shed.w;
+            set(fx, tryY + 2, 0x3d, true);
+            set(fx, tryY + 3, 0x7f, true);
+            set(fx, tryY + 4, 0x7f, true);
+            set(fx, tryY + 5, 0x7f, true);
+            if (tryY + 6 < H - 3 && !blocked[(tryY + 6) * W + fx] && grid[(tryY + 6) * W + fx] === 0xb2) {
+              set(fx, tryY + 6, 0x3d, true);
+            }
+          } else {
+            // Paint right-side $b3 shadow whenever the house is NOT flush against the east canyon wall!
+            const isFlushEast = side === 'east' && wallGap === 0;
+            stampBuilding(plan.house, px, tryY, !isFlushEast);
           }
-        }
 
-        // Register enterable doors
-        for (const d of plan.house.doors) {
-          const dgx = px + d.x;
-          const dgy = tryY + d.y;
-          blocked[dgy * W + dgx] = 0;
-          const dPos = (Math.floor(dgy / 15) << 4) | Math.floor(dgx / 16);
-          const dTile = ((dgy % 15) << 4) | (dgx % 16);
-          const dCount = doorCountByScreen.get(dPos) ?? 0;
-          doorCountByScreen.set(dPos, dCount + 1);
-          const newType: ConnectionType = dCount === 0 ? 'door' : dCount === 1 ? 'door2' : 'door3';
-          addScreenExit(dPos, door(dTile, newType));
-          placedExits.push({
-            origPos: d.spec.origPos,
-            origType: d.spec.origType,
-            newPos: dPos,
-            newType,
-            newDoorTile: dTile,
+          placedHouses.push({
+            x: px,
+            y: tryY,
+            w: plan.totalW,
+            h: plan.house.h,
+            side,
+            hasWalkBehindTop: plan.house.hasWalkBehindRoof,
+            hasShed: Boolean(plan.shed),
           });
-          allDoorNodes.push({x: dgx, y: dgy});
+          nextSide = side === 'west' ? 'east' : 'west';
+          cursorY = Math.min(maxPy, tryY + (isZombie ? 4 : random.pick([2, 3, 4])));
+          placed = true;
+          break;
         }
-
-        placedHouses.push({
-          x: px,
-          y: tryY,
-          w: plan.house.w,
-          h: plan.house.h,
-          side,
-          hasWalkBehindTop: plan.house.hasWalkBehindRoof,
-        });
-        nextSide = side === 'west' ? 'east' : 'west';
-        cursorY = Math.min(maxPy, tryY + (isZombie ? 4 : random.pick([2, 3, 4])));
-        placed = true;
-        break;
       }
     }
     if (!placed) return undefined;
@@ -515,7 +655,7 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
 
   // Ensure at least 1 organic mountain inset exists in an open stretch of wall (so canyon is never a plain box!)
   if (!isZombie) {
-    const hasInset = leftW.slice(17, 41).some(v => v === 2) || rightW.slice(17, 41).some(v => v === 2);
+    const hasInset = leftW.slice(17, 41).some(v => v >= 2) || rightW.slice(17, 41).some(v => v >= 2);
     if (!hasInset) {
       // Find a 3..5 row vertical stretch on either wall with no adjacent house
       const sides: Array<'west' | 'east'> = random.shuffle(['west', 'east']);
@@ -527,7 +667,7 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
           const y1 = y0 + len - 1;
           const overlaps = placedHouses.some(
             h => h.side === side && h.y <= y1 + 2 && h.y + h.h - 1 >= y0 - 2,
-          );
+          ) || overlapsExitShoulder(side, y0, y1);
           if (!overlaps) {
             const arr = side === 'west' ? leftW : rightW;
             for (let y = y0; y <= y1; y++) arr[y] = 2;
@@ -560,7 +700,7 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
         if (crestTile === 0xe0 || crestTile === 0xe1 || crestTile === 0xe2) return false;
       }
       if (side === 'west' && h.x === edgeX) return true;
-      if (side === 'east' && h.x + h.w - 1 === edgeX) return true;
+      if (side === 'east' && !h.hasShed && h.x + h.w - 1 === edgeX) return true;
     }
     return false;
   };
@@ -568,28 +708,26 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
   const wallStartY = isZombie ? 17 : 16;
   const wallEndY = H - 4; // rows 42..44 handled by bottom canyon rim / exit
 
-  // West wall auto-tiler
+  // West wall auto-tiler (supports smooth step-in / step-out for leftW in {1, 2, 3})
   for (let y = wallStartY; y <= wallEndY; y++) {
     const w = leftW[y];
     const prevW = y > wallStartY ? leftW[y - 1] : (isZombie ? 2 : 1);
     const nextW = y < wallEndY ? leftW[y + 1] : 1;
+    for (let x = 0; x < w - 1; x++) set(x, y, 0x63, true);
+    const ex = w - 1;
 
-    if (w === 1 && nextW === 2) {
-      // Step INWARD (west wall widens from 1 -> 2 on next row): $6d + $bb!
-      set(0, y, 0x6d, true);
-      if (!blocked[y * W + 1] && grid[y * W + 1] === 0xb2) set(1, y, 0xbb, false);
-    } else if (w === 1 && prevW === 2) {
-      // Step OUTWARD (west wall narrows from 2 -> 1 on this row): $6f + $b9!
-      set(0, y, 0x6f, true);
-      if (!blocked[y * W + 1] && grid[y * W + 1] === 0xb2) set(1, y, 0xb9, false);
-    } else if (w === 2 && nextW === 1) {
-      // Rounded convex corner on the last row of a 2-wide west inset before stepping out!
-      set(0, y, 0x63, true);
-      set(1, y, 0x6f, true);
+    if (nextW > w) {
+      // Step INWARD (west wall widens by 1 on next row): $6d + $bb!
+      set(ex, y, 0x6d, true);
+      if (!blocked[y * W + (ex + 1)] && grid[y * W + (ex + 1)] === 0xb2) set(ex + 1, y, 0xbb, false);
+    } else if (prevW > w) {
+      // Step OUTWARD (west wall narrowed by 1 on this row): $6f + $b9!
+      set(ex, y, 0x6f, true);
+      if (!blocked[y * W + (ex + 1)] && grid[y * W + (ex + 1)] === 0xb2) set(ex + 1, y, 0xb9, false);
+    } else if (nextW < w) {
+      // Rounded convex corner on the last row of a wider west inset before stepping out!
+      set(ex, y, 0x6f, true);
     } else {
-      // Vertical cliff edge at col (w - 1), solid $63 rock to the left
-      for (let x = 0; x < w - 1; x++) set(x, y, 0x63, true);
-      const ex = w - 1;
       const flush = isHouseFlushAt('west', y);
       const nextFlush = y < wallEndY && leftW[y + 1] === w && isHouseFlushAt('west', y + 1);
       if (flush) {
@@ -601,28 +739,26 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
     }
   }
 
-  // East wall auto-tiler
+  // East wall auto-tiler (supports smooth step-in / step-out for rightW in {1, 2, 3})
   for (let y = wallStartY; y <= wallEndY; y++) {
     const w = rightW[y];
     const prevW = y > wallStartY ? rightW[y - 1] : (isZombie ? 2 : 1);
     const nextW = y < wallEndY ? rightW[y + 1] : 1;
+    for (let x = W - w + 1; x < W; x++) set(x, y, 0x62, true);
+    const ex = W - w;
 
-    if (w === 1 && nextW === 2) {
-      // Step INWARD (east wall widens from 1 -> 2 on next row): $bc + $6c!
-      if (!blocked[y * W + (W - 2)] && grid[y * W + (W - 2)] === 0xb2) set(W - 2, y, 0xbc, false);
-      set(W - 1, y, 0x6c, true);
-    } else if (w === 1 && prevW === 2) {
-      // Step OUTWARD (east wall narrows from 2 -> 1 on this row): $ba + $6e!
-      if (!blocked[y * W + (W - 2)] && grid[y * W + (W - 2)] === 0xb2) set(W - 2, y, 0xba, false);
-      set(W - 1, y, 0x6e, true);
-    } else if (w === 2 && nextW === 1) {
-      // Rounded convex corner on the last row of a 2-wide east inset before stepping out!
-      set(W - 2, y, 0x6e, true);
-      set(W - 1, y, 0x62, true);
+    if (nextW > w) {
+      // Step INWARD (east wall widens by 1 on next row): $bc + $6c!
+      if (!blocked[y * W + (ex - 1)] && grid[y * W + (ex - 1)] === 0xb2) set(ex - 1, y, 0xbc, false);
+      set(ex, y, 0x6c, true);
+    } else if (prevW > w) {
+      // Step OUTWARD (east wall narrowed by 1 on this row): $ba + $6e!
+      if (!blocked[y * W + (ex - 1)] && grid[y * W + (ex - 1)] === 0xb2) set(ex - 1, y, 0xba, false);
+      set(ex, y, 0x6e, true);
+    } else if (nextW < w) {
+      // Rounded convex corner on the last row of a wider east inset before stepping out!
+      set(ex, y, 0x6e, true);
     } else {
-      // Vertical cliff edge at col (W - w), solid $62 rock to the right
-      for (let x = W - w + 1; x < W; x++) set(x, y, 0x62, true);
-      const ex = W - w;
       const flush = isHouseFlushAt('east', y);
       const nextFlush = y < wallEndY && rightW[y + 1] === w && isHouseFlushAt('east', y + 1);
       if (flush) {
@@ -759,28 +895,38 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
   }
 
   // Optional parameterized side/top exits (for Area Shuffle flexibility)
-  if (leftExits.length > 0) {
-    const ex = leftExits[0];
-    const gy = 22;
+  // Carve deep 2-tile-tall mountain passes through the projecting 2–3 tile shoulders!
+  for (let ei = 0; ei < leftExitPlans.length; ei++) {
+    const ex = leftExits[ei];
+    const {gy} = leftExitPlans[ei];
+    const sw = leftW[gy];
+    for (let x = 0; x < sw - 1; x++) set(x, gy - 1, 0x65, true);
+    set(sw - 1, gy - 1, 0xb9, false);
     for (let y = gy; y <= gy + 1; y++) {
-      for (let x = 0; x <= 2; x++) set(x, y, 0xb2, false);
+      for (let x = 0; x <= sw; x++) set(x, y, 0xb2, false);
     }
-    set(0, gy - 1, 0x64, true); set(1, gy - 1, 0x65, true);
-    set(0, gy + 2, 0x61, true); set(1, gy + 2, 0x61, true);
-    addScreenExit(0x10, leftEdge({top: gy % 15, height: 2}));
-    placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: 0x10, newType: 'edge:left'});
+    for (let x = 0; x < sw - 1; x++) set(x, gy + 2, 0x61, true);
+    set(sw - 1, gy + 2, 0xbb, false);
+    const ePos = (Math.floor(gy / 15) << 4);
+    addScreenExit(ePos, leftEdge({top: gy % 15, height: 2}));
+    placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: ePos, newType: 'edge:left'});
     keyNodes.push({x: 0, y: gy});
   }
-  if (rightExits.length > 0) {
-    const ex = rightExits[0];
-    const gy = 22;
+  for (let ei = 0; ei < rightExitPlans.length; ei++) {
+    const ex = rightExits[ei];
+    const {gy} = rightExitPlans[ei];
+    const sw = rightW[gy];
+    const rx = W - sw;
+    set(rx, gy - 1, 0xba, false);
+    for (let x = rx + 1; x < W; x++) set(x, gy - 1, 0x64, true);
     for (let y = gy; y <= gy + 1; y++) {
-      for (let x = W - 3; x < W; x++) set(x, y, 0xb2, false);
+      for (let x = rx - 1; x < W; x++) set(x, y, 0xb2, false);
     }
-    set(W - 2, gy - 1, 0x64, true); set(W - 1, gy - 1, 0x65, true);
-    set(W - 2, gy + 2, 0x60, true); set(W - 1, gy + 2, 0x60, true);
-    addScreenExit(0x10, rightEdge({top: gy % 15, height: 2}));
-    placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: 0x10, newType: 'edge:right'});
+    set(rx, gy + 2, 0xbc, false);
+    for (let x = rx + 1; x < W; x++) set(x, gy + 2, 0x60, true);
+    const ePos = (Math.floor(gy / 15) << 4);
+    addScreenExit(ePos, rightEdge({top: gy % 15, height: 2}));
+    placedExits.push({origPos: ex.origPos, origType: ex.origType, newPos: ePos, newType: 'edge:right'});
     keyNodes.push({x: W - 1, y: gy});
   }
   if (topExits.length > 0) {

@@ -306,6 +306,16 @@ export class TownShuffle implements MazeShuffle {
           tilesets: {town: {}},
           exits: screenExits.get(pos),
         });
+        // Preserve closeable cave tiles ($01/$02) + custom flag on Zombie Town's cave screen
+        if (closeCaves) {
+          const cavePe = placedExits.find(e => e.newPos === pos && e.newType === 'cave' && e.newDoorTile != null);
+          if (cavePe && cavePe.newDoorTile != null) {
+            screen.set2d(cavePe.newDoorTile - 0x10, [[0x01, 0x01], [0x02, 0x02]]);
+            ms.addCustomFlag(true);
+            const origFlag = this.orig.customFlags.get(cavePe.origPos);
+            if (origFlag != null) meta.customFlags.set(pos, origFlag);
+          }
+        }
         meta.set(pos, ms);
       }
     }

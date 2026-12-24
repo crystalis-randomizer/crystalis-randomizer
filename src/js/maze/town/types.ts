@@ -124,18 +124,18 @@ export const TOWN_CAPABILITIES: Readonly<Record<number, TownCapabilities>> = {
   // 2x2 Canal Town: Portoa ($50)
   0x50: {
     archetype: 'portoa', screensW: 2, screensH: 2,
-    doors: {min: 4, max: 8}, sheds: {min: 0, max: 0},
+    doors: {min: 4, max: 8}, sheds: {min: 0, max: 1},
     edges: {top: {min: 0, max: 1}, bottom: {min: 0, max: 2}, left: {min: 0, max: 2}, right: {min: 0, max: 2}},
   },
   // 1x3 Canyon Towns: Shyron ($8c), Zombie Town ($65)
   0x8c: {
     archetype: 'canyon', screensW: 1, screensH: 3,
-    doors: {min: 3, max: 7}, sheds: {min: 0, max: 0},
+    doors: {min: 3, max: 7}, sheds: {min: 0, max: 1},
     edges: {top: {min: 0, max: 1}, bottom: {min: 0, max: 1}, left: {min: 0, max: 2}, right: {min: 0, max: 2}},
   },
   0x65: {
     archetype: 'canyon', screensW: 1, screensH: 3,
-    doors: {min: 2, max: 5}, sheds: {min: 0, max: 0},
+    doors: {min: 2, max: 5}, sheds: {min: 0, max: 1},
     edges: {top: {min: 0, max: 1}, bottom: {min: 0, max: 1}, left: {min: 0, max: 2}, right: {min: 0, max: 2}},
     supportsCave: true,
   },

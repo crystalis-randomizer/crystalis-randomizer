@@ -982,7 +982,8 @@ message Config {
        (default) = "=rand(12)+5",
        (preset.vanilla) = 16,
        (preset.mystery) = "=?"];
-    // NOTE: Only used if wild warp is FIXED
+    // NOTE: Only used if wild warp is FIXED. Mezame Shrine is always pinned
+    // as warp #0; this list configures warps #1..#15.
     repeated LocationName wild_warp_locations = 15;
 
     // How to randomize wall elements.

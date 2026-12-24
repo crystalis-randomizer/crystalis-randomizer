@@ -164,7 +164,7 @@ function defines(config: Config,
       config.maps.wildWarp === Config.Maps.WildWarp.RANDOM ?
       config.maps.wildWarpCount < 16 : 
       config.maps.wildWarp === Config.Maps.WildWarp.FIXED ?
-      config.maps.wildWarpLocations.length < 16 :
+      config.maps.wildWarpLocations.length > 0 && config.maps.wildWarpLocations.length < 15 :
       false,
     _REMOVE_LEVEL_MINIMUMS: config.enemies.removeLevelMinimums,
     _RESCALE_DAMAGE: true,

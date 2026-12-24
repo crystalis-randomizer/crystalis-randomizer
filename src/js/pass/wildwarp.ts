@@ -14,7 +14,8 @@ export function updateWildWarp(s: Shuffle) {
     shuffleWildWarp(s);
   } else if (config.maps.wildWarp === Config.Maps.WildWarp.FIXED) {
     if (config.maps.wildWarpLocations.length) {
-      rom.wildWarp.locations = [...config.maps.wildWarpLocations];
+      // Pin Mezame Shrine (0x00) as warp 0 so fixed wild warp can never softlock.
+      rom.wildWarp.locations = [0, ...config.maps.wildWarpLocations.slice(0, 15)];
     } else {
       rom.wildWarp.locations.fill(0);
     }

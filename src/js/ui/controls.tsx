@@ -352,7 +352,7 @@ function DiscreteBoxPicker(props: {
 }
 
 const REPEATED_MAX: Record<string, number> = {
-  wildWarpLocations: 16,
+  wildWarpLocations: 15,
   startingItems: 16,
 };
 
@@ -387,7 +387,9 @@ function RepeatedEnumControl(props: {
   };
   const addItem = () => {
     if (list.length >= maxItems) return;
-    const def = enumType.values[0]?.value ?? 0;
+    const def = field.name === 'wildWarpLocations'
+      ? (enumType.values[1]?.value ?? enumType.values[0]?.value ?? 0)
+      : (enumType.values[0]?.value ?? 0);
     onChange([...list, def]);
   };
 
@@ -404,10 +406,21 @@ function RepeatedEnumControl(props: {
         </button>
         {list.length === 0 && (
           <span class="muted">
-            {field.name === 'startingItems' ? 'No starting items' : 'No locations configured'}
+            {field.name === 'startingItems'
+              ? 'No starting items'
+              : field.name === 'wildWarpLocations'
+                ? 'Only Mezame Shrine (#0)'
+                : 'No locations configured'}
           </span>
         )}
       </div>
+      {field.name === 'wildWarpLocations' && (
+        <div class="repeated-item" style="opacity:0.75;">
+          <span class="drag-handle" style="visibility:hidden;">≡</span>
+          <span class="muted" style="min-width:22px;">#0</span>
+          <span style="flex:1;">Mezame Shrine (pinned)</span>
+        </div>
+      )}
       {list.map((v, i) => (
         <div
           key={i}

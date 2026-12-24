@@ -34,9 +34,8 @@ export function drawProceduralHouse(opts: {
 
   if (style === 'gabled') {
     // 4-wide x 8-tall gabled side-roof house (like vanilla Leaf SW / Portoa SE inn).
-    // Row 5 NEVER uses $1a shadow on the left eave because the angled roof already casts shadow!
+    // Row 5 uses full-height unshadowed wall tiles ($1a/$21/$09) because the angled gable already casts shadow!
     const spec = doors[0];
-    const sign = spec?.signTile ?? 0x06;
     const w = 4;
     const h = 8;
     const rows: number[][] = [
@@ -45,7 +44,7 @@ export function drawProceduralHouse(opts: {
       [0x28, 0x29, 0x27, 0x27],
       [0x26, 0x22, 0x23, 0x27],
       [0x22, 0x24, 0x25, 0x23],
-      [0x05, sign, 0x06, distressed ? 0x17 : 0x07],
+      [0x1a, spec?.signTile ?? 0x21, 0x21, 0x09],
       [leftShadowed ? 0x0f : 0x08, spec ? 0x3e : (ruined ? 0x9b : 0x0d), ruined ? 0x9c : 0x0d, 0x09],
       [leftShadowed ? 0x10 : 0x0a, spec ? 0xb1 : (ruined ? 0xdd : 0x0b), 0x12, distressed ? 0x18 : 0x0c],
     ];

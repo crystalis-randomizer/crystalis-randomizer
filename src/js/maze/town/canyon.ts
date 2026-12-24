@@ -1009,16 +1009,19 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
         if (caveSpec && y >= cavePromY + 4 && y <= cavePromY + 7 && Math.abs(x - (caveOnEast ? 12 : 2)) <= 2) continue;
         if (isNearWalkBehindRoof(x, y)) continue;
 
-        if (grid[idx] === 0xbd && random.next() < 0.24) {
-          // Ensure we don't block a 1-tile corridor
+        const isGraveDirt = grid[idx] >= 0xbd && grid[idx] <= 0xc1;
+        if (isGraveDirt && random.next() < 0.42) {
+          // Ensure we don't block a 1-tile corridor or cluster 3 tombstones tightly
           const leftOpen = !blocked[idx - 1];
           const rightOpen = !blocked[idx + 1];
-          if (leftOpen && rightOpen) {
-            set(x, y, random.next() < 0.78 ? 0x7e : 0x7d, true);
+          const upOpen = !blocked[idx - W];
+          const downOpen = !blocked[idx + W];
+          if (leftOpen && rightOpen && (upOpen || downOpen)) {
+            set(x, y, random.next() < 0.72 ? 0x7e : 0x7d, true);
           }
-        } else if (grid[idx] === 0xb2 && random.next() < 0.03) {
+        } else if (grid[idx] === 0xb2 && random.next() < 0.085) {
           if (!blocked[idx - 1] && !blocked[idx + 1] && !blocked[idx - W] && !blocked[idx + W]) {
-            set(x, y, 0x7e, true);
+            set(x, y, random.next() < 0.75 ? 0x7e : 0x7d, true);
           }
         }
       }

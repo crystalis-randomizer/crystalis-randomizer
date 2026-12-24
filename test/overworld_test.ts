@@ -42,6 +42,20 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
       // 16B header + 512KB PRG + 128KB CHR = 655376, plus trailing v2 watermark.
       expect(shuffled.length).toBeGreaterThan(655376);
       expect(log.spoiler).toBeDefined();
+      if (log.rom) {
+        // Verify CordelPlainWest ($14) and CordelPlainEast ($15) have the exact same
+        // hidden chest coordinates so flying across the river never hides the chest.
+        const eastChests = log.rom.locations.CordelPlainEast.spawns.filter(s => s.used && s.isChest());
+        const westChests = log.rom.locations.CordelPlainWest.spawns.filter(s => s.used && s.isChest());
+        expect(eastChests.length).toBeGreaterThan(0);
+        expect(westChests.length).toBe(eastChests.length);
+        for (const ec of eastChests) {
+          const wc = westChests.find(s => s.id === ec.id);
+          expect(wc).toBeDefined();
+          expect(wc!.screen).toBe(ec.screen);
+          expect(wc!.tile).toBe(ec.tile);
+        }
+      }
       if (dumpDir && log.rom && seed <= 2) {
         const {dumpAreaMapsZip} = await import('../src/js/tools/dump_maps');
         mkdirSync(dumpDir, {recursive: true});
@@ -187,6 +201,35 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
           for (const t of [c.tile, c.tile - 1, c.tile + 1, c.tile - 16, c.tile + 16]) {
             expect(eff[raw.tiles[t]] & 0x46).toBe(0x40);
           }
+          // On Cordel Plain, verify the foliage clump is contained within a single screen.
+          if (locId === 0x15) {
+            const m = loc.meta;
+            const isF = (p: number, t: number) =>
+              (eff[rom.screens.getScreen(m.get(p).sid).tiles[t]] & 0x46) === 0x40;
+            const vis = new Set<number>([(c.screen << 8) | c.tile]);
+            const q = [(c.screen << 8) | c.tile];
+            const compScreens = new Set<number>();
+            while (q.length) {
+              const k = q.pop()!;
+              const p = k >>> 8;
+              const t = k & 0xff;
+              compScreens.add(p);
+              const sx = p & 0xf, sy = p >>> 4, x = t & 0xf, y = t >>> 4;
+              const push = (np: number, nt: number) => {
+                const nk = (np << 8) | nt;
+                if (!vis.has(nk) && isF(np, nt)) { vis.add(nk); q.push(nk); }
+              };
+              if (x > 0) push(p, t - 1);
+              else if (sx > 0) push((sy << 4) | (sx - 1), (y << 4) | 15);
+              if (x < 15) push(p, t + 1);
+              else if (sx + 1 < m.width) push((sy << 4) | (sx + 1), (y << 4) | 0);
+              if (y > 0) push(p, t - 16);
+              else if (sy > 0) push(((sy - 1) << 4) | sx, (14 << 4) | x);
+              if (y < 14) push(p, t + 16);
+              else if (sy + 1 < m.height) push(((sy + 1) << 4) | sx, x);
+            }
+            expect(compScreens.size).toBe(1);
+          }
         }
       }
 
@@ -234,7 +277,7 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
       },
     });
     const flags = FlagSet.fromConfig(gen).filterRandom(new Random(7));
-    const [shuffled] = await patch.shuffle(orig.slice(), 3, flags);
+    const [shuffled] = await patch.shuffle(orig.slice(), 1, flags);
     // 256KB CHR expansion when shuffleNpcs is enabled -> 786448 bytes + trailing v2 watermark
     expect(shuffled.length).toBeGreaterThan(786448);
   }, 20000);

@@ -57,7 +57,8 @@ function findReachableFoliageClumps(
   meta: Metalocation,
   seedPositions: readonly Pos[],
   allowedScreens?: ReadonlySet<Pos>,
-): Array<{pos: Pos; tile: number; score: number}> {
+  singleScreenOnly = false,
+): Array<{pos: Pos; tile: number; score: number; compId: number}> {
   const eff = meta.tileset.tileset.effects().effects;
   const rawCache = new Map<Pos, readonly number[]>();
   const tilesAt = (pos: Pos): readonly number[] => {
@@ -140,7 +141,51 @@ function findReachableFoliageClumps(
     else if (sy + 1 < meta.height) push(((sy + 1) << 4) | sx, tx);
   }
 
-  const results: Array<{pos: Pos; tile: number; score: number}> = [];
+  // Map each foliage tile to its multi-screen connected component so we can
+  // distinguish self-contained single-screen clumps from multi-screen meadows.
+  const tileComp = new Map<number, number>();
+  const compSingleScreen = new Map<number, boolean>();
+  let nextComp = 0;
+  const getComp = (startKey: number): {id: number; singleScreen: boolean} => {
+    const existing = tileComp.get(startKey);
+    if (existing != null) {
+      return {id: existing, singleScreen: compSingleScreen.get(existing)!};
+    }
+    const id = nextComp++;
+    const cq = [startKey];
+    tileComp.set(startKey, id);
+    const screens = new Set<Pos>();
+    while (cq.length) {
+      const k = cq.pop()!;
+      const p = k >>> 8;
+      const t = k & 0xff;
+      screens.add(p);
+      const sx = p & 0xf;
+      const sy = p >>> 4;
+      const tx = t & 0xf;
+      const ty = t >>> 4;
+      const tryPush = (np: Pos, nt: number) => {
+        const nk = (np << 8) | nt;
+        if (!tileComp.has(nk) && isFoliage(np, nt)) {
+          tileComp.set(nk, id);
+          cq.push(nk);
+        }
+      };
+      if (tx > 0) tryPush(p, t - 1);
+      else if (sx > 0) tryPush((sy << 4) | (sx - 1), (ty << 4) | 15);
+      if (tx < 15) tryPush(p, t + 1);
+      else if (sx + 1 < meta.width) tryPush((sy << 4) | (sx + 1), (ty << 4) | 0);
+      if (ty > 0) tryPush(p, t - 16);
+      else if (sy > 0) tryPush(((sy - 1) << 4) | sx, (14 << 4) | tx);
+      if (ty < 14) tryPush(p, t + 16);
+      else if (sy + 1 < meta.height) tryPush(((sy + 1) << 4) | sx, tx);
+    }
+    const singleScreen = screens.size === 1;
+    compSingleScreen.set(id, singleScreen);
+    return {id, singleScreen};
+  };
+
+  const results: Array<{pos: Pos; tile: number; score: number; compId: number}> = [];
   for (const key of visited) {
     const pos = key >>> 8;
     const tile = key & 0xff;
@@ -153,13 +198,15 @@ function findReachableFoliageClumps(
         !isFoliage(pos, tile - 16) || !isFoliage(pos, tile + 16)) {
       continue;
     }
+    const comp = getComp(key);
+    if (singleScreenOnly && !comp.singleScreen) continue;
     // Score by how many diagonal neighbors are also foliage (0..4)
     let diag = 0;
     if (isFoliage(pos, tile - 17)) diag++;
     if (isFoliage(pos, tile - 15)) diag++;
     if (isFoliage(pos, tile + 15)) diag++;
     if (isFoliage(pos, tile + 17)) diag++;
-    results.push({pos, tile, score: diag});
+    results.push({pos, tile, score: diag, compId: comp.id});
   }
   return results;
 }
@@ -174,17 +221,31 @@ function placeHiddenOverworldChests(
   random: Random,
   seedPositions: readonly Pos[],
   allowedScreens?: ReadonlySet<Pos>,
+  singleScreenOnly = false,
 ): void {
   const chests = loc.spawns.filter(sp => sp.used && sp.isChest());
   if (!chests.length) return;
-  const cands = findReachableFoliageClumps(loc.rom, meta, seedPositions, allowedScreens);
+  let cands = findReachableFoliageClumps(loc.rom, meta, seedPositions, allowedScreens, singleScreenOnly);
+  if (!cands.length && singleScreenOnly) {
+    cands = findReachableFoliageClumps(loc.rom, meta, seedPositions, allowedScreens, false);
+  }
   if (!cands.length) return;
-  const maxScore = Math.max(...cands.map(c => c.score));
-  const best = cands.filter(c => c.score >= Math.max(0, maxScore - 1));
+  // Group candidates by clump component so each clump has equal weight, and
+  // pick a deepest-center tile within the chosen clump.
+  const byComp = new Map<number, typeof cands>();
+  for (const c of cands) {
+    let arr = byComp.get(c.compId);
+    if (!arr) byComp.set(c.compId, arr = []);
+    arr.push(c);
+  }
+  const comps = [...byComp.values()];
   const usedScreens = new Set<Pos>();
   for (const sp of chests) {
-    const pool = best.filter(c => !usedScreens.has(c.pos));
-    const pick = random.pick(pool.length ? pool : best);
+    const unusedComps = comps.filter(arr => !usedScreens.has(arr[0].pos));
+    const clump = random.pick(unusedComps.length ? unusedComps : comps);
+    const maxScore = Math.max(...clump.map(c => c.score));
+    const best = clump.filter(c => c.score === maxScore);
+    const pick = random.pick(best);
     sp.screen = pick.pos;
     sp.tile = pick.tile;
     usedScreens.add(pick.pos);
@@ -260,7 +321,7 @@ export class OverworldShuffle implements MazeShuffle {
     // 3b. Place any hidden overworld chests (e.g. Kirisa Meadow) in the middle of
     //     a walkably-reachable flower/tall-grass clump.
     const exitSeeds = this.placedExits.map(e => e.newPos);
-    placeHiddenOverworldChests(this.loc, meta, this.lastRandom, exitSeeds);
+    placeHiddenOverworldChests(this.loc, meta, this.lastRandom, exitSeeds, undefined, true);
     // 4. Update all partner locations (and self-loops from Area Shuffle) to point
     //    back to meta's new exit positions.
     const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
@@ -1024,14 +1085,14 @@ export class CordelOverworldShuffle implements MazeShuffle {
     //    walk past $ba on the wrong half (flightless Teleport Skip).
     const placed = this.placedExits;
     const eastExitSet = new Set(this.eastExitSeeds);
-    const movedBa: Array<{spawn: Location['spawns'][number]; pe: (typeof placed)[number]}> = [];
+    const movedBa: Array<{origLoc: Location; spawn: Location['spawns'][number]; pe: (typeof placed)[number]}> = [];
     for (const loc of [this.locWest, this.locEast]) {
       const kept: Location['spawns'] = [];
       for (const sp of loc.spawns) {
         if (sp.used && sp.isTrigger() && sp.id === 0xba) {
           const pe = placed.find(e => e.origPos === sp.screen);
           if (pe) {
-            movedBa.push({spawn: sp, pe});
+            movedBa.push({origLoc: loc, spawn: sp, pe});
             continue;
           }
         }
@@ -1042,10 +1103,12 @@ export class CordelOverworldShuffle implements MazeShuffle {
     west.transferSpawns(this.origWest, this.lastRandom);
     east.transferSpawns(this.origEast, this.lastRandom);
     const triggerDirAdj = [0x10, 0, 0, 0];
-    for (const {spawn, pe} of movedBa) {
+    const baBothHalves = movedBa.some(m => m.origLoc === this.locWest) &&
+                         movedBa.some(m => m.origLoc === this.locEast);
+    for (const {origLoc, spawn, pe} of movedBa) {
       const onEast = eastExitSet.has(pe.newPos);
-      const targetLoc = onEast ? this.locEast : this.locWest;
-      const targetMeta = onEast ? east : west;
+      const targetLoc = baBothHalves ? origLoc : (onEast ? this.locEast : this.locWest);
+      const targetMeta = targetLoc === this.locEast ? east : west;
       spawn.screen = pe.newPos;
       const ex = targetMeta.get(pe.newPos).data.exits?.find(e => e.type === pe.newType);
       if (ex) {
@@ -1055,9 +1118,21 @@ export class CordelOverworldShuffle implements MazeShuffle {
       }
       targetLoc.spawns.push(spawn);
     }
-    // 3b. Place Cordel Plain East's hidden grass chest ($25) in the middle of a
-    //     walkably-reachable East-side tall grass clump!
-    placeHiddenOverworldChests(this.locEast, east, this.lastRandom, this.eastExitSeeds);
+    // 3b. Place Cordel Plain's hidden grass chest ($25) in the middle of a
+    //     walkably-reachable single-screen contained grass clump, and sync
+    //     CordelPlainWest's cloned chest so it never disappears when flying
+    //     across the river.
+    const allExitSeeds = placed.map(pe => pe.newPos);
+    placeHiddenOverworldChests(this.locEast, east, this.lastRandom, allExitSeeds, undefined, true);
+    for (const eastChest of this.locEast.spawns) {
+      if (!eastChest.used || !eastChest.isChest()) continue;
+      for (const westChest of this.locWest.spawns) {
+        if (westChest.used && westChest.isChest() && westChest.id === eastChest.id) {
+          westChest.screen = eastChest.screen;
+          westChest.tile = eastChest.tile;
+        }
+      }
+    }
 
     // 4. Update partner locations to point back to the exact physical half (West $14 or East $15)
     //    that each moved exit sits on, and remap self-loops cleanly if any exist.
@@ -1475,12 +1550,13 @@ export class CordelOverworldShuffle implements MazeShuffle {
       }
     }
 
-    // 6b. Ensure Cordel Plain East has at least one walkably-reachable East-side
-    //     tall grass clump for its hidden chest ($25).
+    // 6b. Ensure Cordel Plain has at least one walkably-reachable single-screen
+    //     contained grass clump for its hidden chest ($25).
     const eastSeeds = placedExits
       .filter(pe => (pe.newPos & 0xf) >= rx2 + 1)
       .map(pe => pe.newPos);
-    if (!eastSeeds.length || !findReachableFoliageClumps(this.locEast.rom, east, eastSeeds).length) {
+    const allSeeds = placedExits.map(pe => pe.newPos);
+    if (!eastSeeds.length || !findReachableFoliageClumps(this.locEast.rom, east, allSeeds, undefined, true).length) {
       return undefined;
     }
 

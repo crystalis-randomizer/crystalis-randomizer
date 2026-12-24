@@ -399,6 +399,34 @@ export function mergePresetLayers(
 const STORAGE_KEY = 'crystalis-v2-presets';
 const PINNED_KEY = 'crystalis-v2-pinned-presets';
 const PINNED_MODS_KEY = 'crystalis-v2-pinned-modules';
+const USER_OPTIONS_KEY = 'crystalis-v2-user-options';
+
+export function loadUserOptions(): Config.OptionsGenerator | undefined {
+  try {
+    const raw = window.localStorage.getItem(USER_OPTIONS_KEY);
+    if (!raw) return undefined;
+    return Config.OptionsGenerator.fromBinary(base64UrlToBytes(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveUserOptions(opts: Config.OptionsGenerator | null | undefined): void {
+  try {
+    if (!opts) {
+      window.localStorage.removeItem(USER_OPTIONS_KEY);
+      return;
+    }
+    const bytes = opts.toBinary();
+    if (bytes.length === 0) {
+      window.localStorage.removeItem(USER_OPTIONS_KEY);
+    } else {
+      window.localStorage.setItem(USER_OPTIONS_KEY, bytesToBase64Url(bytes));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 export const DEFAULT_PINNED_PRESETS = [
   'builtin:Casual',
   'builtin:Basic',
@@ -485,8 +513,9 @@ export function configVerificationHash(gen: ConfigGenerator): string {
 
 export function encodeGeneratorUrl(
     gen: ConfigGenerator,
-    opts: {name?: string; seed?: string; hide?: boolean} = {}): string {
+    opts: {name?: string; seed?: string; hide?: boolean; includeOptions?: boolean} = {}): string {
   const copy = cloneGenerator(gen);
+  if (!opts.includeOptions) copy.options = undefined;
   if (opts.hide) copy.hideConfig = true;
   const parts = [`cfg=${bytesToBase64Url(copy.toBinary())}`];
   if (opts.name) parts.push(`name=${encodeURIComponent(opts.name)}`);

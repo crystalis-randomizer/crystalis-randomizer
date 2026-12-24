@@ -36,8 +36,10 @@ import {
   loadPinnedModules,
   loadPinnedPresets,
   loadSavedPresets,
+  loadUserOptions,
   makeModuleContainer,
   mergePresetLayers,
+  saveUserOptions,
   PresetLayer,
   saveCommunityPreset,
   savePinnedModules,
@@ -581,7 +583,19 @@ function App() {
   const [layers, setLayers] = useState<PresetLayer[]>(initial.layers);
   const [incomingModule, setIncomingModule] = useState<ModuleGenerator | null>(initial.incomingModule);
   const [pendingModules, setPendingModules] = useState<ModuleGenerator[]>(initial.pendingModules);
-  const [localOverrides, setLocalOverrides] = useState<ConfigGenerator>(() => new ConfigGenerator());
+  const [localOverrides, setLocalOverrides] = useState<ConfigGenerator>(() => {
+    const g = new ConfigGenerator();
+    const savedOpts = loadUserOptions();
+    if (savedOpts) g.options = savedOpts;
+    return g;
+  });
+  const clearSeedOverrides = () => {
+    setLocalOverrides(prev => {
+      const next = new ConfigGenerator();
+      if (prev.options) next.options = Config.OptionsGenerator.fromBinary(prev.options.toBinary());
+      return next;
+    });
+  };
   const [seed, setSeed] = useState<string>(initial.seed);
   const [race, setRace] = useState<boolean>(initial.race);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>(() => loadSavedPresets());
@@ -715,6 +729,7 @@ function App() {
   const updateLocal = (mutator: (draft: ConfigGenerator) => void) => {
     const next = cloneGenerator(localOverrides);
     mutator(next);
+    saveUserOptions(next.options);
     setLocalOverrides(next);
   };
 
@@ -959,7 +974,7 @@ function App() {
       });
     } else {
       setLayers([layer]);
-      setLocalOverrides(new ConfigGenerator());
+      clearSeedOverrides();
     }
     setSpoiler(null);
   };
@@ -1234,7 +1249,7 @@ function App() {
       isBase: true,
     };
     setLayers([emptyBase]);
-    setLocalOverrides(new ConfigGenerator());
+    clearSeedOverrides();
     setSpoiler(null);
     setStatusMsg('Module-building mode active: edit any flags, then export on the Modules tab.');
   };
@@ -1365,7 +1380,7 @@ function App() {
         setLayers(prev => [...prev, layer]);
       } else {
         setLayers([layer]);
-        setLocalOverrides(new ConfigGenerator());
+        clearSeedOverrides();
       }
       setImportInput('');
       setImportStatus(
@@ -2181,7 +2196,7 @@ function App() {
               <button
                 type="button"
                 class="mini"
-                onClick={() => setLocalOverrides(new ConfigGenerator())}
+                onClick={() => clearSeedOverrides()}
               >
                 Clear Local Edits
               </button>
@@ -2700,7 +2715,7 @@ function App() {
                     hash: configVerificationHash(builtGen),
                     isBase: true,
                   }]);
-                  setLocalOverrides(new ConfigGenerator());
+                  clearSeedOverrides();
                 }}
               >
                 Roll Config

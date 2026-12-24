@@ -978,7 +978,11 @@ export class World {
       this.addBossCheck(hitbox, this.rom.bosses.Sabera1, req);
     }
 
-    if ((npc.data[2] & 0x04) && this.config.glitches.statueGlitch !== GlitchMode.REQUIRE) {
+    // A statue NPC is only statue-glitchable if there is open walkable space to its right.
+    const canStatueGlitch =
+        this.config.glitches.statueGlitch === GlitchMode.REQUIRE &&
+        this.terrains.has(TileId.add(tile, 0, 1));
+    if ((npc.data[2] & 0x04) && !canStatueGlitch) {
       let antiReq;
       antiReq = this.filterAntiRequirements(spawnConditions);
       if (npc === this.rom.npcs.Rage) {
@@ -1129,7 +1133,8 @@ export class World {
     // glitch if appropriate.  There could theoretically be cases where the
     // guard is paralyzable but the geometry prevents the player from actually
     // hitting them before they move, but it doesn't happen in practice.
-    if (this.config.glitches.statueGlitch === GlitchMode.REQUIRE) return;
+    if (this.config.glitches.statueGlitch === GlitchMode.REQUIRE &&
+        [...hitbox].some(t => this.terrains.has(TileId.add(t, 0, 1)))) return;
     const extra: Condition[][] = [];
     for (const spawn of location.spawns.slice(0, 2)) {
       if (spawn.isNpc() && this.rom.npcs[spawn.id].isParalyzable()) {

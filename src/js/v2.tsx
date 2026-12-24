@@ -16,6 +16,19 @@ import {Random} from './random';
 import {validateVanillaRom} from './rom';
 import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault} from './ui/controls';
 import {
+  CustomMusicPrefs,
+  deleteAsset,
+  getAsset,
+  listAssets,
+  loadMusicPrefs,
+  migrateLegacyLocalStorageSprites,
+  saveMusicPrefs,
+  saveSpriteAsset,
+  StoredAsset,
+} from './ui/assets';
+import {BundlePanel, ImportedOptionsMode} from './ui/bundle_panel';
+import {MusicPanel} from './ui/music_panel';
+import {
   attachBundledModules,
   base64UrlToBytes,
   bytesToBase64Url,
@@ -74,6 +87,7 @@ const OPTION_SECTIONS: Array<{id: SectionKey; label: string; isOptions?: boolean
 ];
 
 const OPTIONS_KEYS = new Set<SectionKey>(['quality', 'fun', 'accessibility']);
+const LOCKABLE_OPTION_SECTIONS = new Set<SectionKey>(['quality', 'fun']);
 
 function getSectionDescriptor(key: SectionKey): MessageType<any, any> {
   const parent = OPTIONS_KEYS.has(key) ? Config.Options.descriptor : Config.descriptor;
@@ -618,9 +632,13 @@ function App() {
     data: ShuffleData;
   } | null>(null);
   const [apError, setApError] = useState<string>('');
-  const [sprites, setSprites] = useState<Array<{id: string; name: string; thumb?: string}>>([]);
+  const [sprites, setSprites] = useState<Array<{id: string; name: string; thumb?: string; assetId?: string}>>([]);
   const [selectedSprite, setSelectedSprite] = useState<string>(
       () => window.localStorage.getItem('simea-replacement') || 'Simea');
+  const [musicPrefs, setMusicPrefs] = useState<CustomMusicPrefs>(() => loadMusicPrefs());
+  const [musicPacks, setMusicPacks] = useState<StoredAsset[]>([]);
+  const [customSprites, setCustomSprites] = useState<StoredAsset[]>([]);
+  const [lastMusicLog, setLastMusicLog] = useState<string>('');
 
   // Shuffle / progress / spoiler state
   const [busy, setBusy] = useState(false);
@@ -691,25 +709,43 @@ function App() {
     }
   }, [gen, presetName, seed, isHidden, tab]);
 
-  // Load available player sprites (built-ins Simea/Mesia + persisted custom uploads)
-  useEffect(() => {
-    let alive = true;
-    (async () => {
+  const updateMusicPrefs = (next: CustomMusicPrefs) => {
+    setMusicPrefs(next);
+    saveMusicPrefs(next);
+  };
+
+  const reloadAssets = async () => {
+    try {
+      await migrateLegacyLocalStorageSprites();
+      const [mPacks, sPacks] = await Promise.all([
+        listAssets('music'),
+        listAssets('sprite'),
+      ]);
+      setMusicPacks(mPacks);
+      setCustomSprites(sPacks);
+      const set = CharacterSet.get('simea');
+      const customByName = new Map<string, StoredAsset>();
+      for (const spAsset of sPacks) {
+        customByName.set(spAsset.name, spAsset);
+        set.set(
+          spAsset.name,
+          Sprite.init(spAsset.name, 'simea', parseNssFile(`${spAsset.name}.nss`, spAsset.text), 'Custom upload'),
+        );
+      }
+      const list: Array<{id: string; name: string; thumb?: string; assetId?: string}> = [];
+      for (const [id, spPromise] of set.entries()) {
+        // Keep built-ins (Simea, Mesia) and currently stored custom sprites
+        if (id !== 'Simea' && id !== 'Mesia' && !customByName.has(id)) continue;
+        const sp = await spPromise;
+        const thumb = sp?.nssdata?.rendered?.length
+            ? await generateThumbnailImage(sp.nssdata)
+            : undefined;
+        list.push({id, name: sp?.name || id, thumb, assetId: customByName.get(id)?.id});
+      }
+      setSprites(list);
+    } catch {
       try {
         const set = CharacterSet.get('simea');
-        try {
-          const rawCustom = window.localStorage.getItem('crystalis-v2-custom-sprites');
-          if (rawCustom) {
-            const entries = JSON.parse(rawCustom) as Record<string, string>;
-            for (const [name, text] of Object.entries(entries)) {
-              if (!set.has(name) && typeof text === 'string') {
-                set.set(name, Sprite.init(name, 'simea', parseNssFile(`${name}.nss`, text), 'Custom upload'));
-              }
-            }
-          }
-        } catch {
-          // Ignore malformed persisted custom sprites
-        }
         const list: Array<{id: string; name: string; thumb?: string}> = [];
         for (const [id, spPromise] of set.entries()) {
           const sp = await spPromise;
@@ -718,12 +754,16 @@ function App() {
               : undefined;
           list.push({id, name: sp?.name || id, thumb});
         }
-        if (alive) setSprites(list);
+        setSprites(list);
       } catch {
-        if (alive) setSprites([{id: 'Simea', name: 'Simea'}, {id: 'Mesia', name: 'Mesia'}]);
+        setSprites([{id: 'Simea', name: 'Simea'}, {id: 'Mesia', name: 'Mesia'}]);
       }
-    })();
-    return () => { alive = false; };
+    }
+  };
+
+  // Load built-in sprites (Simea, Mesia) + IndexedDB custom sprites & music packs
+  useEffect(() => {
+    reloadAssets();
   }, []);
 
   const updateLocal = (mutator: (draft: ConfigGenerator) => void) => {
@@ -734,12 +774,54 @@ function App() {
   };
 
   const getSectionObj = (g: ConfigGenerator, key: SectionKey): Record<string, unknown> => {
+    const rec = g as unknown as Record<string, Record<string, unknown> | undefined>;
     if (OPTIONS_KEYS.has(key)) {
       const opts = g.options as unknown as Record<string, Record<string, unknown> | undefined> | undefined;
+      if (LOCKABLE_OPTION_SECTIONS.has(key)) {
+        // Locked top-level fields take precedence over unlocked options.
+        return {...(opts?.[key] || {}), ...(rec[key] || {})};
+      }
       return opts?.[key] || {};
     }
-    const rec = g as unknown as Record<string, Record<string, unknown> | undefined>;
     return rec[key] || {};
+  };
+
+  const isFieldLockedInGen = (g: ConfigGenerator, key: SectionKey, fieldName: string): boolean => {
+    if (!LOCKABLE_OPTION_SECTIONS.has(key)) return false;
+    const rec = g as unknown as Record<string, Record<string, unknown> | undefined>;
+    return rec[key]?.[fieldName] !== undefined;
+  };
+
+  const toggleFieldLock = (key: SectionKey, fieldName: string) => {
+    if (!LOCKABLE_OPTION_SECTIONS.has(key)) return;
+    const desc = getSectionDescriptor(key);
+    const fieldInfo = desc.fieldsByCanonicalizedName.get(fieldName.toLowerCase());
+    const currentlyLocked = isFieldLockedInGen(gen, key, fieldName);
+    const baseLocked = isFieldLockedInGen(baseMerged.merged, key, fieldName);
+    if (currentlyLocked && baseLocked) return; // locked by base preset/module
+
+    const curObj = getSectionObj(gen, key);
+    const curVal = curObj[fieldName] !== undefined
+      ? curObj[fieldName]
+      : (fieldInfo ? getFieldDefault(fieldInfo) : undefined);
+
+    updateLocal(draft => {
+      const rec = draft as unknown as Record<string, Record<string, unknown> | undefined>;
+      if (!draft.options) draft.options = new Config.OptionsGenerator();
+      const opts = draft.options as unknown as Record<string, Record<string, unknown> | undefined>;
+      if (currentlyLocked) {
+        // Unlock: remove top-level lock, keep preference in options
+        if (rec[key]) delete rec[key]![fieldName];
+        if (curVal !== undefined) {
+          if (!opts[key]) opts[key] = new desc.generatorCtor();
+          opts[key]![fieldName] = curVal;
+        }
+      } else {
+        // Lock: copy current value into seed-affecting top-level section
+        if (!rec[key]) rec[key] = new desc.generatorCtor();
+        rec[key]![fieldName] = curVal;
+      }
+    });
   };
 
   const setFieldValue = (key: SectionKey, fieldName: string, val: unknown) => {
@@ -776,9 +858,10 @@ function App() {
       }
     }
 
+    const writeToTopLevel = !OPTIONS_KEYS.has(key) || isFieldLockedInGen(gen, key, fieldName);
     updateLocal(draft => {
       let container: Record<string, Record<string, unknown> | undefined>;
-      if (OPTIONS_KEYS.has(key)) {
+      if (!writeToTopLevel) {
         if (!draft.options) draft.options = new Config.OptionsGenerator();
         container = draft.options as unknown as Record<string, Record<string, unknown> | undefined>;
       } else {
@@ -873,16 +956,11 @@ function App() {
       const sp = await Sprite.init(name, 'simea', parseNssFile(file.name, text), 'Custom upload');
       CharacterSet.get('simea').set(name, Promise.resolve(sp));
       try {
-        const prev = JSON.parse(window.localStorage.getItem('crystalis-v2-custom-sprites') || '{}');
-        prev[name] = text;
-        window.localStorage.setItem('crystalis-v2-custom-sprites', JSON.stringify(prev));
+        await saveSpriteAsset(name, text);
       } catch {
-        // Ignore storage quota errors; sprite remains active in memory (IndexedDB upgrade in Phase 3)
+        // Sprite remains active in memory if IndexedDB is unavailable
       }
-      const thumb = sp.nssdata.rendered.length
-          ? await generateThumbnailImage(sp.nssdata)
-          : undefined;
-      setSprites(prev => [...prev.filter(x => x.id !== name), {id: name, name, thumb}]);
+      await reloadAssets();
       setSelectedSprite(name);
       window.localStorage.setItem('simea-replacement', name);
     } catch (e: any) {
@@ -912,13 +990,32 @@ function App() {
       const effectiveFlags = apPatch ? apPatch.flags : flags;
       const parsedSeed = patch.parseSeed(apPatch ? apPatch.seed : seed);
       const bootPresetName = localCount > 0 ? `${presetName}+${localCount}` : presetName;
-      const log: {spoiler?: any; presetName?: string} = {presetName: bootPresetName};
+      const log: {spoiler?: any; presetName?: string; musicLog?: string} = {presetName: bootPresetName};
       let spriteList: Sprite[] | undefined;
       try {
         const sp = await CharacterSet.get('simea').get(selectedSprite);
         if (sp) spriteList = [sp];
       } catch {
         // Fallback to default sprite
+      }
+      let customMusicCfg: patch.CustomMusicConfig | undefined;
+      if (musicPrefs.enabled) {
+        const libs: string[] = [];
+        for (const packId of musicPrefs.enabledPackIds) {
+          const asset = await getAsset(packId);
+          if (asset) libs.push(asset.text);
+        }
+        customMusicCfg = {
+          enabled: true,
+          libraries: libs,
+          includeBuiltin: musicPrefs.includeBuiltin,
+          includeDiverse: musicPrefs.includeDiverse,
+          includeUnsafe: musicPrefs.includeUnsafe,
+          randomizeShyron: musicPrefs.randomizeShyron,
+          musicSeed: musicPrefs.musicSeed.trim()
+            ? patch.parseSeed(musicPrefs.musicSeed.trim())
+            : undefined,
+        };
       }
       let tasks = 1;
       let completed = 0;
@@ -927,7 +1024,8 @@ function App() {
         addCompleted(n: number) { completed += n; setProgress({done: completed, total: tasks}); },
       };
       const [shuffled, outCrc] = await patch.shuffle(
-          rom.bytes.slice(), parsedSeed, effectiveFlags, spriteList, log, tracker, apPatch?.data);
+          rom.bytes.slice(), parsedSeed, effectiveFlags, spriteList, log, tracker, apPatch?.data, customMusicCfg);
+      setLastMusicLog(log.musicLog || '');
       const crcHex = outCrc.toString(16).padStart(8, '0');
       setLastCrc(crcHex);
       if (!race && !apPatch && log.spoiler) setSpoiler(log.spoiler as SpoilerData);
@@ -1419,7 +1517,10 @@ function App() {
     const renderSingleField = (f: FieldInfo<any, any>, depState: ReturnType<typeof evaluateFieldDep>) => {
       const fKey = `${key}.${f.name}`;
       const isFieldHidden = !isOptions && hiddenFields.has(fKey);
-      return (
+      const lockable = LOCKABLE_OPTION_SECTIONS.has(key);
+      const locked = lockable && isFieldLockedInGen(gen, key, f.name);
+      const lockedByBase = lockable && isFieldLockedInGen(baseMerged.merged, key, f.name);
+      const control = (
         <FieldControl
           key={f.name}
           domId={`field-${fKey}`}
@@ -1428,13 +1529,34 @@ function App() {
           resolvedDefault={getResolvedDefault(f)}
           isHiddenValue={isFieldHidden}
           hasLocalOverride={localObj[f.name] !== undefined}
-          sourceLabel={fieldSource.get(fKey)}
+          sourceLabel={locked ? (lockedByBase ? 'locked by preset' : 'locked in seed') : fieldSource.get(fKey)}
           isDependent={depState.isDependent}
           dependentHint={depState.hint}
           highlighted={highlightField === fKey}
           onChange={v => setFieldValue(key, f.name, v)}
           onHover={setHoveredDoc}
         />
+      );
+      if (!lockable) return control;
+      return (
+        <div key={f.name} style="display:flex; align-items:flex-start; gap:6px;">
+          <div style="flex:1; min-width:0;">{control}</div>
+          <button
+            type="button"
+            disabled={lockedByBase}
+            onClick={() => toggleFieldLock(key, f.name)}
+            title={
+              lockedByBase
+                ? 'Locked into seed by active preset/module'
+                : locked
+                  ? 'Locked into seed (affects seed & CRC). Click to make optional.'
+                  : 'Optional personal preference (does not affect seed). Click to lock into seed.'
+            }
+            style="margin-top:4px; padding:2px 6px; font-size:12px;"
+          >
+            {locked ? '🔒' : '🔓'}
+          </button>
+        </div>
       );
     };
 
@@ -1628,37 +1750,64 @@ function App() {
           ));
         })()}
         {key === 'fun' && (
-          <div style="margin-top: 16px;">
-            <h3>Player Sprite</h3>
-            <div class="sprite-grid">
-              {sprites.map(sp => (
-                <div
-                  key={sp.id}
-                  class={selectedSprite === sp.id ? 'sprite-card active' : 'sprite-card'}
-                  onClick={() => {
-                    setSelectedSprite(sp.id);
-                    window.localStorage.setItem('simea-replacement', sp.id);
-                  }}
-                >
-                  {sp.thumb && <img src={sp.thumb} alt={sp.name} />}
-                  <span>{sp.name}</span>
-                </div>
-              ))}
+          <>
+            <div style="margin-top: 16px;">
+              <h3>Player Sprite</h3>
+              <div class="sprite-grid">
+                {sprites.map(sp => (
+                  <div
+                    key={sp.id}
+                    class={selectedSprite === sp.id ? 'sprite-card active' : 'sprite-card'}
+                    onClick={() => {
+                      setSelectedSprite(sp.id);
+                      window.localStorage.setItem('simea-replacement', sp.id);
+                    }}
+                  >
+                    {sp.thumb && <img src={sp.thumb} alt={sp.name} />}
+                    <span>{sp.name}</span>
+                    {sp.assetId && (
+                      <button
+                        type="button"
+                        title="Delete custom sprite"
+                        style="margin-left:4px; padding:0 4px; font-size:11px;"
+                        onClick={async (e: any) => {
+                          e.stopPropagation();
+                          await deleteAsset(sp.assetId!);
+                          if (selectedSprite === sp.id) {
+                            setSelectedSprite('Simea');
+                            window.localStorage.setItem('simea-replacement', 'Simea');
+                          }
+                          await reloadAssets();
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div class="row" style="margin-top: 8px;">
+                <label class="muted">
+                  Upload custom .nss:{' '}
+                  <input
+                    type="file"
+                    accept=".nss"
+                    onChange={(e: any) => {
+                      const f = e.currentTarget.files?.[0];
+                      if (f) handleSpriteUpload(f);
+                    }}
+                  />
+                </label>
+              </div>
             </div>
-            <div class="row" style="margin-top: 8px;">
-              <label class="muted">
-                Upload custom .nss:{' '}
-                <input
-                  type="file"
-                  accept=".nss"
-                  onChange={(e: any) => {
-                    const f = e.currentTarget.files?.[0];
-                    if (f) handleSpriteUpload(f);
-                  }}
-                />
-              </label>
-            </div>
-          </div>
+            <MusicPanel
+              prefs={musicPrefs}
+              packs={musicPacks}
+              lastMusicLog={lastMusicLog}
+              onChangePrefs={updateMusicPrefs}
+              onReloadPacks={reloadAssets}
+            />
+          </>
         )}
         {showUnimplemented && unimplFields.length > 0 && (
           <>
@@ -2086,6 +2235,50 @@ function App() {
             {importStatus && <span class="ok">{importStatus}</span>}
           </div>
         </div>
+
+        <BundlePanel
+          currentGen={attachBundledModules(gen, layers)}
+          currentName={shareName || presetName}
+          currentSeed={seed}
+          musicPacks={musicPacks}
+          customSprites={customSprites}
+          onApplyImportedConfig={(importedGen, name, importedSeed, hidden) => {
+            const layer: PresetLayer = {
+              id: `bundle-${Date.now()}`,
+              name,
+              gen: importedGen,
+              hidden: Boolean(hidden || importedGen.hideConfig),
+              hash: configVerificationHash(importedGen),
+              baseFlags: '@Standard',
+              isBase: true,
+            };
+            setLayers([layer]);
+            clearSeedOverrides();
+            if (importedSeed) setSeed(importedSeed);
+          }}
+          onApplyImportedOptions={(opts, mode: ImportedOptionsMode) => {
+            setLocalOverrides(prev => {
+              const next = cloneGenerator(prev);
+              next.options = Config.OptionsGenerator.fromBinary(opts.toBinary());
+              if (mode === 'save') saveUserOptions(next.options);
+              return next;
+            });
+          }}
+          onAssetsChanged={async (enableMusicIds, selectSpriteName) => {
+            await reloadAssets();
+            if (enableMusicIds && enableMusicIds.length > 0) {
+              updateMusicPrefs({
+                ...musicPrefs,
+                enabled: true,
+                enabledPackIds: [...new Set([...musicPrefs.enabledPackIds, ...enableMusicIds])],
+              });
+            }
+            if (selectSpriteName) {
+              setSelectedSprite(selectSpriteName);
+              window.localStorage.setItem('simea-replacement', selectSpriteName);
+            }
+          }}
+        />
       </div>
     );
   };
@@ -2884,6 +3077,17 @@ function App() {
           <a href="help.html" style="color:#68b4ff;">Help</a> ·{' '}
           <a href="https://discord.gg/ktyz5E6" style="color:#68b4ff;">Discord</a>
         </p>
+        <h3>Credits</h3>
+        <div class="panel" style="margin-bottom: 12px;">
+          <p style="margin: 4px 0;">
+            <strong>Contributors:</strong> steve_hacks (Stephen Hicks), jroweboy (James Rowe),
+            CodeGorilla, Ars-Ignis, Mattrick, Dragondarch, Skeeterdrums, TheAxeMan301
+          </p>
+          <p style="margin: 4px 0;" class="muted">
+            <strong>Adapted from:</strong> <em>CrystalisMusicRandomizer</em> &amp; <em>FtRandoLib</em> by
+            therealquantam; FamiTracker / Dn-FamiTracker 6502 NES sound driver (jsr et al.).
+          </p>
+        </div>
         {!isHidden && (
           <>
             <h3>Current ConfigGenerator JSON</h3>

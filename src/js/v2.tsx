@@ -677,12 +677,25 @@ function App() {
     }
   }, [gen, presetName, seed, isHidden, tab]);
 
-  // Load available player sprites (parity with main.js)
+  // Load available player sprites (built-ins Simea/Mesia + persisted custom uploads)
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const set = CharacterSet.get('simea');
+        try {
+          const rawCustom = window.localStorage.getItem('crystalis-v2-custom-sprites');
+          if (rawCustom) {
+            const entries = JSON.parse(rawCustom) as Record<string, string>;
+            for (const [name, text] of Object.entries(entries)) {
+              if (!set.has(name) && typeof text === 'string') {
+                set.set(name, Sprite.init(name, 'simea', parseNssFile(`${name}.nss`, text), 'Custom upload'));
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed persisted custom sprites
+        }
         const list: Array<{id: string; name: string; thumb?: string}> = [];
         for (const [id, spPromise] of set.entries()) {
           const sp = await spPromise;
@@ -843,6 +856,14 @@ function App() {
       const text = await file.text();
       const name = file.name.replace(/\.nss$/i, '');
       const sp = await Sprite.init(name, 'simea', parseNssFile(file.name, text), 'Custom upload');
+      CharacterSet.get('simea').set(name, Promise.resolve(sp));
+      try {
+        const prev = JSON.parse(window.localStorage.getItem('crystalis-v2-custom-sprites') || '{}');
+        prev[name] = text;
+        window.localStorage.setItem('crystalis-v2-custom-sprites', JSON.stringify(prev));
+      } catch {
+        // Ignore storage quota errors; sprite remains active in memory (IndexedDB upgrade in Phase 3)
+      }
       const thumb = sp.nssdata.rendered.length
           ? await generateThumbnailImage(sp.nssdata)
           : undefined;

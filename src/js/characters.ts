@@ -130,28 +130,34 @@ export class Sprite {
     const expandedOffset = expandedPRG ? 0x40000 : 0;
     let hasErrors = false;
     const chrMapping = CustomTilesetMapping.getChr(s.converter);
+    const chrExpanded = expandedPRG && rom.length >= 0x80000 + 0x40000;
     for (let [src, dsts] of chrMapping) {
       for (let dst of dsts) {
+        const baseAddr = toChrAddr(dst.page, dst.bank, dst.tile) + expandedOffset;
         for (let i=0; i<0x10; ++i) {
-          rom[toChrAddr(dst.page, dst.bank, dst.tile) + i + expandedOffset] = s.nssdata.chrdata[src * 0x10 + i];
+          const b = s.nssdata.chrdata[src * 0x10 + i];
+          rom[baseAddr + i] = b;
+          if (chrExpanded) rom[baseAddr + 0x20000 + i] = b;
         }
       }
     }
     // apply the palette from the sprite for this converter
     for (let [src, dsts] of CustomTilesetMapping.getPalette(s.converter)) {
       for (let dst of dsts) {
+        // Palette offsets in vanilla fixed banks ($3c000..$3ffff) live at +expandedOffset.
+        const palAddr = dst >= 0x3c000 ? dst + expandedOffset : dst;
         switch (src) {
           case "color0":
-            rom[dst] = s.nssdata.palette[0];
+            rom[palAddr] = s.nssdata.palette[0];
             break;
           case "color1":
-            rom[dst] = s.nssdata.palette[1];
+            rom[palAddr] = s.nssdata.palette[1];
             break;
           case "color2":
-            rom[dst] = s.nssdata.palette[2];
+            rom[palAddr] = s.nssdata.palette[2];
             break;
           case "color3":
-            rom[dst] = s.nssdata.palette[3];
+            rom[palAddr] = s.nssdata.palette[3];
             break;
           case "sprite_palette":
             // TODO figure out how to choose what palette to load for the sprite?

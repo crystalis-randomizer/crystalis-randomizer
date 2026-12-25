@@ -173,15 +173,15 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   );
   const chaotic = Boolean(flags.config.maps.chaoticGeometry);
   if (flags.config.maps.overworldMaps) shuffles.add(
-    new OverworldShuffle($.ValleyOfWind, chaotic),
-    new CordelOverworldShuffle($.CordelPlainWest, $.CordelPlainEast, chaotic),
+    new OverworldShuffle($.ValleyOfWind),
+    new CordelOverworldShuffle($.CordelPlainWest, $.CordelPlainEast),
     new WaterfallOverworldShuffle($.WaterfallValleyNorth, $.WaterfallValleySouth),
-    new OverworldShuffle($.LimeTreeValley, chaotic),
-    new OverworldShuffle($.KirisaMeadow, chaotic),
-    new OverworldShuffle($.GoaValley, chaotic),
-    new OverworldShuffle($.Desert1, chaotic),
-    new OverworldShuffle($.SaharaMeadow, chaotic),
-    new OverworldShuffle($.Desert2, chaotic),
+    new OverworldShuffle($.LimeTreeValley),
+    new OverworldShuffle($.KirisaMeadow),
+    new OverworldShuffle($.GoaValley),
+    new OverworldShuffle($.Desert1),
+    new OverworldShuffle($.SaharaMeadow),
+    new OverworldShuffle($.Desert2),
     new MtHydraShuffle($.MtHydra, chaotic),
     new MtSabreWestShuffle($.MtSabreWest_Lower, $.MtSabreWest_Upper, chaotic),
     new MtSabreNorthShuffle($.MtSabreNorth_Main, $.MtSabreNorth_Middle, chaotic),

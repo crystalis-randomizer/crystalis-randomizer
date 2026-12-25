@@ -261,7 +261,7 @@ export class OverworldShuffle implements MazeShuffle {
   private placedExits: PlacedExit[] = [];
   private lastRandom!: Random;
 
-  constructor(readonly loc: Location, private readonly chaotic = false) {
+  constructor(readonly loc: Location) {
     this.orig = loc.meta;
   }
 
@@ -321,7 +321,7 @@ export class OverworldShuffle implements MazeShuffle {
     // 3b. Place any hidden overworld chests (e.g. Kirisa Meadow) in the middle of
     //     a walkably-reachable flower/tall-grass clump.
     const exitSeeds = this.placedExits.map(e => e.newPos);
-    placeHiddenOverworldChests(this.loc, meta, this.lastRandom, exitSeeds, undefined, !this.chaotic);
+    placeHiddenOverworldChests(this.loc, meta, this.lastRandom, exitSeeds, undefined, true);
     // 4. Update all partner locations (and self-loops from Area Shuffle) to point
     //    back to meta's new exit positions.
     const origToNew = new Map<string, readonly [Pos, ConnectionType]>();
@@ -921,7 +921,7 @@ export class OverworldShuffle implements MazeShuffle {
     //     otherwise reroll the map.
     if (this.loc.spawns.some(s => s.used && s.isChest())) {
       const seeds = placedExits.map(e => e.newPos);
-      if (!findReachableFoliageClumps(this.loc.rom, meta, seeds, undefined, !this.chaotic).length) {
+      if (!findReachableFoliageClumps(this.loc.rom, meta, seeds, undefined, true).length) {
         return undefined;
       }
     }
@@ -1009,7 +1009,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
   private seamlessPos: Pos = 0;
   private lastRandom!: Random;
 
-  constructor(readonly locWest: Location, readonly locEast: Location, private readonly chaotic = false) {
+  constructor(readonly locWest: Location, readonly locEast: Location) {
     this.origWest = locWest.meta;
     this.origEast = locEast.meta;
   }
@@ -1124,7 +1124,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
     //     CordelPlainWest's cloned chest so it never disappears when flying
     //     across the river.
     const allExitSeeds = placed.map(pe => pe.newPos);
-    placeHiddenOverworldChests(this.locEast, east, this.lastRandom, allExitSeeds, undefined, !this.chaotic);
+    placeHiddenOverworldChests(this.locEast, east, this.lastRandom, allExitSeeds, undefined, true);
     for (const eastChest of this.locEast.spawns) {
       if (!eastChest.used || !eastChest.isChest()) continue;
       for (const westChest of this.locWest.spawns) {
@@ -1557,7 +1557,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
       .filter(pe => (pe.newPos & 0xf) >= rx2 + 1)
       .map(pe => pe.newPos);
     const allSeeds = placedExits.map(pe => pe.newPos);
-    if (!eastSeeds.length || !findReachableFoliageClumps(this.locEast.rom, east, allSeeds, undefined, !this.chaotic).length) {
+    if (!eastSeeds.length || !findReachableFoliageClumps(this.locEast.rom, east, allSeeds, undefined, true).length) {
       return undefined;
     }
 

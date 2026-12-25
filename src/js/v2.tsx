@@ -842,9 +842,12 @@ function App() {
   const setFieldValue = (key: SectionKey, fieldName: string, val: unknown) => {
     const desc = getSectionDescriptor(key);
     const fieldInfo = desc.fieldsByCanonicalizedName.get(fieldName.toLowerCase());
-    // Auto-clear local override when manually set back to the well-defined base/module effective value.
+    const writeToTopLevel = !OPTIONS_KEYS.has(key) || isFieldLockedInGen(gen, key, fieldName);
+    const isLockedOption = OPTIONS_KEYS.has(key) && writeToTopLevel;
+    // Auto-clear local override when manually set back to the well-defined base/module effective value
+    // (skip for locked option fields so locking a field to its default value stays locked).
     let effectiveVal = val;
-    if (effectiveVal !== undefined && fieldInfo && !fieldInfo.isRepeated() && !fieldInfo.isMap() && !(effectiveVal instanceof Script)) {
+    if (!isLockedOption && effectiveVal !== undefined && fieldInfo && !fieldInfo.isRepeated() && !fieldInfo.isMap() && !(effectiveVal instanceof Script)) {
       const fKey = `${key}.${fieldName}`;
       const isBaseHidden = !OPTIONS_KEYS.has(key) && baseMerged.hiddenFields.has(fKey);
       if (!isBaseHidden) {
@@ -873,7 +876,6 @@ function App() {
       }
     }
 
-    const writeToTopLevel = !OPTIONS_KEYS.has(key) || isFieldLockedInGen(gen, key, fieldName);
     updateLocal(draft => {
       let container: Record<string, Record<string, unknown> | undefined>;
       if (!writeToTopLevel) {
@@ -1885,20 +1887,75 @@ function App() {
               </div>
 
               <div style="margin-top: 16px;">
-                <h3>Custom Music</h3>
-                <div class="panel row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                  <div>
-                    <strong>{musicPrefs.enabled ? 'Enabled' : 'Disabled'}</strong>
-                    {' · '}
-                    <span class="muted">
-                      {musicPrefs.activePoolId
-                        ? `Pool: ${musicPools.find(p => p.id === musicPrefs.activePoolId)?.name || 'Unknown'}`
-                        : `All Enabled Tracks (${musicTracks.filter(t => t.enabled).length}/${musicTracks.length})`}
-                    </span>
-                  </div>
-                  <button type="button" class="primary" onClick={() => setTab('music')}>
-                    Manage Music &amp; Pools →
+                <div class="row" style="justify-content:space-between; align-items:center;">
+                  <h3 style="margin:0;">Custom Music</h3>
+                  <button type="button" class="mini" onClick={() => setTab('music')}>
+                    Manage Music Library &amp; Pools →
                   </button>
+                </div>
+                <div class="panel" style="margin-top:6px; display:flex; flex-direction:column; gap:10px;">
+                  <div class="row" style="flex-wrap:wrap; gap:12px; align-items:center;">
+                    <label style="cursor:pointer; display:flex; align-items:center;">
+                      <input
+                        type="checkbox"
+                        checked={musicPrefs.enabled}
+                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, enabled: Boolean(e.currentTarget.checked)})}
+                      />
+                      <span><strong>Enable Custom Music Engine</strong></span>
+                    </label>
+                    <span class="muted">Pool:</span>
+                    <SearchableSelect
+                      value={musicPrefs.activePoolId || ''}
+                      options={[
+                        {
+                          value: '',
+                          label: `All Enabled Tracks (${musicTracks.filter(t => t.enabled).length}/${musicTracks.length})`,
+                        },
+                        ...musicPools.map(p => ({
+                          value: p.id,
+                          label: p.name,
+                          sublabel: `${p.entries.length} tracks`,
+                        })),
+                      ]}
+                      onChange={v => updateMusicPrefs({...musicPrefs, activePoolId: v || null})}
+                      minWidth={230}
+                    />
+                    <span class="muted">(Tracklist appears in Spoiler Log)</span>
+                  </div>
+                  <div class="row" style="flex-wrap:wrap; gap:12px;">
+                    <label style="cursor:pointer; display:flex; align-items:center;">
+                      <input
+                        type="checkbox"
+                        checked={musicPrefs.includeBuiltin}
+                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, includeBuiltin: Boolean(e.currentTarget.checked)})}
+                      />
+                      <span>Include Built-in Tracks</span>
+                    </label>
+                    <label style="cursor:pointer; display:flex; align-items:center;">
+                      <input
+                        type="checkbox"
+                        checked={musicPrefs.includeDiverse}
+                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, includeDiverse: Boolean(e.currentTarget.checked)})}
+                      />
+                      <span>Include Diverse</span>
+                    </label>
+                    <label style="cursor:pointer; display:flex; align-items:center;">
+                      <input
+                        type="checkbox"
+                        checked={musicPrefs.includeUnsafe}
+                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, includeUnsafe: Boolean(e.currentTarget.checked)})}
+                      />
+                      <span>Include Unsafe</span>
+                    </label>
+                    <label style="cursor:pointer; display:flex; align-items:center;">
+                      <input
+                        type="checkbox"
+                        checked={musicPrefs.randomizeShyron}
+                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, randomizeShyron: Boolean(e.currentTarget.checked)})}
+                      />
+                      <span>Randomize Shyron (as one town)</span>
+                    </label>
+                  </div>
                 </div>
               </div>
             </>
@@ -3172,12 +3229,15 @@ function App() {
     if (tab === 'music') {
       return (
         <MusicTab
-          prefs={musicPrefs}
           tracks={musicTracks}
           sources={musicSources}
           pools={musicPools}
-          onChangePrefs={updateMusicPrefs}
           onReloadMusic={reloadAssets}
+          onPoolDeleted={poolId => {
+            if (musicPrefs.activePoolId === poolId) {
+              updateMusicPrefs({...musicPrefs, activePoolId: null});
+            }
+          }}
         />
       );
     }
@@ -3280,9 +3340,9 @@ function App() {
 
           <div class="nav-group">OPTIONS & FUN</div>
           {OPTION_SECTIONS.map(s => renderTabItem(s.id, s.label, sectionCounts.get(s.id)))}
-          {renderTabItem('music', 'Music', musicPrefs.enabled ? {changed: 1, random: 0} : undefined)}
 
           <div class="nav-group">ADVANCED</div>
+          {renderTabItem('music', 'Music Library')}
           {renderTabItem('scripts', 'Scripts')}
           {renderTabItem('about', 'About')}
         </div>

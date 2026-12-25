@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import {
   CuratedPool,
-  CustomMusicPrefs,
   decodePoolCode,
   deleteImportSource,
   deletePool,
@@ -14,28 +13,26 @@ import {
   StoredTrack,
   updateTracks,
 } from './assets';
-import { SearchableOption, SearchableSelect } from './controls';
+import { SearchableSelect } from './controls';
 import { USES_SONG_INDICES } from '../music/crystalis_music';
 
 const ALL_USES = Object.keys(USES_SONG_INDICES);
 const PAGE_SIZE = 50;
 
 export interface MusicTabProps {
-  prefs: CustomMusicPrefs;
   tracks: StoredTrack[];
   sources: ImportSource[];
   pools: CuratedPool[];
-  onChangePrefs: (next: CustomMusicPrefs) => void;
   onReloadMusic: () => Promise<void>;
+  onPoolDeleted?: (poolId: string) => void;
 }
 
 export function MusicTab({
-  prefs,
   tracks,
   sources,
   pools,
-  onChangePrefs,
   onReloadMusic,
+  onPoolDeleted,
 }: MusicTabProps) {
   const [subTab, setSubTab] = useState<'library' | 'pools'>('library');
   const [urlInput, setUrlInput] = useState('');
@@ -54,7 +51,7 @@ export function MusicTab({
   const [page, setPage] = useState(0);
 
   // Curated pool editing state
-  const [editPoolId, setEditPoolId] = useState<string>(() => prefs.activePoolId || pools[0]?.id || '');
+  const [editPoolId, setEditPoolId] = useState<string>(() => pools[0]?.id || '');
   const [newPoolName, setNewPoolName] = useState('');
   const [renamePoolVal, setRenamePoolVal] = useState('');
   const [importPoolInput, setImportPoolInput] = useState('');
@@ -65,12 +62,7 @@ export function MusicTab({
   const [poolFilterMember, setPoolFilterMember] = useState<'all' | 'selected' | 'unselected'>('all');
   const [poolPage, setPoolPage] = useState(0);
 
-  const updatePrefs = (patch: Partial<CustomMusicPrefs>) => {
-    onChangePrefs({...prefs, ...patch});
-  };
-
   const trackById = useMemo(() => new Map(tracks.map(t => [t.id, t])), [tracks]);
-  const enabledCount = useMemo(() => tracks.reduce((n, t) => n + (t.enabled ? 1 : 0), 0), [tracks]);
 
   const distinctGames = useMemo(() => {
     const s = new Set<string>();
@@ -109,15 +101,6 @@ export function MusicTab({
     () => pools.find(p => p.id === editPoolId) || pools[0] || null,
     [pools, editPoolId],
   );
-
-  const poolSelectorOptions: SearchableOption[] = useMemo(() => [
-    {value: '', label: `All Enabled Tracks (${enabledCount})`},
-    ...pools.map(p => ({
-      value: p.id,
-      label: p.name,
-      sublabel: `${p.entries.length} tracks`,
-    })),
-  ], [pools, enabledCount]);
 
   // Index of trackId -> entry indices in the currently edited curated pool
   const poolEntryMap = useMemo(() => {
@@ -175,7 +158,6 @@ export function MusicTab({
         totalMerged += res.merged;
       }
       await onReloadMusic();
-      if (!prefs.enabled) updatePrefs({enabled: true});
       setStatus(`Imported ${totalAdded} new track(s), merged ${totalMerged} existing.`);
     } catch (e: any) {
       setError(`Music import failed: ${e?.message || e}`);
@@ -193,7 +175,6 @@ export function MusicTab({
     try {
       const res = await importMusicLibraryFromUrl(trimmed);
       await onReloadMusic();
-      if (!prefs.enabled) updatePrefs({enabled: true});
       setUrlInput('');
       setStatus(`Imported '${res.source.name}': ${res.added} new, ${res.merged} merged.`);
     } catch (e: any) {
@@ -341,119 +322,62 @@ export function MusicTab({
   return (
     <div>
       <h2>
-        <span>Custom Music & Curated Pools</span>
+        <span>Music Library & Curated Pools</span>
         <span class="muted">{tracks.length} tracks · {pools.length} pools</span>
       </h2>
 
-      {/* Top engine & active pool controls */}
-      <div class="panel" style="display:flex; flex-direction:column; gap:10px; margin-bottom:12px;">
-        <div class="row" style="flex-wrap:wrap; gap:12px; align-items:center;">
-          <label style="cursor:pointer; display:flex; align-items:center;">
+      {/* Import & Sources */}
+      <div class="panel" style="display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
+        <div class="row" style="flex-wrap:wrap; gap:8px; align-items:center;">
+          <label class="muted">
+            Import <code>.json5</code> / <code>.json</code> / <code>.bin</code>:{' '}
             <input
-              type="checkbox"
-              checked={prefs.enabled}
-              onChange={(e: any) => updatePrefs({enabled: Boolean(e.currentTarget.checked)})}
-            />
-            <span><strong>Enable Custom Music Engine</strong></span>
-          </label>
-          <span class="muted">Active Pool:</span>
-          <SearchableSelect
-            value={prefs.activePoolId || ''}
-            options={poolSelectorOptions}
-            onChange={v => updatePrefs({activePoolId: v || null})}
-            minWidth={240}
-          />
-          <span class="muted">(Uses main seed; tracklist appears in Spoiler Log)</span>
-        </div>
-
-        <div class="row" style="flex-wrap:wrap; gap:12px;">
-          <label style="cursor:pointer; display:flex; align-items:center;">
-            <input
-              type="checkbox"
-              checked={prefs.includeBuiltin}
-              onChange={(e: any) => updatePrefs({includeBuiltin: Boolean(e.currentTarget.checked)})}
-            />
-            <span>Include Built-in Tracks</span>
-          </label>
-          <label style="cursor:pointer; display:flex; align-items:center;">
-            <input
-              type="checkbox"
-              checked={prefs.includeDiverse}
-              onChange={(e: any) => updatePrefs({includeDiverse: Boolean(e.currentTarget.checked)})}
-            />
-            <span>Include Diverse</span>
-          </label>
-          <label style="cursor:pointer; display:flex; align-items:center;">
-            <input
-              type="checkbox"
-              checked={prefs.includeUnsafe}
-              onChange={(e: any) => updatePrefs({includeUnsafe: Boolean(e.currentTarget.checked)})}
-            />
-            <span>Include Unsafe</span>
-          </label>
-          <label style="cursor:pointer; display:flex; align-items:center;">
-            <input
-              type="checkbox"
-              checked={prefs.randomizeShyron}
-              onChange={(e: any) => updatePrefs({randomizeShyron: Boolean(e.currentTarget.checked)})}
-            />
-            <span>Randomize Shyron (as one town)</span>
-          </label>
-        </div>
-
-        {/* Import & Sources */}
-        <div style="border-top:1px solid #334; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
-          <div class="row" style="flex-wrap:wrap; gap:8px; align-items:center;">
-            <label class="muted">
-              Import <code>.json5</code> / <code>.json</code> / <code>.bin</code>:{' '}
-              <input
-                type="file"
-                accept=".json5,.json,.bin"
-                multiple
-                disabled={busy}
-                onChange={(e: any) => {
-                  handleFileUpload(e.currentTarget.files);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </label>
-            <input
-              type="text"
-              size={34}
-              placeholder="Or import from URL (https://.../StandardLibrary.json5)"
-              value={urlInput}
+              type="file"
+              accept=".json5,.json,.bin"
+              multiple
               disabled={busy}
-              onInput={(e: any) => setUrlInput(String(e.currentTarget.value))}
+              onChange={(e: any) => {
+                handleFileUpload(e.currentTarget.files);
+                e.currentTarget.value = '';
+              }}
             />
-            <button type="button" disabled={busy || !urlInput.trim()} onClick={handleUrlImport}>
-              {busy ? 'Importing...' : 'Import URL'}
-            </button>
-          </div>
-          {sources.length > 0 && (
-            <div class="row" style="flex-wrap:wrap; gap:6px; align-items:center;">
-              <span class="muted">Sources:</span>
-              {sources.map(src => (
-                <span
-                  key={src.id}
-                  style="display:inline-flex; align-items:center; gap:6px; padding:2px 6px; background:#141a2b; border:1px solid #354463; font-size:12px;"
-                >
-                  <span>{src.name} ({src.trackCount})</span>
-                  <button
-                    type="button"
-                    class="mini danger"
-                    disabled={busy}
-                    title={`Delete source '${src.name}' and its unique tracks`}
-                    onClick={() => handleDeleteSource(src)}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          {status && <div class="ok">{status}</div>}
-          {error && <div class="warn">{error}</div>}
+          </label>
+          <input
+            type="text"
+            size={34}
+            placeholder="Or import from URL (https://.../StandardLibrary.json5)"
+            value={urlInput}
+            disabled={busy}
+            onInput={(e: any) => setUrlInput(String(e.currentTarget.value))}
+          />
+          <button type="button" disabled={busy || !urlInput.trim()} onClick={handleUrlImport}>
+            {busy ? 'Importing...' : 'Import URL'}
+          </button>
         </div>
+        {sources.length > 0 && (
+          <div class="row" style="flex-wrap:wrap; gap:6px; align-items:center;">
+            <span class="muted">Sources:</span>
+            {sources.map(src => (
+              <span
+                key={src.id}
+                style="display:inline-flex; align-items:center; gap:6px; padding:2px 6px; background:#141a2b; border:1px solid #354463; font-size:12px;"
+              >
+                <span>{src.name} ({src.trackCount})</span>
+                <button
+                  type="button"
+                  class="mini danger"
+                  disabled={busy}
+                  title={`Delete source '${src.name}' and its unique tracks`}
+                  onClick={() => handleDeleteSource(src)}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {status && <div class="ok">{status}</div>}
+        {error && <div class="warn">{error}</div>}
       </div>
 
       {/* Sub-tabs: Track Library vs Curated Pools */}
@@ -703,13 +627,6 @@ export function MusicTab({
                 <span class="muted">({editPool.entries.length} entries)</span>
                 <button
                   type="button"
-                  class={prefs.activePoolId === editPool.id ? 'primary' : ''}
-                  onClick={() => updatePrefs({enabled: true, activePoolId: editPool.id})}
-                >
-                  {prefs.activePoolId === editPool.id ? '✓ Active Pool' : 'Use This Pool'}
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     const code = encodePoolCode(editPool);
                     setShareCodeOut(code);
@@ -742,8 +659,9 @@ export function MusicTab({
                   type="button"
                   class="mini danger"
                   onClick={async () => {
-                    if (prefs.activePoolId === editPool.id) updatePrefs({activePoolId: null});
-                    await deletePool(editPool.id);
+                    const deletedId = editPool.id;
+                    await deletePool(deletedId);
+                    onPoolDeleted?.(deletedId);
                     setEditPoolId('');
                     await onReloadMusic();
                   }}

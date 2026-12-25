@@ -59,6 +59,7 @@ const SEED_SECTION_NAMES = [
   'placement', 'items', 'maps', 'triggers', 'enemies', 'towns', 'glitches', 'debug',
 ] as const;
 
+const LOCKABLE_OPTION_SECTION_NAMES = ['quality', 'fun'] as const;
 const OPTION_SECTION_NAMES = ['quality', 'fun', 'accessibility'] as const;
 
 function listEditableFieldInfos(desc: MessageType<any, any>): FieldInfo<any, any>[] {
@@ -339,20 +340,21 @@ export function mergePresetLayers(
       }
     }
 
-    // Merge seed-affecting submessages field-by-field
+    // Merge seed-affecting submessages field-by-field (including locked quality/fun fields)
     const srcRec = src as unknown as Record<string, Record<string, unknown> | undefined>;
-    for (const sec of SEED_SECTION_NAMES) {
+    for (const sec of [...SEED_SECTION_NAMES, ...LOCKABLE_OPTION_SECTION_NAMES]) {
       const sObj = srcRec[sec];
       if (!sObj) continue;
       const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
       if (!secField || !(secField.type instanceof MessageType)) continue;
+      const isPureSeed = (SEED_SECTION_NAMES as readonly string[]).includes(sec);
       for (const sf of listEditableFieldInfos(secField.type)) {
         const val = sObj[sf.name];
         if (val === undefined) continue;
         if (sf.isRepeated() && Array.isArray(val) && val.length === 0) continue;
         if (sf.isMap() && val instanceof Map && val.size === 0) continue;
         if (!dstRec[sec]) dstRec[sec] = new secField.type.generatorCtor();
-        applyFieldValue(dstRec[sec]!, sf, val, `${sec}.${sf.name}`, true);
+        applyFieldValue(dstRec[sec]!, sf, val, `${sec}.${sf.name}`, isPureSeed);
       }
     }
 
@@ -773,9 +775,9 @@ export function getBuiltinPresets(): BuiltinPresetInfo[] {
 }
 
 export function countGeneratorFields(gen: ConfigGenerator): number {
-  let count = 0;
+  const counted = new Set<string>();
   const rec = gen as unknown as Record<string, Record<string, unknown> | undefined>;
-  for (const sec of SEED_SECTION_NAMES) {
+  for (const sec of [...SEED_SECTION_NAMES, ...LOCKABLE_OPTION_SECTION_NAMES]) {
     const sObj = rec[sec];
     if (!sObj) continue;
     const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);
@@ -785,7 +787,7 @@ export function countGeneratorFields(gen: ConfigGenerator): number {
       if (v === undefined) continue;
       if (sf.isRepeated() && (!Array.isArray(v) || v.length === 0)) continue;
       if (sf.isMap() && (!(v instanceof Map) || v.size === 0)) continue;
-      count++;
+      counted.add(`${sec}.${sf.name}`);
     }
   }
   if (gen.options) {
@@ -796,12 +798,11 @@ export function countGeneratorFields(gen: ConfigGenerator): number {
       const secField = Config.Options.descriptor.fieldsByCanonicalizedName.get(sec);
       if (!secField || !(secField.type instanceof MessageType)) continue;
       for (const sf of listEditableFieldInfos(secField.type)) {
-        if (sObj[sf.name] !== undefined) count++;
+        if (sObj[sf.name] !== undefined) counted.add(`${sec}.${sf.name}`);
       }
     }
   }
-  if (gen.scripts?.length) count += gen.scripts.length;
-  return count;
+  return counted.size + (gen.scripts?.length || 0);
 }
 
 /**
@@ -812,7 +813,7 @@ export function detectSingleSection(gen: ConfigGenerator): string | undefined {
   if (gen.hideConfig) return undefined;
   const touched = new Set<string>();
   const rec = gen as unknown as Record<string, Record<string, unknown> | undefined>;
-  for (const sec of SEED_SECTION_NAMES) {
+  for (const sec of [...SEED_SECTION_NAMES, ...LOCKABLE_OPTION_SECTION_NAMES]) {
     const sObj = rec[sec];
     if (!sObj) continue;
     const secField = Config.descriptor.fieldsByCanonicalizedName.get(sec);

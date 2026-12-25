@@ -3077,17 +3077,6 @@ function App() {
           <a href="help.html" style="color:#68b4ff;">Help</a> ·{' '}
           <a href="https://discord.gg/ktyz5E6" style="color:#68b4ff;">Discord</a>
         </p>
-        <h3>Credits</h3>
-        <div class="panel" style="margin-bottom: 12px;">
-          <p style="margin: 4px 0;">
-            <strong>Contributors:</strong> steve_hacks (Stephen Hicks), jroweboy (James Rowe),
-            CodeGorilla, Ars-Ignis, Mattrick, Dragondarch, Skeeterdrums, TheAxeMan301
-          </p>
-          <p style="margin: 4px 0;" class="muted">
-            <strong>Adapted from:</strong> <em>CrystalisMusicRandomizer</em> &amp; <em>FtRandoLib</em> by
-            therealquantam; FamiTracker / Dn-FamiTracker 6502 NES sound driver (jsr et al.).
-          </p>
-        </div>
         {!isHidden && (
           <>
             <h3>Current ConfigGenerator JSON</h3>

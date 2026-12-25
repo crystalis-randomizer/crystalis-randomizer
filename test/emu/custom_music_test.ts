@@ -54,11 +54,22 @@ describeEmu('Custom FamiTracker music integration (headless jsnesx)', () => {
     // FT wrapper initialized ($07d4 == $ff) and active FT engine flag ($6ce5 != 0)
     expect(custom.read(0x07d4)).toBe(0xff);
 
+    // Map geometry/plane loaded by $e628..$e639 ($62fc..$62ff) must match base ROM exactly
+    base.bootToGameplay();
+    for (const addr of [0x62fc, 0x62fd, 0x62fe, 0x62ff]) {
+      expect(custom.read(addr)).toBe(base.read(addr));
+    }
+
     // Warp across Leaf ($02), Valley of Wind ($03), Shyron ($8c), and Vampire boss room ($0e)
     for (const loc of [0x02, 0x03, 0x8c, 0x0e]) {
+      base.warp(loc, 0);
       custom.warp(loc, 0);
+      base.step(10);
       custom.step(60);
       expect(custom.fault).toBeNull();
+      for (const addr of [0x62fc, 0x62fd, 0x62fe, 0x62ff]) {
+        expect(custom.read(addr)).toBe(base.read(addr));
+      }
     }
   });
 

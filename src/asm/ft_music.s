@@ -47,9 +47,10 @@
 .org $b770
   ldy #$00
   sty $0102
-  ldy CurrentLocation
+  ldy $6c             ; CurrentLocation (must be 2-byte ZP)
   jsr FtPlayAreaMusicFrom0f
   nop
+.assert * = $b77b
 
 ;;; ============================================================================
 ;;; Bank $18: Vanilla audio engine hooks ($8000..$9fff)
@@ -473,10 +474,11 @@ FtCallResumeAudio:
 .org $e628
   lda #$19
   jsr BankSwitch8k_a000
-  ldy CurrentLocation
+  ldy $6c             ; CurrentLocation (must be 2-byte ZP; $e637 is `ldy #$01`!)
   jsr FtJumpPlayAreaMusic
   lda #$00
   jsr $c7a5
+.assert * = $e637
 
 .org $f3ba
   tya

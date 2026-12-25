@@ -34,9 +34,11 @@ import { ConnectionType } from '../rom/metascreendata';
 import { FlagSet } from '../flagset';
 import { DefaultMap } from '../util';
 import { ShuffleData } from '../appatch';
+import { getTownCapabilities } from '../maze/town/types';
 
 interface House {
   type: HouseType;
+  outsideType: HouseType;
   inside: ExitSpec;
   outside: ExitSpec;
 }
@@ -135,6 +137,7 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random, predeter
       //     pos === 0x31)) {
         const house: House = {
           type: location.data.houseType,
+          outsideType: location.data.houseType,
           inside: [location.id << 8 | pos, type],
           outside: spec,
         };
@@ -148,9 +151,11 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random, predeter
         byLocPos.get(locpos).push(house);
         byLocName.set(location.name, house);
         byType.get(location.data.houseType).push(house);
+        const outsideLoc = rom.locations[locpos >>> 8];
         const screen =
-            rom.locations[locpos >>> 8]
-                .screens[(locpos >>> 4) & 0xf][locpos & 0xf];
+            flags.config.maps.townMaps && outsideLoc.meta.tileset === rom.metatilesets.town
+              ? -(locpos + 1)
+              : outsideLoc.screens[(locpos >>> 4) & 0xf][locpos & 0xf];
         screens.get(screen).add(locpos);
       // }
     }
@@ -168,6 +173,49 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random, predeter
       if (byTypeIndex > -1) byType.get(insideHouse.type).splice(byTypeIndex, 1);
     }
   }
+  // When both townMaps and house entrance shuffle are enabled, let the 3 shed
+  // slots float to any 3 random shed-capable towns (e.g. Leaf, Brynmaer, Amazones,
+  // Portoa, Joel, Swan, Shyron, Goa, Sahara) while keeping sheds in their own pool.
+  if (flags.config.maps.townMaps && !predetermined?.houseConnections.size) {
+    const vanillaSheds: House[] = [];
+    const townCompat = new DefaultMap<number, House[]>(() => []);
+    const townDoorCount = new DefaultMap<number, number>(() => 0);
+    for (const houses of byLocPos.values()) {
+      for (const h of houses) {
+        const locId = h.outside[0] >>> 8;
+        const caps = getTownCapabilities(locId);
+        if (!caps || caps.sheds.max < 1) continue;
+        if (h.outsideType === 'shed') {
+          vanillaSheds.push(h);
+          townDoorCount.set(locId, townDoorCount.get(locId) + 1);
+        } else if (compat.has(h.outsideType)) {
+          townCompat.get(locId).push(h);
+          townDoorCount.set(locId, townDoorCount.get(locId) + 1);
+        }
+      }
+    }
+    const eligibleTowns = [...townDoorCount.entries()]
+      .filter(([locId, count]) => count >= 2 && (townCompat.get(locId).length > 0 || vanillaSheds.some(s => (s.outside[0] >>> 8) === locId)))
+      .map(([locId]) => locId);
+    if (vanillaSheds.length > 0 && eligibleTowns.length >= vanillaSheds.length) {
+      const chosenTowns = new Set(random.shuffle(eligibleTowns).slice(0, vanillaSheds.length));
+      const freeSheds = vanillaSheds.filter(s => !chosenTowns.has(s.outside[0] >>> 8));
+      const keptShedTowns = new Set(
+        vanillaSheds.filter(s => chosenTowns.has(s.outside[0] >>> 8)).map(s => s.outside[0] >>> 8),
+      );
+      let fi = 0;
+      for (const townId of chosenTowns) {
+        if (keptShedTowns.has(townId)) continue;
+        const donor = freeSheds[fi++];
+        const target = random.pick(townCompat.get(townId));
+        if (!donor || !target) continue;
+        const tmp = target.outsideType;
+        target.outsideType = donor.outsideType; // 'shed'
+        donor.outsideType = tmp;                // compat type
+      }
+    }
+  }
+
   // Two passes: 1. only handle overloaded screens; 2. all the rest.
   const secondPass = new Map<number, Set<number>>();
   const firstPass = new Map<number, Set<number>>();
@@ -186,14 +234,14 @@ export function shuffleHouses(rom: Rom, flags: FlagSet, random: Random, predeter
     let first = true;
     for (const locpos of locposs) {
       for (const house of byLocPos.get(locpos)) {
-        let eligible = first && compat.has(house.type) ?
+        let eligible = first && compat.has(house.outsideType) ?
           [...compat].map(t => byType.get(t)) :
-          [byType.get(map.get(house.outside[1]) ?? house.type)];
+          [byType.get(map.get(house.outside[1]) ?? house.outsideType)];
         eligible = eligible.filter(x => x.length);
         // Make sure we don't connect the "palace towns" (goa and shyron) in
         // a closed loop, either to itself (goa's entrance is inside itself)
         // or in a figure-either (goa top => shyron, and shyron temple => goa).
-        if (house.type === 'palace' && palaceTowns.has(house.outside[0] >>> 8)) {
+        if (house.outsideType === 'palace' && palaceTowns.has(house.outside[0] >>> 8)) {
           eligible = eligible.map(x => x.filter(
               h => !palaceTowns.has(h.inside[0] >>> 8)));
         }

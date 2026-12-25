@@ -100,7 +100,9 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
   const shuffledDoors = random.shuffle([...doorSpecs]);
   if (shuffledDoors.length === 0) return undefined;
 
-  const takeNoSignDoor = (): ProceduralDoorSpec => {
+  const takeShedDoor = (): ProceduralDoorSpec => {
+    const explicitIdx = shuffledDoors.findIndex(d => d.isShed);
+    if (explicitIdx >= 0) return shuffledDoors.splice(explicitIdx, 1)[0];
     const idx = shuffledDoors.findIndex(d => !d.signTile);
     return idx >= 0 ? shuffledDoors.splice(idx, 1)[0] : shuffledDoors.pop()!;
   };
@@ -116,7 +118,7 @@ export function buildProceduralStrip(opts: StripBuildOptions): TownBuildResult |
 
   const plans: BuildingPlan[] = [];
   if (wantShed && shuffledDoors.length >= 2) {
-    const shedSpec = takeNoSignDoor();
+    const shedSpec = takeShedDoor();
     const hostSpec = shuffledDoors.shift()!;
     // host (5..6) + shed (3) + right $7f/$3d fence column (1) = 9..10
     plans.push({kind: 'house+shed', doors: [hostSpec, shedSpec], minW: 9, maxW: 10});

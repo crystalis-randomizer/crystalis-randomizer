@@ -21,6 +21,13 @@ export {getTownCapabilities, TOWN_CAPABILITIES};
 export type {TownCapabilities};
 
 const SIGN_TILES = new Set([0x36, 0x37, 0x38, 0x39, 0x3b]);
+const HOUSE_TYPE_SIGN: Readonly<Record<string, number>> = {
+  pawn: 0x36,
+  inn: 0x37,
+  armor: 0x38,
+  tool: 0x39,
+  tavern: 0x3b,
+};
 
 /**
  * `fixTilesets` (`ScreenFix.CloseCaves`) relocates 6 tiles in the `$84` (`town`) tileset
@@ -239,9 +246,9 @@ export class TownShuffle implements MazeShuffle {
 
     const edgeExits: Array<{origPos: Pos; origType: ConnectionType}> = [];
     const doorSpecs: ProceduralDoorSpec[] = [];
-    let vanillaShedCount = 0;
+    let shedDoorCount = 0;
 
-    for (const [pos, type] of this.orig.exits()) {
+    for (const [pos, type, dest] of this.orig.exits()) {
       if (type.startsWith('edge:')) {
         edgeExits.push({origPos: pos, origType: type});
       } else if (type.startsWith('door') || type === 'fortress' || type === 'cave') {
@@ -250,14 +257,22 @@ export class TownShuffle implements MazeShuffle {
         const gx = (pos & 0xf) * 16 + (dTile & 0xf);
         const gy = (pos >>> 4) * 15 + (dTile >>> 4);
         const curTile = gy < H && gx < W ? origGrid[gy * W + gx] : 0;
-        if (curTile === 0xb0) vanillaShedCount++;
+        const destLoc = rom.locations[dest[0] >>> 8];
+        const destHouseType = destLoc?.data.houseType;
+        // Identify sheds from their actual destination houseType (so sheds always match shed
+        // interiors both with and without House Entrance Shuffle), falling back to $b0 only
+        // if the destination has no houseType metadata.
+        const isShed = destHouseType != null ? destHouseType === 'shed' : curTile === 0xb0;
+        if (isShed) shedDoorCount++;
         const above2 = gy >= 2 ? origGrid[(gy - 2) * W + gx] : 0;
-        const signTile = SIGN_TILES.has(above2) ? above2 : undefined;
-        doorSpecs.push({origPos: pos, origType: type, signTile});
+        const signTile = destHouseType != null
+          ? HOUSE_TYPE_SIGN[destHouseType]
+          : (SIGN_TILES.has(above2) ? above2 : undefined);
+        doorSpecs.push({origPos: pos, origType: type, signTile, isShed});
       }
     }
 
-    const shedCount = this.overrides?.shedCount ?? vanillaShedCount;
+    const shedCount = this.overrides?.shedCount ?? shedDoorCount;
     const baseParams = {W, H, edgeExits, doorSpecs, shedCount, isWalkable, random};
 
     // 2. Dispatch to the matching procedural archetype builder in `src/js/maze/town/`

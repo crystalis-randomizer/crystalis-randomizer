@@ -6,6 +6,8 @@ export interface ProceduralDoorSpec {
   origPos: Pos;
   origType: ConnectionType;
   signTile?: number; // $36 Pawn, $37 Inn, $38 Armor, $39 Tool, $3b Tavern
+  /** True if this exact doorway leads to a 'shed' interior and must be rendered as a wooden shed ($b0). */
+  isShed?: boolean;
 }
 
 export interface DrawnHouse {

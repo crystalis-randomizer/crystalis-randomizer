@@ -281,4 +281,63 @@ describe.skipIf(!existsSync(ROM_PATH))('OverworldShuffle (maps.overworldMaps)', 
     // 256KB CHR expansion when shuffleNpcs is enabled -> 786448 bytes + trailing v2 watermark
     expect(shuffled.length).toBeGreaterThan(786448);
   }, 20000);
+
+  it('preserves shed-to-shed matching in TownShuffle and floats sheds to random towns with house shuffle', async () => {
+    const orig = new Uint8Array(readFileSync(ROM_PATH));
+    const townIds = [0x02, 0x18, 0x1b, 0x1c, 0x50, 0x65, 0x71, 0x72, 0x8c, 0x8e, 0x93];
+
+    const checkSheds = (rom: Rom) => {
+      const shedTowns: number[] = [];
+      let totalShedDoors = 0;
+      for (const tid of townIds) {
+        const loc = rom.locations[tid];
+        for (const [pos, type, dest] of loc.meta.exits()) {
+          if (!type.startsWith('door') && type !== 'fortress' && type !== 'cave') continue;
+          const ex = loc.meta.get(pos).data.exits?.find(e => e.type === type);
+          const dTile = ex?.exits?.[0] ?? 0;
+          const raw = rom.screens.getScreen(loc.meta.get(pos).sid);
+          const isShedTile = raw.tiles[dTile] === 0xb0;
+          const destLoc = rom.locations[dest[0] >>> 8];
+          const isShedDest = destLoc?.data.houseType === 'shed';
+          if (isShedTile !== isShedDest) {
+            throw new Error(`Mismatch in ${loc.name} ($${tid.toString(16)}) pos=$${pos.toString(16)} type=${type}: tile=$${raw.tiles[dTile].toString(16)} dest=${destLoc?.name} (houseType=${destLoc?.data.houseType})`);
+          }
+          expect(isShedTile).toBe(isShedDest);
+          if (isShedTile) {
+            totalShedDoors++;
+            shedTowns.push(tid);
+          }
+        }
+      }
+      expect(totalShedDoors).toBe(3);
+      return shedTowns;
+    };
+
+    // 1. Town shuffle WITHOUT house entrance shuffle: sheds stay in Leaf/Joel/Swan
+    //    and every $b0 door leads to its shed interior (non-$b0 never leads to a shed).
+    const townOnlyGen = ConfigGenerator.fromJson({maps: {townMaps: true}});
+    const townOnlyFlags = FlagSet.fromConfig(townOnlyGen).filterRandom(new Random(7));
+    for (const seed of [1, 2, 3]) {
+      const log: {rom?: Rom} = {};
+      await patch.shuffle(orig.slice(), seed, townOnlyFlags, undefined, log);
+      const shedTowns = checkSheds(log.rom!).sort((a, b) => a - b);
+      expect(shedTowns).toEqual([0x02, 0x71, 0x72]); // Leaf, Joel, Swan
+    }
+
+    // 2. Town shuffle WITH house entrance shuffle: sheds stay in their own pool
+    //    ($b0 <-> shed interior) AND float across random shed-capable towns.
+    const bothGen = ConfigGenerator.fromJson({maps: {townMaps: true, shuffleHouseEntrances: 1}});
+    const bothFlags = FlagSet.fromConfig(bothGen).filterRandom(new Random(7));
+    const nonVanillaShedTowns = new Set<number>();
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const log: {rom?: Rom} = {};
+      await patch.shuffle(orig.slice(), seed, bothFlags, undefined, log);
+      const shedTowns = checkSheds(log.rom!);
+      expect(new Set(shedTowns).size).toBe(3); // 3 distinct towns
+      for (const tid of shedTowns) {
+        if (tid !== 0x02 && tid !== 0x71 && tid !== 0x72) nonVanillaShedTowns.add(tid);
+      }
+    }
+    expect(nonVanillaShedTowns.size).toBeGreaterThan(0);
+  }, 30000);
 });

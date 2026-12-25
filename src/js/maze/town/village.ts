@@ -351,14 +351,16 @@ export function buildProceduralVillage(opts: VillageBuildOptions): TownBuildResu
   const shuffledDoors = random.shuffle([...doorSpecs]);
   const clusters: Array<{kind: ClusterKind; doors: ProceduralDoorSpec[]}> = [];
 
-  const takeNoSignDoor = (): ProceduralDoorSpec => {
+  const takeShedDoor = (): ProceduralDoorSpec => {
+    const explicitIdx = shuffledDoors.findIndex(d => d.isShed);
+    if (explicitIdx >= 0) return shuffledDoors.splice(explicitIdx, 1)[0];
     const idx = shuffledDoors.findIndex(d => !d.signTile);
     return idx >= 0 ? shuffledDoors.splice(idx, 1)[0] : shuffledDoors.pop()!;
   };
 
   const wantShed = shedCount != null ? shedCount > 0 : (isLeaf || random.next() < 0.45);
   if (wantShed && shuffledDoors.length >= 2) {
-    const shedSpec = takeNoSignDoor();
+    const shedSpec = takeShedDoor();
     const hostSpec = shuffledDoors.shift()!;
     clusters.push({kind: 'house+shed', doors: [hostSpec, shedSpec]});
   }

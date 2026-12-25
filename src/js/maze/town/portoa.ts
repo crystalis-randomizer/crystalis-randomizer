@@ -620,7 +620,8 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
   const shuffledDoors = random.shuffle([...houseDoorSpecs]);
   const wantShed = shedCount != null && shedCount > 0 && shuffledDoors.length >= 2;
   if (wantShed) {
-    const shedIdx = shuffledDoors.findIndex(d => !d.signTile);
+    const explicitIdx = shuffledDoors.findIndex(d => d.isShed);
+    const shedIdx = explicitIdx >= 0 ? explicitIdx : shuffledDoors.findIndex(d => !d.signTile);
     const shedDoor = shedIdx >= 0 ? shuffledDoors.splice(shedIdx, 1)[0] : shuffledDoors.pop()!;
     const hostDoor = shuffledDoors.pop()!;
     const shedEligible = slots.filter(s => !s.isFlank && (s.isl.x1 - s.isl.x0 - 2) >= 8 && s.maxDoors >= 2);
@@ -629,6 +630,9 @@ export function buildProceduralPortoa(opts: TownBuildParams): TownBuildResult | 
       target.hasShed = true;
       target.shedDoor = shedDoor;
       target.doors.push(hostDoor);
+    } else if (shedDoor.isShed) {
+      // Retry with a topology/island sizing that can fit the required shed!
+      return undefined;
     } else {
       shuffledDoors.push(hostDoor, shedDoor);
     }

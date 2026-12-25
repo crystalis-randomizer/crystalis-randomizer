@@ -338,9 +338,10 @@ export function buildProceduralCanyon(opts: CanyonBuildOptions): TownBuildResult
   const wantShed = Boolean(opts.shedCount && opts.shedCount > 0 && shuffledDoors.length >= 2);
 
   if (wantShed) {
-    // Prefer an unsigned door for the wooden shed!
-    const shedIdx = shuffledDoors.findIndex(d => !d.signTile);
-    const shedSpec = shuffledDoors.splice(shedIdx >= 0 ? shedIdx : shuffledDoors.length - 1, 1)[0];
+    // Use the exact shed door when tagged, otherwise prefer an unsigned door.
+    const explicitIdx = shuffledDoors.findIndex(d => d.isShed);
+    const shedIdx = explicitIdx >= 0 ? explicitIdx : shuffledDoors.findIndex(d => !d.signTile);
+    const shedSpec = shedIdx >= 0 ? shuffledDoors.splice(shedIdx, 1)[0] : shuffledDoors.pop()!;
     const hostSpec = shuffledDoors.shift()!;
     const host = drawProceduralHouse({
       style: isZombie ? 'red' : (random.next() < 0.25 ? 'green' : 'red'),

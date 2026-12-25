@@ -188,6 +188,7 @@ ObjectExp = $520
 ; and count down.
 PlayerMaxExp = $706 ; unused
 
+ObjectDirMode = $61a0           ; added in rando (32 bytes $61a0..$61bf: $00=8-dir, $40=16-dir, $80=32-dir)
 LazyWallOffset = $61ef          ; added in rando (0=none, else NpcData byte offset)
 LastWallCamX = $61f0            ; added in rando (cached camera ScreenXHi, $ff=dirty)
 LastWallCamY = $61f1            ; added in rando (cached camera ScreenYHi)

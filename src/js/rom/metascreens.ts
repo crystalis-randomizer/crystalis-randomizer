@@ -3167,6 +3167,98 @@ export class Metascreens extends EntityBase {
          W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,
       ['W', rom.metascreens.boundaryW]),
   });
+  // Synthesized plain horizontal river screen without the thick tall-grass patch
+  // baked into vanilla riverWE ($21), so Cordel's wooden bridge doesn't always have
+  // thick grass glued underneath it (allocated in Plane 6).
+  readonly riverWE_plain = this.metascreen({
+    id: ~0x85,
+    icon: icon`
+      |   |
+      |═══|
+      |   |`,
+    tile: 'ooo|rrr|ooo',
+    tilesets: {river: {}},
+    edges: 'oror',
+    definition: (rom: Rom) => readScreen(
+        `W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  a4 a4 a4 a4 a4 W  W  W  W  W
+         W  W  W  W  W  W  a5 a5 a5 a5 a5 W  W  W  W  W
+         W  W  W  W  W  W  b0 b0 b0 b0 b0 W  W  W  W  W
+         W  W  W  W  W  W  b0 b0 b0 b0 b0 W  W  W  W  W
+         W  W  W  W  W  W  a6 a6 a6 a6 a6 W  W  W  W  W
+         W  W  W  W  W  W  a7 a7 a7 a7 a7 W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,
+      ['W', rom.metascreens.riverWE_woodenBridge]),
+  });
+  // Synthesized standalone one-way Portoa slope (MASK_MMOO, edges "1vov") without
+  // the bottom-left river headwater, so caveAbovePortoa + slopeStandalone can sit
+  // on any north-edge column decoupled from bridgeToPortoa (allocated in Plane 6).
+  readonly slopeStandalone = this.metascreen({
+    id: ~0x86,
+    icon: icon`
+      |█↓█|
+      |▀↓▀|
+      |   |`,
+    tile: ' ↓ |ooo|ooo',
+    tilesets: {river: {}},
+    feature: ['portoa2'],
+    edges: '1vov',
+    definition: (rom: Rom) => readScreen(
+        `S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         d7 9e 9f df d9 c2 c1 cf S  S  S  S  S  S  S  S
+         f7 f7 9f 8e d7 9e c7 11 S  S  S  S  S  S  S  S
+         fd f8 fc 80 f7 f8 9e f8 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 fc 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S`,
+      ['S', rom.metascreens.slopeAbovePortoa]),
+  });
+  // Synthesized NW corner with river headwater matching bridgeToPortoa's top edge
+  // (edges "  2v", MASK_MMMO), allowing bridgeToPortoa to stand independently without
+  // caveAbovePortoa + slopeAbovePortoa directly above it (allocated in Plane 6).
+  readonly cornerNW_portoaRiver = this.metascreen({
+    id: ~0x87,
+    icon: icon`
+      |███|
+      |██▀|
+      |│  |`,
+    tile: '   | oo|roo',
+    tilesets: {river: {}},
+    edges: '  2v',
+    definition: (rom: Rom) => readScreen(
+        `C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80`,
+      ['C', rom.metascreens.cornerNW],
+      ['S', rom.metascreens.slopeAbovePortoa]),
+  });
   readonly whirlpoolOpen = this.metascreen({
     id: 0xc6,
     icon: icon`

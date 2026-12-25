@@ -1219,18 +1219,27 @@ export class CordelOverworldShuffle implements MazeShuffle {
     //    - Region 3 (East): Swamp + Mt Sabre North (crossed ONLY via wooden bridge riverWE_woodenBridge)
     //    Mountain ridges above riverBoundaryE_waterfall (x=rx2, y<=ry) and below
     //    riverBoundaryS_waterfall (x=rx2, y>=ry+2) keep all 3 regions strictly separated.
-    const rx = 2;
-    const rx2 = 4; // forkW = 1 -> woodenBridge at x=3, pocket at x=3, East basin at cols 5..7
-    const ry = random.pick([2, 3]);
-    const woodenBx = 3;
+    const rx = random.pick([1, 2, 3]);
+    const maxForkW = Math.min(2, 5 - rx - 1); // keep rx2 <= 5 so East basin has >= 2 cols
+    const forkW = maxForkW >= 2 ? random.pick([1, 2]) : 1;
+    const rx2 = rx + forkW + 1;
+    const ry = random.pick([1, 2, 3]);
+    const woodenBx = rx + 1 + random.nextInt(forkW);
     const iceBy = ry + 2 + random.nextInt(Math.max(1, h - 2 - (ry + 2))); // ry+2 .. h-2
+    const pickRiverWE = () =>
+      hasScreen(ts, ms.riverWE_plain) && random.next() < 0.7 ? ms.riverWE_plain : ms.riverWE;
 
     if (!pinScreenMask(rx, ry, MASK_OOOO, ms.riverBendSE)) return undefined;
-    if (!pinScreenMask(woodenBx, ry, MASK_OOOO, ms.riverWE_woodenBridge)) return undefined;
+    for (let x = rx + 1; x < rx2; x++) {
+      const scr = x === woodenBx ? ms.riverWE_woodenBridge : pickRiverWE();
+      if (!pinScreenMask(x, ry, MASK_OOOO, scr)) return undefined;
+    }
     if (!pinScreenMask(rx2, ry, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
 
     if (!pinScreenMask(rx, ry + 1, MASK_OOOO, ms.riverBranchNSE)) return undefined;
-    if (!pinScreenMask(woodenBx, ry + 1, MASK_OOOO, ms.riverWE)) return undefined;
+    for (let x = rx + 1; x < rx2; x++) {
+      if (!pinScreenMask(x, ry + 1, MASK_OOOO, pickRiverWE())) return undefined;
+    }
     if (!pinScreenMask(rx2, ry + 1, MASK_OMOO, ms.riverBendWS)) return undefined;
     if (!pinScreenMask(rx2, ry + 2, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
 
@@ -1735,7 +1744,7 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
 
     // 1. Pick north river column nrx in {2, 3} and valleyBridge column bx < nrx
     //    so exitS at (bx, 3) connects to the south side of riverWE_woodenBridge at (1, 2).
-    const nrx = random.pick([2, 3]);
+    const nrx = random.pick([2, 3, 3]);
     const bx = random.pick(range(1, nrx - 1)); // 1 (if nrx=2) or 1..2 (if nrx=3)
     const seamlessPos = (4 << 4) | bx;
 
@@ -1744,18 +1753,38 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
     if (!pinScreenMask(bx, 3, MASK_OOMM, ms.exitS)) return undefined;
     if (!pinScreenMask(bx, 5, MASK_MMOO, ms.exitN)) return undefined;
 
-    // 2. Pin North basin Portoa column (col 0, rows 0..2) + horizontal river with wooden bridge
-    //    at (1, 2) so north and south halves of North basin are freely connected without Flight!
-    //    (0,0) caveAbovePortoa (MMMM)
-    //    (0,1) slopeAbovePortoa (MMMO -> corners (1,1)=0, (1,2)=1)
-    //    (0,2) bridgeToPortoa (MOMO -> corners (1,2)=1, (1,3)=1)
-    pinnedScreens.set(0x00, ms.caveAbovePortoa);
-    pinCorner(0, 0, 0); pinCorner(1, 0, 0); pinCorner(0, 1, 0);
-    if (!pinScreenMask(0, 1, MASK_MMMO, ms.slopeAbovePortoa)) return undefined;
-    if (!pinScreenMask(0, 2, MASK_MOMO, ms.bridgeToPortoa)) return undefined;
-    if (!pinScreenMask(1, 2, MASK_OOOO, ms.riverWE_woodenBridge)) return undefined;
-    for (let x = 2; x < nrx; x++) {
-      if (!pinScreenMask(x, 2, MASK_OOOO, ms.riverWE)) return undefined;
+    // 2. Pin North basin Portoa bridge (col 0, row 2) and one-way Portoa slope.
+    //    When slopeStandalone + cornerNW_portoaRiver are available, decouple
+    //    caveAbovePortoa + slopeStandalone onto any open north column (1..nrx-1)
+    //    most of the time so Waterfall Valley's NW corner isn't static!
+    const pickRiverWE = () =>
+      hasScreen(ts, ms.riverWE_plain) && random.next() < 0.7 ? ms.riverWE_plain : ms.riverWE;
+    const canDecoupleSlope =
+      hasScreen(ts, ms.slopeStandalone) && hasScreen(ts, ms.cornerNW_portoaRiver) && nrx >= 3;
+    const decoupleSlope = canDecoupleSlope && random.next() < 0.75;
+    let caveAbovePortoaPos: Pos = 0x00;
+
+    if (decoupleSlope) {
+      const slopeX = 1; // 2 cols west of nrx=3 so (2,1)=0 never conflicts with boundaryN_waterfallCave at (3,0)
+      caveAbovePortoaPos = slopeX;
+      pinnedScreens.set(0x00, ms.overworldEmpty);
+      pinCorner(0, 0, 0); pinCorner(1, 0, 0); pinCorner(0, 1, 0);
+      if (!pinScreenMask(0, 1, MASK_MMMO, ms.cornerNW_portoaRiver)) return undefined;
+      if (!pinScreenMask(0, 2, MASK_MOMO, ms.bridgeToPortoa)) return undefined;
+      // Place caveAbovePortoa (MMMM) at (slopeX, 0) above slopeStandalone (MMOO) at (slopeX, 1)
+      if (!pinScreenMask(slopeX, 0, MASK_MMMM, ms.caveAbovePortoa)) return undefined;
+      if (!pinScreenMask(slopeX, 1, MASK_MMOO, ms.slopeStandalone)) return undefined;
+    } else {
+      pinnedScreens.set(0x00, ms.caveAbovePortoa);
+      pinCorner(0, 0, 0); pinCorner(1, 0, 0); pinCorner(0, 1, 0);
+      if (!pinScreenMask(0, 1, MASK_MMMO, ms.slopeAbovePortoa)) return undefined;
+      if (!pinScreenMask(0, 2, MASK_MOMO, ms.bridgeToPortoa)) return undefined;
+    }
+
+    const woodenBx = random.pick(range(1, nrx - 1));
+    for (let x = 1; x < nrx; x++) {
+      const scr = x === woodenBx ? ms.riverWE_woodenBridge : pickRiverWE();
+      if (!pinScreenMask(x, 2, MASK_OOOO, scr)) return undefined;
     }
     if (!pinScreenMask(nrx, 0, MASK_MMOO, ms.boundaryN_waterfallCave)) return undefined;
     if (!pinScreenMask(nrx, 1, MASK_OOOO, ms.riverNS_bridge)) return undefined;
@@ -1769,7 +1798,7 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
       if (type.startsWith('seamless')) continue;
       const scr = this.origNorth.get(pos);
       if (scr === ms.caveAbovePortoa) {
-        placedNorth.push({origPos: pos, origType: type, newPos: 0x00, newType: type});
+        placedNorth.push({origPos: pos, origType: type, newPos: caveAbovePortoaPos, newType: type});
       } else if (scr === ms.bridgeToPortoa) {
         placedNorth.push({origPos: pos, origType: type, newPos: 0x20, newType: type});
       } else if (scr === ms.boundaryN_waterfallCave) {
@@ -1787,7 +1816,7 @@ export class WaterfallOverworldShuffle implements MazeShuffle {
     const srx = random.pick([2, 3].filter(c => c >= bx));
     if (!pinScreenMask(srx, 6, MASK_OOOO, ms.riverBendSE)) return undefined;
     for (let x = srx + 1; x <= 3; x++) {
-      if (!pinScreenMask(x, 6, MASK_OOOO, ms.riverWE)) return undefined;
+      if (!pinScreenMask(x, 6, MASK_OOOO, pickRiverWE())) return undefined;
     }
     if (!pinScreenMask(4, 6, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
     if (!pinScreenMask(srx, 7, MASK_OOOO, ms.riverNS_bridge)) return undefined;

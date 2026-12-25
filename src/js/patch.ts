@@ -280,12 +280,14 @@ export function expandRom(rom: Uint8Array, expandChr = true): Uint8Array {
 
 export interface CustomMusicConfig {
   readonly enabled: boolean;
-  readonly libraries: readonly string[];
+  /** Optional raw JSON5 library strings (parsed via parseFtLibrary). */
+  readonly libraries?: readonly string[];
+  /** Optional pre-resolved MusicSong entries (e.g. from IndexedDB tracks / curated pool). */
+  readonly songs?: readonly MusicSong[];
   readonly includeBuiltin?: boolean;
   readonly includeDiverse?: boolean;
   readonly includeUnsafe?: boolean;
   readonly randomizeShyron?: boolean;
-  readonly musicSeed?: number;
 }
 
 export async function shuffle(rom: Uint8Array,
@@ -746,7 +748,10 @@ async function shuffleInternal(rom: Uint8Array,
     if (customMusic.includeBuiltin ?? true) {
       pool.push(...getBuiltinSongs());
     }
-    for (const libText of customMusic.libraries) {
+    if (customMusic.songs) {
+      pool.push(...customMusic.songs);
+    }
+    for (const libText of customMusic.libraries || []) {
       const parsedSongs = await parseFtLibrary(libText, {
         enabledOnly: true,
         safeOnly: !(customMusic.includeUnsafe ?? false),
@@ -811,7 +816,7 @@ async function shuffleInternal(rom: Uint8Array,
   fixSkippableExits(parsed);
 
   if (customMusicPool && customMusicBaseArea) {
-    const musicRng = new Random(customMusic!.musicSeed ?? originalSeed);
+    const musicRng = optRandom.child();
     const maxMusicRetries = 8;
     for (let attempt = 0; attempt < maxMusicRetries; attempt++) {
       const plan = selectCrystalisSongs(customMusicPool, musicRng.child(), {
@@ -826,6 +831,10 @@ async function shuffleInternal(rom: Uint8Array,
       try {
         parsed.writeData();
         if (log) log.musicLog = plan.log;
+        if (parsed.spoiler) {
+          parsed.spoiler.musicTracklist.length = 0;
+          parsed.spoiler.musicTracklist.push(...plan.log.split('\n').filter(Boolean));
+        }
         break;
       } catch (err: any) {
         if (attempt + 1 >= maxMusicRetries || !String(err?.message || err).includes('Could not find space')) {

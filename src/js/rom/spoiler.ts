@@ -74,6 +74,7 @@ export class Spoiler {
   readonly wildWarps: WildWarp[] = [];
   readonly houses: House[] = [];
   readonly npcs: MovedNpc[] = [];
+  readonly musicTracklist: string[] = [];
   readonly resolvedOptions: ResolvedOption[] = [];
   readonly possibleSections = new Set<string>();
   flags: string = '';

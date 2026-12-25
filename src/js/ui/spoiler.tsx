@@ -20,6 +20,7 @@ export interface SpoilerData {
   wildWarps?: Array<{id: number; name: string}>;
   houses?: Array<{houseId?: number; house: string; townId?: number; town: string}>;
   npcs?: Array<{npcId: number; npc: string; from: string; to: string}>;
+  musicTracklist?: string[];
 }
 
 const WALL_ELEMENTS = ['Wind', 'Fire', 'Water', 'Thunder'] as const;
@@ -104,6 +105,7 @@ export function SpoilerView(props: {spoiler: SpoilerData | null; race: boolean})
     {key: 'houses', title: 'Houses', rows: houses},
     {key: 'mazes', title: 'Mazes', rows: mazes, preformatted: true},
     {key: 'npcs', title: 'NPCs', rows: npcs},
+    {key: 'musicTracklist', title: 'Music Tracklist', rows: spoiler.musicTracklist || []},
   ];
 
   // Show any alwaysShow section (if non-empty), any section with data, or any

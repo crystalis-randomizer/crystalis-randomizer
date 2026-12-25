@@ -37,7 +37,6 @@ describeEmu('Custom FamiTracker music integration (headless jsnesx)', () => {
         enabled: true,
         libraries: [SYNTHETIC_LIBRARY],
         includeBuiltin: false,
-        musicSeed: 999,
       },
     });
 

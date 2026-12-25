@@ -397,6 +397,56 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random, predeterm
     if (!fixed) break;
   }
 
+  // In non-chaotic mode, softly discourage town<->town connections and long
+  // overworld<->overworld chains by accepting random connectivity-preserving
+  // swaps that reduce same-kind adjacency.
+  if (!flags.config.maps.chaoticGeometry && !predetermined?.areaConnections.size) {
+    const overworldIds = new Set<number>([
+      loc.ValleyOfWind.id, loc.CordelPlainWest.id, loc.CordelPlainEast.id,
+      loc.WaterfallValleyNorth.id, loc.WaterfallValleySouth.id,
+      loc.LimeTreeValley.id, loc.KirisaMeadow.id, loc.GoaValley.id,
+      loc.SaharaMeadow.id, loc.Desert1.id, loc.Desert2.id,
+      loc.AngrySea.id, loc.MtHydra.id,
+      loc.MtSabreWest_Lower.id, loc.MtSabreWest_Upper.id,
+      loc.MtSabreNorth_Main.id, loc.MtSabreNorth_Middle.id,
+    ]);
+    const kindOf = (l: Location): 'town' | 'overworld' | 'other' =>
+      l.meta.tileset === rom.metatilesets.town ? 'town'
+        : overworldIds.has(l.id) ? 'overworld'
+        : 'other';
+    const pairPenalty = (a: Location, b: Location): number => {
+      const ka = kindOf(a), kb = kindOf(b);
+      if (ka === 'town' && kb === 'town') return 4;
+      if (ka === 'overworld' && kb === 'overworld') return 2;
+      return 0;
+    };
+    const shufflable = [...exits.values()].filter(e => e.shuffle && e.conn);
+    for (let step = 0; step < 80; step++) {
+      const bad = random.pick(shufflable);
+      const curCost = pairPenalty(bad.loc, bad.reverse.loc);
+      if (curCost === 0) continue;
+      const pool = exitsByConn.get(bad.conn!);
+      if (pool.length < 2) continue;
+      const other = random.pick(pool);
+      if (other === bad || other === bad.reverse) continue;
+      const r1 = bad.reverse;
+      const r2 = other.reverse;
+      if (physicalMapId(bad.loc.id) === physicalMapId(r2.loc.id) ||
+          physicalMapId(other.loc.id) === physicalMapId(r1.loc.id)) {
+        continue;
+      }
+      const before = curCost + pairPenalty(other.loc, r2.loc);
+      const after = pairPenalty(bad.loc, r2.loc) + pairPenalty(other.loc, r1.loc);
+      if (after >= before) continue;
+      bad.reverse = r2; r2.reverse = bad;
+      other.reverse = r1; r1.reverse = other;
+      if (traverse()[0] !== 1) {
+        bad.reverse = r1; r1.reverse = bad;
+        other.reverse = r2; r2.reverse = other;
+      }
+    }
+  }
+
   for (const exit of exits.values()) {
     if (exit.reverse !== exit.origRev) {
       function showExit(e: Exit) { return `${e.loc.name} ${e.type}(${e.pos.toString(16)})`; }
@@ -405,6 +455,104 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random, predeterm
 
     exit.loc.meta.attach(exit.pos, exit.reverse.loc.meta, exit.reverse.pos,
                          exit.type, exit.reverse.type);
+  }
+
+  // When overworldMaps + shuffleAreaConnections are both on, allow ordinary
+  // shuffled cave exits to migrate between shuffled overworlds so exit counts
+  // per overworld (e.g. Valley of Wind, Goa Valley, Desert 1/2, Lime Tree,
+  // Kirisa Meadow, Cordel) vary dynamically instead of staying fixed to vanilla!
+  if (flags.config.maps.overworldMaps && !predetermined?.areaConnections.size) {
+    const caveCap = new Map<Location, number>([
+      [loc.ValleyOfWind, 5],
+      [loc.CordelPlainWest, 4],
+      [loc.GoaValley, 4],
+      [loc.Desert1, 4],
+      [loc.Desert2, 4],
+      [loc.LimeTreeValley, 2],
+      [loc.KirisaMeadow, 2],
+    ]);
+    const caveHostLocs = [...caveCap.keys()];
+    const caveCount = new Map<Location, number>();
+    const totalCount = new Map<Location, number>();
+    for (const l of caveHostLocs) {
+      let cc = 0, tc = 0;
+      for (const [, t] of l.meta.exits()) {
+        if (t.startsWith('seamless')) continue;
+        tc++;
+        if (t === 'cave') cc++;
+      }
+      caveCount.set(l, cc);
+      totalCount.set(l, tc);
+    }
+
+    // Collect movable cave exits (skip outsideWindmill, customFlags, self-loops).
+    const movable: Array<{loc: Location; pos: Pos; destLoc: Location; destPos: Pos; destType: ConnectionType}> = [];
+    for (const l of caveHostLocs) {
+      for (const [pos, type, [destLocPos, destType]] of l.meta.exits()) {
+        if (type !== 'cave') continue;
+        if (l.meta.customFlags.has(pos)) continue;
+        if (l === loc.ValleyOfWind && l.meta.get(pos) === rom.metascreens.outsideWindmill) continue;
+        const destLoc = rom.locations[destLocPos >>> 8];
+        if (physicalMapId(destLoc.id) === physicalMapId(l.id)) continue;
+        movable.push({loc: l, pos, destLoc, destPos: destLocPos & 0xff, destType});
+      }
+    }
+
+    // Perform up to 4 random cave-exit migrations across overworlds.
+    let migrated = 0;
+    for (const m of random.shuffle(movable)) {
+      if (migrated >= 4) break;
+      if (random.next() >= 0.45) continue;
+      // Don't leave the source overworld with 0 exits (or < 2 if it's a multi-exit hub).
+      const srcTotal = totalCount.get(m.loc)!;
+      if (srcTotal <= 2) continue;
+      const targets = random.shuffle(caveHostLocs.filter(t =>
+        t !== m.loc &&
+        physicalMapId(t.id) !== physicalMapId(m.destLoc.id) &&
+        (caveCount.get(t) ?? 0) < (caveCap.get(t) ?? 0),
+      ));
+      const target = targets[0];
+      if (!target) continue;
+      // Pick a free screen Pos on target that doesn't already have a 'cave' exit or customFlag.
+      let freePos: Pos | undefined;
+      for (const p of target.meta.allPos()) {
+        if (target.meta.getExit(p, 'cave') || target.meta.customFlags.has(p)) continue;
+        if (target === loc.ValleyOfWind && target.meta.get(p) === rom.metascreens.outsideWindmill) continue;
+        freePos = p;
+        break;
+      }
+      if (freePos == null) continue;
+      // Remove from source (and CordelEast mirror if applicable) and attach on target.
+      const prevSpec: ExitSpec = [(m.destLoc.id << 8) | m.destPos, m.destType];
+      m.loc.meta.deleteExit(m.pos, 'cave');
+      if (m.loc === loc.CordelPlainWest) loc.CordelPlainEast.meta.deleteExit(m.pos, 'cave');
+      target.meta.setExit(freePos, 'cave', prevSpec);
+      if (target === loc.CordelPlainWest) {
+        loc.CordelPlainEast.meta.setExitOneWay(freePos, 'cave', prevSpec);
+      }
+      // Verify the source and target remain reachable from Mezame Shrine; revert if not.
+      const seen = new Set<number>([loc.MezameShrine.id]);
+      const bfs = [loc.MezameShrine.id];
+      while (bfs.length) {
+        const curId = bfs.pop()!;
+        for (const [, , [dPos]] of rom.locations[curId].meta.exits()) {
+          const nextId = dPos >>> 8;
+          if (!seen.has(nextId)) { seen.add(nextId); bfs.push(nextId); }
+        }
+      }
+      if (!seen.has(m.loc.id) || !seen.has(target.id) || !seen.has(m.destLoc.id)) {
+        target.meta.deleteExit(freePos, 'cave');
+        if (target === loc.CordelPlainWest) loc.CordelPlainEast.meta.deleteExit(freePos, 'cave');
+        m.loc.meta.setExit(m.pos, 'cave', prevSpec);
+        if (m.loc === loc.CordelPlainWest) loc.CordelPlainEast.meta.setExitOneWay(m.pos, 'cave', prevSpec);
+        continue;
+      }
+      caveCount.set(m.loc, caveCount.get(m.loc)! - 1);
+      totalCount.set(m.loc, srcTotal - 1);
+      caveCount.set(target, caveCount.get(target)! + 1);
+      totalCount.set(target, totalCount.get(target)! + 1);
+      migrated++;
+    }
   }
 
   //console.log(traverse());

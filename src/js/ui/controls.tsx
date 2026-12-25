@@ -1,6 +1,162 @@
-import {useEffect, useState} from 'preact/hooks';
+import {useEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {EnumType, FieldInfo, Script} from '../config/runtime';
 import {formatEnumName, formatFieldName} from './presets';
+
+export interface SearchableOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+  searchText?: string;
+}
+
+/**
+ * Type-to-filter autocomplete dropdown used for enums, items, locations,
+ * presets, modules, player sprites, and music tracks/groups/pools.
+ */
+export function SearchableSelect(props: {
+  options: readonly SearchableOption[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  disabled?: boolean;
+  clearOnSelect?: boolean;
+  minWidth?: number;
+  maxVisible?: number;
+}) {
+  const {
+    options,
+    value,
+    onChange,
+    placeholder = 'Select or type to filter...',
+    disabled = false,
+    clearOnSelect = false,
+    minWidth = 180,
+    maxVisible = 80,
+  } = props;
+
+  const selected = useMemo(
+    () => options.find(o => o.value === value),
+    [options, value],
+  );
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery('');
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options.slice(0, maxVisible);
+    const terms = q.split(/\s+/).filter(Boolean);
+    const out: SearchableOption[] = [];
+    for (const o of options) {
+      const hay = (o.searchText ?? `${o.label} ${o.sublabel ?? ''}`).toLowerCase();
+      if (terms.every(t => hay.includes(t))) {
+        out.push(o);
+        if (out.length >= maxVisible) break;
+      }
+    }
+    return out;
+  }, [options, query, maxVisible]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query, open]);
+
+  const pick = (opt: SearchableOption) => {
+    onChange(opt.value);
+    setOpen(false);
+    setQuery('');
+  };
+
+  const displayValue = open
+    ? query
+    : (clearOnSelect ? '' : (selected?.label ?? ''));
+
+  return (
+    <div
+      ref={rootRef}
+      style={`position:relative; display:inline-block; min-width:${minWidth}px;`}
+    >
+      <input
+        type="text"
+        disabled={disabled}
+        value={displayValue}
+        placeholder={open ? placeholder : (selected?.label || placeholder)}
+        style="width:100%; box-sizing:border-box; padding-right:20px;"
+        onFocus={() => {
+          if (disabled) return;
+          setOpen(true);
+          setQuery('');
+        }}
+        onInput={(e: any) => {
+          setOpen(true);
+          setQuery(String(e.currentTarget.value));
+        }}
+        onKeyDown={(e: any) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setOpen(true);
+            setActiveIdx(i => Math.min(filtered.length - 1, i + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveIdx(i => Math.max(0, i - 1));
+          } else if (e.key === 'Enter') {
+            if (open && filtered[activeIdx]) {
+              e.preventDefault();
+              pick(filtered[activeIdx]);
+            }
+          } else if (e.key === 'Escape') {
+            setOpen(false);
+            setQuery('');
+          }
+        }}
+      />
+      <span
+        style="position:absolute; right:6px; top:50%; transform:translateY(-50%); pointer-events:none; font-size:10px; opacity:0.65;"
+      >
+        ▾
+      </span>
+      {open && !disabled && (
+        <div
+          style="position:absolute; left:0; right:0; top:100%; z-index:90; max-height:240px; overflow-y:auto; background:#0d1220; border:1px solid #4d6288; box-shadow:0 4px 12px rgba(0,0,0,0.6);"
+        >
+          {filtered.length === 0 ? (
+            <div class="muted" style="padding:6px 8px; font-size:12px;">No matches</div>
+          ) : (
+            filtered.map((opt, idx) => (
+              <div
+                key={opt.value + ':' + idx}
+                style={`padding:4px 8px; cursor:pointer; font-size:13px; display:flex; justify-content:space-between; gap:8px; background:${
+                  idx === activeIdx ? '#24355a' : (opt.value === value ? '#182238' : 'transparent')
+                };`}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onMouseDown={(e: any) => {
+                  e.preventDefault();
+                  pick(opt);
+                }}
+              >
+                <span>{opt.label}</span>
+                {opt.sublabel && <span class="muted" style="font-size:11px;">{opt.sublabel}</span>}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface NumberTransformer {
   toValue(pos: number): number;
@@ -447,24 +603,20 @@ function RepeatedEnumControl(props: {
         >
           <span class="drag-handle" title="Drag to reorder">≡</span>
           <span class="muted" style="min-width:22px;">#{i + 1}</span>
-          <select
+          <SearchableSelect
             disabled={disabled}
-            value={v}
-            onChange={(e: any) => updateAt(i, Number(e.currentTarget.value))}
-          >
-            {enumType.values.map(ev => {
+            value={String(v)}
+            options={enumType.values.map(ev => {
               let label = formatEnumName(ev.name);
               if (field.name === 'startingItems') {
                 if (ev.value === 0x2f) label = 'Leather Boots (Speed Boots)';
                 else if (ev.value === 0x29) label = 'Gas Mask (Hazmat Suit)';
               }
-              return (
-                <option key={ev.value} value={ev.value}>
-                  {label}
-                </option>
-              );
+              return {value: String(ev.value), label};
             })}
-          </select>
+            onChange={val => updateAt(i, Number(val))}
+            minWidth={210}
+          />
           <button type="button" class="danger mini" disabled={disabled} onClick={() => removeAt(i)} title="Remove">✕</button>
         </div>
       ))}
@@ -514,21 +666,20 @@ function MapFieldControl(props: {
       </div>
       {entries.map(([k, v], i) => (
         <div key={i} class="repeated-item">
-          <select
+          <SearchableSelect
             disabled={disabled}
-            value={k}
-            onChange={(e: any) => {
+            value={String(k)}
+            options={keyOptions.map(ev => ({
+              value: String(ev.value),
+              label: formatEnumName(ev.name),
+            }))}
+            onChange={val => {
               const copy: Array<[number, number]> = [...entries];
-              copy[i] = [Number(e.currentTarget.value), v];
+              copy[i] = [Number(val), v];
               setMap(copy);
             }}
-          >
-            {keyOptions.map(ev => (
-              <option key={ev.value} value={ev.value}>
-                {formatEnumName(ev.name)}
-              </option>
-            ))}
-          </select>
+            minWidth={190}
+          />
           <span class="muted">→</span>
           <input
             type="number"
@@ -777,17 +928,16 @@ export function FieldControl(props: {
         );
       }
       return (
-        <select
+        <SearchableSelect
           disabled={disabled}
-          value={numVal}
-          onChange={(e: any) => onChange(Number(e.currentTarget.value))}
-        >
-          {field.type.values.map(v => (
-            <option key={v.value} value={v.value}>
-              {formatEnumName(v.name)}
-            </option>
-          ))}
-        </select>
+          value={String(numVal)}
+          options={field.type.values.map(v => ({
+            value: String(v.value),
+            label: formatEnumName(v.name),
+          }))}
+          onChange={val => onChange(Number(val))}
+          minWidth={200}
+        />
       );
     }
 

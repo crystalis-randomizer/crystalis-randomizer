@@ -33,6 +33,7 @@ import { Random } from './random';
 import { Rom, ModuleId } from './rom';
 import { fixTilesets } from './rom/screenfix';
 import { Shop, ShopType } from './rom/shop';
+import { buildExpandedSpeedTables, remapObjectSpeedsForExpanded } from './rom/speeds';
 import { Spoiler } from './rom/spoiler';
 import { hex, seq, watchArray } from './rom/util';
 import { sources, refs } from './data';
@@ -63,6 +64,7 @@ import { updateWalls } from './pass/walls';
 const EXPAND_PRG: boolean = true;
 const ASM = ModuleId('asm');
 const ASM_FALLBACK = ModuleId('asm-fallback');
+const SPEED_TABLES = ModuleId('speed-tables');
 const SHARED_ALIAS = '__shared_';
 
 // trivial interface for updating a progress bar.
@@ -145,6 +147,7 @@ function defines(config: Config,
     _BIDIRECTIONAL_BOAT: config.triggers.bidirectionalBoat,
     _DISABLE_WARP_BOOTS_REUSE: !config.glitches.allowWarpBootsReuse,
     _DISABLE_WILD_WARP: false,
+    _EXPAND_SPEEDS: true,
     _EXTRA_EXTENDED_SCREENS: true,
     _FIX_BLIZZARD_SPAWN: config.quality.fixBlizzardDespawn,
     _FIX_COIN_SPRITES: config.enemies.randomizeEnemies !== Config.Randomization.VANILLA,
@@ -777,7 +780,8 @@ async function shuffleInternal(rom: Uint8Array,
 
       // Dynamically discover completely blank 8KB map-plane tail banks in prgCopy
       // so custom music never collides with compressMapData() or future map growth.
-      customMusicFreeSegs = ['39', '3a:a', '3b'];
+      // Note: bank $39 is reserved for the 32x16x16 expanded speed tables (_EXPAND_SPEEDS).
+      customMusicFreeSegs = ['3a:a', '3b'];
       customMusicFreeDecls = ['FREE "3a:a" [$a000, $c000)'];
       const candidateBanks = [
         0x33, 0x34, 0x35, 0x36, 0x37,
@@ -811,6 +815,10 @@ async function shuffleInternal(rom: Uint8Array,
   if (!palettesLocked && config.fun.paletteSwapBackgrounds) {
     shufflePalettes(parsed, flags, optRandom);
   }
+
+  // Remap ObjectData speeds to the 16-speed expanded table and attach bank $39 lookup tables.
+  remapObjectSpeedsForExpanded(parsed);
+  parsed.modules.set(SPEED_TABLES, buildExpandedSpeedTables(parsed));
 
   // Do this very late, since it's low-level on the locations.  Need to wait
   // until after the metalocations have been written back to the locations.

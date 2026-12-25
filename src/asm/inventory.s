@@ -256,7 +256,11 @@ PostUpdateEquipment:
 
 .reloc
 ApplySpeedBoots:
+.ifdef _EXPAND_SPEEDS
+  lda #$07   ; normal speed (2.0 px/fr in expanded table)
+.else
   lda #$06   ; normal speed
+.endif
   sta $0341  ; player speed
   lda $0716  ; equipped passive item
   cmp #$13   ; leather boots

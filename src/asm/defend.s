@@ -330,8 +330,12 @@ PlayerHit_ApplyKnockback:
         <@35451@>
          <@35452@>
          <@35455@>
-          <@35456@>
-          <@35458@>
+.ifdef _EXPAND_SPEEDS
+          <@35d91@>
+.else
+          <@360cd@>
+.endif
+          <@366b8@>
           <@3545b@>
           <@3545e@>
           <@35461 MoveObjectWithSpeedAndDirection_3c@>

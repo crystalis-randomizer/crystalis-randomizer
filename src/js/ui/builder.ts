@@ -216,6 +216,14 @@ export const DIFFICULTY_CATALOG: readonly OptionSpec[] = [
     ],
   },
   {
+    section: 'maps', field: 'chaoticGeometry', label: 'Chaotic Geometry',
+    category: 'majorMap', neutral: false,
+    choices: [
+      {value: false, delta: 0},
+      {value: true, delta: 4},
+    ],
+  },
+  {
     section: 'towns', field: 'shuffleNpcs', label: 'Shuffle NPCs',
     category: 'majorMap', neutral: false,
     choices: [

@@ -358,7 +358,7 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random, predeterm
 
   // Eliminate accidental same-map self-loops (including seamless/split pairs like
   // Cordel West <-> Cordel East, Waterfall N <-> S, Mt. Sabre W/N) unless the
-  // exit was already a self-loop in vanilla.
+  // exit was already a self-loop in vanilla or chaoticGeometry is enabled.
   const physicalMapId = (id: number): number => {
     switch (id) {
       case 0x15: return 0x14; // Cordel Plain
@@ -372,7 +372,7 @@ export function shuffleAreas(rom: Rom, flags: FlagSet, random: Random, predeterm
     physicalMapId(e.loc.id) === physicalMapId(e.reverse.loc.id) &&
     physicalMapId(e.loc.id) !== physicalMapId(e.origRev.loc.id);
 
-  for (let guard = 0; guard < 100; guard++) {
+  for (let guard = 0; !flags.config.maps.chaoticGeometry && guard < 100; guard++) {
     const bad = [...exits.values()].find(e => e.shuffle && e.conn && isSelfLoop(e));
     if (!bad) break;
     const cands = random.shuffle(exitsByConn.get(bad.conn!).filter(e =>

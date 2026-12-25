@@ -241,6 +241,7 @@ function assignMountainCaves(
   random: Random,
   out: PlacedExit[],
   fuzz = 2.0,
+  chaotic = false,
 ): boolean {
   if (eDead.length > cavePositions.length) return false;
   const singles = cavePositions.filter(p => !inCaveGroup.has(`${locId}:${p}`));
@@ -266,8 +267,13 @@ function assignMountainCaves(
   ];
 
   const elevOf = (origPos: Pos) =>
-    (elevation.get(`${locId}:${origPos}`) ?? (origPos >>> 4)) + (random.next() - 0.5) * fuzz;
-  const slotScore = (s: {p: Pos}) => (s.p >>> 4) + (random.next() - 0.5) * fuzz;
+    chaotic
+      ? random.next() * 10
+      : (elevation.get(`${locId}:${origPos}`) ?? (origPos >>> 4)) + (random.next() - 0.5) * fuzz;
+  const slotScore = (s: {p: Pos}) =>
+    chaotic
+      ? random.next() * 10
+      : (s.p >>> 4) + (random.next() - 0.5) * fuzz;
 
   // Pair pockets with multi-exit caves closest in fuzzy elevation, then pair
   // all remaining caves with connected slots sorted by fuzzy elevation.
@@ -500,7 +506,7 @@ export class MtHydraShuffle implements MazeShuffle {
   attempt = 0;
   readonly maxAttempts = 400;
 
-  constructor(readonly loc: Location) {
+  constructor(readonly loc: Location, private readonly chaotic = false) {
     this.orig = loc.meta;
     const net = computeCaveNetwork([loc]);
     this.caveGroups = net.groups;
@@ -692,7 +698,7 @@ export class MtHydraShuffle implements MazeShuffle {
     }
     if (!assignMountainCaves(
       g, caves.map(c => c[0]), this.loc.id, eDeadEnds, wSlots, pocketSlots,
-      inCaveGroup, this.caveElevation, ms, random, placed,
+      inCaveGroup, this.caveElevation, ms, random, placed, 2.0, this.chaotic,
     )) {
       return undefined;
     }
@@ -771,7 +777,7 @@ export class MtSabreWestShuffle implements MazeShuffle {
   attempt = 0;
   readonly maxAttempts = 400;
 
-  constructor(readonly locLower: Location, readonly locUpper: Location) {
+  constructor(readonly locLower: Location, readonly locUpper: Location, private readonly chaotic = false) {
     this.origLower = locLower.meta;
     this.origUpper = locUpper.meta;
     const net = computeCaveNetwork([locLower, locUpper]);
@@ -1045,7 +1051,7 @@ export class MtSabreWestShuffle implements MazeShuffle {
       }
       return assignMountainCaves(
         g, caves.map(c => c[0]), locId, eDead, wSlots, pocketSlots,
-        inCaveGroup, this.caveElevation, ms, random, out,
+        inCaveGroup, this.caveElevation, ms, random, out, 2.0, this.chaotic,
       );
     };
 
@@ -1141,7 +1147,7 @@ export class MtSabreNorthShuffle implements MazeShuffle {
   attempt = 0;
   readonly maxAttempts = 400;
 
-  constructor(readonly locMain: Location, readonly locMiddle: Location) {
+  constructor(readonly locMain: Location, readonly locMiddle: Location, private readonly chaotic = false) {
     this.origMain = locMain.meta;
     this.origMiddle = locMiddle.meta;
     const net = computeCaveNetwork([locMain, locMiddle]);
@@ -1405,7 +1411,7 @@ export class MtSabreNorthShuffle implements MazeShuffle {
       const pocketSlots = random.shuffle(pockets).slice(0, 3).map(p => ({p, scr: ms.mountainCave_empty}));
       return assignMountainCaves(
         g, caves, locId, eDead, wSlots, pocketSlots,
-        inCaveGroup, this.caveElevation, ms, random, out,
+        inCaveGroup, this.caveElevation, ms, random, out, 2.0, this.chaotic,
       );
     };
 

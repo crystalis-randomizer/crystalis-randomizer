@@ -1019,6 +1019,15 @@ message Config {
        (preset.full_stupid) = true,
        (preset.mystery) = "=rand()<.25"];
 
+    // Relaxes spatial/geometric coherence heuristics during map and connection
+    // shuffling (allows overworld self-loops in Area Shuffle, disables
+    // elevation-coherent mountain cave pairing, and relaxes foliage-clump
+    // placement for hidden overworld chests).
+    optional bool chaotic_geometry = 25
+      [(default) = false,
+       (preset.full_stupid) = true,
+       (preset.mystery) = "=rand()<.15"];
+
       // optional float shuffle_town_entrances = 3
       //   [(type) = "u8/128",
       //    (default) = 0];

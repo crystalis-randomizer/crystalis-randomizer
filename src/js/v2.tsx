@@ -14,20 +14,29 @@ import {parseAPCrysArchive, ShuffleData} from './appatch';
 import * as patch from './patch';
 import {Random} from './random';
 import {validateVanillaRom} from './rom';
-import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault} from './ui/controls';
+import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault, SearchableSelect} from './ui/controls';
 import {
+  CuratedPool,
   CustomMusicPrefs,
-  deleteAsset,
-  getAsset,
-  listAssets,
+  DEFAULT_PINNED_SPRITES,
+  deleteSpriteAsset,
+  ImportSource,
+  listPools,
+  listSources,
+  listSprites,
+  listTracks,
   loadMusicPrefs,
-  migrateLegacyLocalStorageSprites,
+  loadPinnedSprites,
+  renameSpriteAsset,
+  resolveMusicSongsForShuffle,
   saveMusicPrefs,
+  savePinnedSprites,
   saveSpriteAsset,
-  StoredAsset,
+  StoredSprite,
+  StoredTrack,
 } from './ui/assets';
 import {BundlePanel, ImportedOptionsMode} from './ui/bundle_panel';
-import {MusicPanel} from './ui/music_panel';
+import {MusicTab} from './ui/music_tab';
 import {
   attachBundledModules,
   base64UrlToBytes,
@@ -67,7 +76,7 @@ type SectionKey =
   | 'placement' | 'items' | 'maps' | 'triggers' | 'enemies' | 'towns' | 'glitches'
   | 'quality' | 'fun' | 'accessibility' | 'debug';
 
-type TabId = 'play' | 'presets' | 'modules' | 'summary' | SectionKey | 'scripts' | 'about';
+type TabId = 'play' | 'presets' | 'modules' | 'summary' | SectionKey | 'music' | 'scripts' | 'about';
 
 const SEED_SECTIONS: Array<{id: SectionKey; label: string}> = [
   {id: 'placement', label: 'Placement'},
@@ -635,10 +644,13 @@ function App() {
   const [sprites, setSprites] = useState<Array<{id: string; name: string; thumb?: string; assetId?: string}>>([]);
   const [selectedSprite, setSelectedSprite] = useState<string>(
       () => window.localStorage.getItem('simea-replacement') || 'Simea');
+  const [pinnedSprites, setPinnedSprites] = useState<string[]>(() => loadPinnedSprites());
+  const [spriteRenameInput, setSpriteRenameInput] = useState<string>('');
   const [musicPrefs, setMusicPrefs] = useState<CustomMusicPrefs>(() => loadMusicPrefs());
-  const [musicPacks, setMusicPacks] = useState<StoredAsset[]>([]);
-  const [customSprites, setCustomSprites] = useState<StoredAsset[]>([]);
-  const [lastMusicLog, setLastMusicLog] = useState<string>('');
+  const [musicTracks, setMusicTracks] = useState<StoredTrack[]>([]);
+  const [musicSources, setMusicSources] = useState<ImportSource[]>([]);
+  const [musicPools, setMusicPools] = useState<CuratedPool[]>([]);
+  const [customSprites, setCustomSprites] = useState<StoredSprite[]>([]);
 
   // Shuffle / progress / spoiler state
   const [busy, setBusy] = useState(false);
@@ -716,15 +728,18 @@ function App() {
 
   const reloadAssets = async () => {
     try {
-      await migrateLegacyLocalStorageSprites();
-      const [mPacks, sPacks] = await Promise.all([
-        listAssets('music'),
-        listAssets('sprite'),
+      const [tracks, sources, pools, sPacks] = await Promise.all([
+        listTracks(),
+        listSources(),
+        listPools(),
+        listSprites(),
       ]);
-      setMusicPacks(mPacks);
+      setMusicTracks(tracks);
+      setMusicSources(sources);
+      setMusicPools(pools);
       setCustomSprites(sPacks);
       const set = CharacterSet.get('simea');
-      const customByName = new Map<string, StoredAsset>();
+      const customByName = new Map<string, StoredSprite>();
       for (const spAsset of sPacks) {
         customByName.set(spAsset.name, spAsset);
         set.set(
@@ -1000,21 +1015,14 @@ function App() {
       }
       let customMusicCfg: patch.CustomMusicConfig | undefined;
       if (musicPrefs.enabled) {
-        const libs: string[] = [];
-        for (const packId of musicPrefs.enabledPackIds) {
-          const asset = await getAsset(packId);
-          if (asset) libs.push(asset.text);
-        }
+        const {songs} = await resolveMusicSongsForShuffle(musicPrefs);
         customMusicCfg = {
           enabled: true,
-          libraries: libs,
+          songs,
           includeBuiltin: musicPrefs.includeBuiltin,
           includeDiverse: musicPrefs.includeDiverse,
           includeUnsafe: musicPrefs.includeUnsafe,
           randomizeShyron: musicPrefs.randomizeShyron,
-          musicSeed: musicPrefs.musicSeed.trim()
-            ? patch.parseSeed(musicPrefs.musicSeed.trim())
-            : undefined,
         };
       }
       let tasks = 1;
@@ -1025,7 +1033,6 @@ function App() {
       };
       const [shuffled, outCrc] = await patch.shuffle(
           rom.bytes.slice(), parsedSeed, effectiveFlags, spriteList, log, tracker, apPatch?.data, customMusicCfg);
-      setLastMusicLog(log.musicLog || '');
       const crcHex = outCrc.toString(16).padStart(8, '0');
       setLastCrc(crcHex);
       if (!race && !apPatch && log.spoiler) setSpoiler(log.spoiler as SpoilerData);
@@ -1749,66 +1756,154 @@ function App() {
             </div>
           ));
         })()}
-        {key === 'fun' && (
-          <>
-            <div style="margin-top: 16px;">
-              <h3>Player Sprite</h3>
-              <div class="sprite-grid">
-                {sprites.map(sp => (
-                  <div
-                    key={sp.id}
-                    class={selectedSprite === sp.id ? 'sprite-card active' : 'sprite-card'}
-                    onClick={() => {
-                      setSelectedSprite(sp.id);
-                      window.localStorage.setItem('simea-replacement', sp.id);
-                    }}
-                  >
-                    {sp.thumb && <img src={sp.thumb} alt={sp.name} />}
-                    <span>{sp.name}</span>
-                    {sp.assetId && (
+        {key === 'fun' && (() => {
+          const pinnedSet = new Set(pinnedSprites);
+          const pinnedList = sprites.filter(sp => pinnedSet.has(sp.id));
+          const activeSp = sprites.find(sp => sp.id === selectedSprite);
+          const spritesPinsModified =
+            pinnedSprites.length !== DEFAULT_PINNED_SPRITES.length ||
+            pinnedSprites.some((x, i) => x !== DEFAULT_PINNED_SPRITES[i]);
+          const selectSprite = (id: string) => {
+            setSelectedSprite(id);
+            setSpriteRenameInput('');
+            window.localStorage.setItem('simea-replacement', id);
+          };
+          const togglePinSprite = (id: string) => {
+            const next = pinnedSet.has(id)
+              ? pinnedSprites.filter(x => x !== id)
+              : [...pinnedSprites, id];
+            setPinnedSprites(savePinnedSprites(next));
+          };
+          return (
+            <>
+              <div style="margin-top: 16px;">
+                <div class="row" style="justify-content:space-between; align-items:center;">
+                  <h3 style="margin:0;">Player Sprite</h3>
+                  {spritesPinsModified && (
+                    <button
+                      type="button"
+                      class="mini"
+                      onClick={() => setPinnedSprites(savePinnedSprites([...DEFAULT_PINNED_SPRITES]))}
+                    >
+                      ↺ Reset Pins
+                    </button>
+                  )}
+                </div>
+                <div class="panel" style="margin-top:6px; display:flex; flex-direction:column; gap:10px;">
+                  <div class="row" style="flex-wrap:wrap; gap:8px; align-items:center;">
+                    <span class="muted">Select Sprite:</span>
+                    <SearchableSelect
+                      value={selectedSprite}
+                      options={sprites.map(sp => ({
+                        value: sp.id,
+                        label: sp.name,
+                        sublabel: sp.assetId ? 'custom' : 'built-in',
+                      }))}
+                      onChange={selectSprite}
+                      minWidth={210}
+                    />
+                    {activeSp && (
                       <button
                         type="button"
-                        title="Delete custom sprite"
-                        style="margin-left:4px; padding:0 4px; font-size:11px;"
-                        onClick={async (e: any) => {
-                          e.stopPropagation();
-                          await deleteAsset(sp.assetId!);
-                          if (selectedSprite === sp.id) {
-                            setSelectedSprite('Simea');
-                            window.localStorage.setItem('simea-replacement', 'Simea');
-                          }
-                          await reloadAssets();
-                        }}
+                        class="mini"
+                        onClick={() => togglePinSprite(activeSp.id)}
+                        title={pinnedSet.has(activeSp.id) ? 'Unpin from favorites' : 'Pin to favorites'}
                       >
-                        ✕
+                        {pinnedSet.has(activeSp.id) ? '★ Pinned' : '☆ Pin'}
                       </button>
                     )}
+                    {activeSp?.assetId && (
+                      <>
+                        <input
+                          type="text"
+                          size={16}
+                          placeholder="Rename sprite..."
+                          value={spriteRenameInput}
+                          onInput={(e: any) => setSpriteRenameInput(String(e.currentTarget.value))}
+                        />
+                        <button
+                          type="button"
+                          class="mini"
+                          disabled={!spriteRenameInput.trim()}
+                          onClick={async () => {
+                            const updated = await renameSpriteAsset(activeSp.assetId!, spriteRenameInput);
+                            if (updated) {
+                              await reloadAssets();
+                              selectSprite(updated.name);
+                            }
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          class="mini danger"
+                          title="Delete custom sprite"
+                          onClick={async () => {
+                            await deleteSpriteAsset(activeSp.assetId!);
+                            setPinnedSprites(savePinnedSprites(pinnedSprites.filter(x => x !== activeSp.id)));
+                            selectSprite('Simea');
+                            await reloadAssets();
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
-                ))}
+
+                  {pinnedList.length > 0 && (
+                    <div class="sprite-grid">
+                      {pinnedList.map(sp => (
+                        <div
+                          key={sp.id}
+                          class={selectedSprite === sp.id ? 'sprite-card active' : 'sprite-card'}
+                          onClick={() => selectSprite(sp.id)}
+                        >
+                          {sp.thumb && <img src={sp.thumb} alt={sp.name} />}
+                          <span>{sp.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div class="row">
+                    <label class="muted">
+                      Upload custom <code>.nss</code>:{' '}
+                      <input
+                        type="file"
+                        accept=".nss"
+                        onChange={(e: any) => {
+                          const f = e.currentTarget.files?.[0];
+                          if (f) handleSpriteUpload(f);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
-              <div class="row" style="margin-top: 8px;">
-                <label class="muted">
-                  Upload custom .nss:{' '}
-                  <input
-                    type="file"
-                    accept=".nss"
-                    onChange={(e: any) => {
-                      const f = e.currentTarget.files?.[0];
-                      if (f) handleSpriteUpload(f);
-                    }}
-                  />
-                </label>
+
+              <div style="margin-top: 16px;">
+                <h3>Custom Music</h3>
+                <div class="panel row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div>
+                    <strong>{musicPrefs.enabled ? 'Enabled' : 'Disabled'}</strong>
+                    {' · '}
+                    <span class="muted">
+                      {musicPrefs.activePoolId
+                        ? `Pool: ${musicPools.find(p => p.id === musicPrefs.activePoolId)?.name || 'Unknown'}`
+                        : `All Enabled Tracks (${musicTracks.filter(t => t.enabled).length}/${musicTracks.length})`}
+                    </span>
+                  </div>
+                  <button type="button" class="primary" onClick={() => setTab('music')}>
+                    Manage Music &amp; Pools →
+                  </button>
+                </div>
               </div>
-            </div>
-            <MusicPanel
-              prefs={musicPrefs}
-              packs={musicPacks}
-              lastMusicLog={lastMusicLog}
-              onChangePrefs={updateMusicPrefs}
-              onReloadPacks={reloadAssets}
-            />
-          </>
-        )}
+            </>
+          );
+        })()}
         {showUnimplemented && unimplFields.length > 0 && (
           <>
             <h3>Unimplemented / Work In Progress ({unimplFields.length})</h3>
@@ -2091,27 +2186,15 @@ function App() {
           <div class="panel" style="margin-top:10px;">
             <div class="row" style="margin:0;">
               <span class="muted">More / Imported:</span>
-              <select
+              <SearchableSelect
                 value={selectedArchive}
-                onChange={(e: any) => setArchivePresetId(String(e.currentTarget.value))}
-              >
-                {unpinnedBuiltins.length > 0 && (
-                  <optgroup label="Built-in Archive">
-                    {unpinnedBuiltins.map(b => (
-                      <option key={b.id} value={`builtin:${b.id}`}>{b.name}</option>
-                    ))}
-                  </optgroup>
-                )}
-                {unpinnedSaved.length > 0 && (
-                  <optgroup label="Imported Presets">
-                    {unpinnedSaved.map(p => (
-                      <option key={p.id} value={`saved:${p.id}`}>
-                        {p.name}{p.hidden ? ' 🔒' : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+                options={[
+                  ...unpinnedBuiltins.map(b => ({value: `builtin:${b.id}`, label: b.name, sublabel: 'built-in'})),
+                  ...unpinnedSaved.map(p => ({value: `saved:${p.id}`, label: `${p.name}${p.hidden ? ' 🔒' : ''}`, sublabel: 'imported'})),
+                ]}
+                onChange={v => setArchivePresetId(v)}
+                minWidth={220}
+              />
               <button type="button" class="mini primary" onClick={() => loadSelectedArchive(false)}>
                 Load
               </button>
@@ -2240,7 +2323,7 @@ function App() {
           currentGen={attachBundledModules(gen, layers)}
           currentName={shareName || presetName}
           currentSeed={seed}
-          musicPacks={musicPacks}
+          musicPools={musicPools}
           customSprites={customSprites}
           onApplyImportedConfig={(importedGen, name, importedSeed, hidden) => {
             const layer: PresetLayer = {
@@ -2264,13 +2347,13 @@ function App() {
               return next;
             });
           }}
-          onAssetsChanged={async (enableMusicIds, selectSpriteName) => {
+          onAssetsChanged={async (activatePoolId, selectSpriteName) => {
             await reloadAssets();
-            if (enableMusicIds && enableMusicIds.length > 0) {
+            if (activatePoolId) {
               updateMusicPrefs({
                 ...musicPrefs,
                 enabled: true,
-                enabledPackIds: [...new Set([...musicPrefs.enabledPackIds, ...enableMusicIds])],
+                activePoolId: activatePoolId,
               });
             }
             if (selectSpriteName) {
@@ -2528,29 +2611,23 @@ function App() {
                 <div class="panel" style="margin-top:8px;">
                   <div class="row" style="margin:0;">
                     <span class="muted">More / Saved Modules:</span>
-                    <select
+                    <SearchableSelect
                       value={selectedModKey}
-                      onChange={(e: any) => setArchiveModuleId(String(e.currentTarget.value))}
-                    >
-                      {unpinnedBuiltinMods.length > 0 && (
-                        <optgroup label="Built-in Modules">
-                          {unpinnedBuiltinMods.map(m => (
-                            <option key={m.id} value={`builtin:${m.id}`}>
-                              {isModuleActive(m.id) ? '☑ ' : ''}{m.name}{m.section ? ` [${m.section}]` : ''}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {unpinnedSavedMods.length > 0 && (
-                        <optgroup label="Saved Modules">
-                          {unpinnedSavedMods.map(p => (
-                            <option key={p.id} value={`saved:${p.id}`}>
-                              {isModuleActive(`saved:${p.id}`) ? '☑ ' : ''}{p.name}{p.hidden ? ' 🔒' : ''}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </select>
+                      options={[
+                        ...unpinnedBuiltinMods.map(m => ({
+                          value: `builtin:${m.id}`,
+                          label: `${isModuleActive(m.id) ? '☑ ' : ''}${m.name}`,
+                          sublabel: m.section || 'built-in',
+                        })),
+                        ...unpinnedSavedMods.map(p => ({
+                          value: `saved:${p.id}`,
+                          label: `${isModuleActive(`saved:${p.id}`) ? '☑ ' : ''}${p.name}${p.hidden ? ' 🔒' : ''}`,
+                          sublabel: 'saved',
+                        })),
+                      ]}
+                      onChange={v => setArchiveModuleId(v)}
+                      minWidth={230}
+                    />
                     <button type="button" class="mini primary" onClick={toggleSelectedMod}>
                       {isSelectedModActive ? 'Remove' : 'Stack'}
                     </button>
@@ -3092,6 +3169,18 @@ function App() {
     if (tab === 'presets') return renderPresets();
     if (tab === 'modules') return renderModules();
     if (tab === 'summary') return renderSummary();
+    if (tab === 'music') {
+      return (
+        <MusicTab
+          prefs={musicPrefs}
+          tracks={musicTracks}
+          sources={musicSources}
+          pools={musicPools}
+          onChangePrefs={updateMusicPrefs}
+          onReloadMusic={reloadAssets}
+        />
+      );
+    }
     if (tab === 'scripts') return renderScripts();
     if (tab === 'about') return renderAbout();
     const sec = [...SEED_SECTIONS, ...OPTION_SECTIONS].find(s => s.id === tab);
@@ -3191,6 +3280,7 @@ function App() {
 
           <div class="nav-group">OPTIONS & FUN</div>
           {OPTION_SECTIONS.map(s => renderTabItem(s.id, s.label, sectionCounts.get(s.id)))}
+          {renderTabItem('music', 'Music', musicPrefs.enabled ? {changed: 1, random: 0} : undefined)}
 
           <div class="nav-group">ADVANCED</div>
           {renderTabItem('scripts', 'Scripts')}

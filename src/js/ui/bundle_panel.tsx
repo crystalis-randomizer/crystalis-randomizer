@@ -8,9 +8,11 @@ import {
   verifyRevealPassword,
 } from './bundle';
 import {
-  saveMusicLibraryAsset,
+  CuratedPool,
+  importMusicLibrary,
+  savePool,
   saveSpriteAsset,
-  StoredAsset,
+  StoredSprite,
 } from './assets';
 import { base64UrlToBytes, bytesToBase64Url, cloneGenerator } from './presets';
 
@@ -20,11 +22,11 @@ export interface BundlePanelProps {
   currentGen: ConfigGenerator;
   currentName: string;
   currentSeed: string;
-  musicPacks: StoredAsset[];
-  customSprites: StoredAsset[];
+  musicPools: CuratedPool[];
+  customSprites: StoredSprite[];
   onApplyImportedConfig: (gen: ConfigGenerator, name: string, seed?: string, hidden?: boolean) => void;
   onApplyImportedOptions: (opts: Config.OptionsGenerator, mode: ImportedOptionsMode) => void;
-  onAssetsChanged: (enableMusicPackIds?: string[], selectSpriteName?: string) => Promise<void>;
+  onAssetsChanged: (activatePoolId?: string, selectSpriteName?: string) => Promise<void>;
 }
 
 function downloadBytes(bytes: Uint8Array, filename: string): void {
@@ -43,40 +45,40 @@ export function BundlePanel({
   currentGen,
   currentName,
   currentSeed,
-  musicPacks,
+  musicPools,
   customSprites,
   onApplyImportedConfig,
   onApplyImportedOptions,
   onAssetsChanged,
 }: BundlePanelProps) {
-  // Export state
   const [expName, setExpName] = useState('');
   const [expIncludeConfig, setExpIncludeConfig] = useState(true);
   const [expIncludeSeed, setExpIncludeSeed] = useState(false);
   const [expIncludeOptions, setExpIncludeOptions] = useState(false);
   const [expHidden, setExpHidden] = useState(false);
   const [expPassword, setExpPassword] = useState('');
-  const [expMusicIds, setExpMusicIds] = useState<string[]>([]);
+  const [expPoolIds, setExpPoolIds] = useState<string[]>([]);
   const [expSpriteIds, setExpSpriteIds] = useState<string[]>([]);
   const [expStatus, setExpStatus] = useState('');
 
-  // Import state
   const [pending, setPending] = useState<UnpackedCryrBundle | null>(null);
   const [impApplyConfig, setImpApplyConfig] = useState(true);
   const [impOptionsMode, setImpOptionsMode] = useState<ImportedOptionsMode>('ignore');
+  const [impPoolIdxs, setImpPoolIdxs] = useState<number[]>([]);
   const [impMusicIds, setImpMusicIds] = useState<string[]>([]);
   const [impSpriteIds, setImpSpriteIds] = useState<string[]>([]);
   const [impStatus, setImpStatus] = useState('');
   const [impError, setImpError] = useState('');
 
-  // Pack/Unpack inspector state
   const [inspBundle, setInspBundle] = useState<UnpackedCryrBundle | null>(null);
   const [inspPass, setInspPass] = useState('');
   const [inspJson, setInspJson] = useState('');
   const [inspError, setInspError] = useState('');
 
-  const toggleId = (list: string[], id: string, checked: boolean) =>
+  const toggleStr = (list: string[], id: string, checked: boolean) =>
     checked ? [...new Set([...list, id])] : list.filter(x => x !== id);
+  const toggleNum = (list: number[], idx: number, checked: boolean) =>
+    checked ? [...new Set([...list, idx])] : list.filter(x => x !== idx);
 
   const handleExport = async () => {
     setExpStatus('');
@@ -87,9 +89,9 @@ export function BundlePanel({
       seedGen.options = undefined;
       if (expHidden) seedGen.hideConfig = true;
 
-      const selectedMusic = musicPacks
-        .filter(p => expMusicIds.includes(p.id))
-        .map(p => ({id: p.id, name: p.name, json5: p.text}));
+      const selectedPools = musicPools
+        .filter(p => expPoolIds.includes(p.id))
+        .map(p => ({name: p.name, description: p.description, entries: p.entries}));
       const selectedSprites = customSprites
         .filter(s => expSpriteIds.includes(s.id))
         .map(s => ({id: s.id, name: s.name, nss: s.text}));
@@ -101,7 +103,7 @@ export function BundlePanel({
           seed: expIncludeSeed ? currentSeed : undefined,
           config: expIncludeConfig ? bytesToBase64Url(seedGen.toBinary()) : undefined,
           options: expIncludeOptions && optsGen ? bytesToBase64Url(optsGen.toBinary()) : undefined,
-          musicPacks: selectedMusic.length ? selectedMusic : undefined,
+          curatedPools: selectedPools.length ? selectedPools : undefined,
           sprites: selectedSprites.length ? selectedSprites : undefined,
         },
         {
@@ -128,6 +130,7 @@ export function BundlePanel({
       setPending(unpacked);
       setImpApplyConfig(Boolean(unpacked.payload.config));
       setImpOptionsMode('ignore');
+      setImpPoolIdxs((unpacked.payload.curatedPools || []).map((_, i) => i));
       setImpMusicIds((unpacked.payload.musicPacks || []).map(p => p.id));
       setImpSpriteIds((unpacked.payload.sprites || []).map(s => s.id));
     } catch (e: any) {
@@ -150,11 +153,24 @@ export function BundlePanel({
         const opts = Config.OptionsGenerator.fromBinary(base64UrlToBytes(p.options));
         onApplyImportedOptions(opts, impOptionsMode);
       }
-      const savedMusicIds: string[] = [];
+      let firstPoolId: string | undefined;
+      for (let i = 0; i < (p.curatedPools || []).length; i++) {
+        if (!impPoolIdxs.includes(i)) continue;
+        const cp = p.curatedPools![i];
+        const now = Date.now();
+        const saved = await savePool({
+          id: `pool-${now}-${i}`,
+          name: cp.name,
+          description: cp.description,
+          entries: cp.entries,
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!firstPoolId) firstPoolId = saved.id;
+      }
       for (const mp of p.musicPacks || []) {
         if (!impMusicIds.includes(mp.id)) continue;
-        const saved = await saveMusicLibraryAsset(mp.name, mp.json5);
-        savedMusicIds.push(saved.id);
+        await importMusicLibrary(mp.name, mp.json5);
       }
       let firstSpriteName: string | undefined;
       for (const sp of p.sprites || []) {
@@ -162,11 +178,8 @@ export function BundlePanel({
         await saveSpriteAsset(sp.name, sp.nss);
         if (!firstSpriteName) firstSpriteName = sp.name;
       }
-      if (savedMusicIds.length || firstSpriteName) {
-        await onAssetsChanged(
-          savedMusicIds.length ? savedMusicIds : undefined,
-          firstSpriteName,
-        );
+      if (firstPoolId || firstSpriteName || impMusicIds.length > 0) {
+        await onAssetsChanged(firstPoolId, firstSpriteName);
       }
       setImpStatus(`Imported '${p.name || 'Pack'}' successfully.`);
       setPending(null);
@@ -225,7 +238,7 @@ export function BundlePanel({
       <h3>Shareable Pack Bundles (<code>.cryr</code>)</h3>
       <div class="panel" style="display:flex; flex-direction:column; gap:10px;">
         <div class="muted">
-          Bundle any combination of config, optional preferences, custom music packs, and custom sprites into one compact binary file.
+          Bundle any combination of config, optional preferences, curated music pools (by hash), and custom sprites into one compact binary file.
         </div>
 
         <div class="row" style="flex-wrap:wrap; gap:8px;">
@@ -263,16 +276,16 @@ export function BundlePanel({
           )}
         </div>
 
-        {(musicPacks.length > 0 || customSprites.length > 0) && (
+        {(musicPools.length > 0 || customSprites.length > 0) && (
           <div class="row" style="flex-wrap:wrap; gap:10px;">
-            {musicPacks.map(mp => (
+            {musicPools.map(mp => (
               <label key={mp.id} style="cursor:pointer; display:flex; align-items:center;">
                 <input
                   type="checkbox"
-                  checked={expMusicIds.includes(mp.id)}
-                  onChange={(e: any) => setExpMusicIds(toggleId(expMusicIds, mp.id, Boolean(e.currentTarget.checked)))}
+                  checked={expPoolIds.includes(mp.id)}
+                  onChange={(e: any) => setExpPoolIds(toggleStr(expPoolIds, mp.id, Boolean(e.currentTarget.checked)))}
                 />
-                <span>🎵 {mp.name}</span>
+                <span>🎵 Pool: {mp.name} ({mp.entries.length})</span>
               </label>
             ))}
             {customSprites.map(sp => (
@@ -280,7 +293,7 @@ export function BundlePanel({
                 <input
                   type="checkbox"
                   checked={expSpriteIds.includes(sp.id)}
-                  onChange={(e: any) => setExpSpriteIds(toggleId(expSpriteIds, sp.id, Boolean(e.currentTarget.checked)))}
+                  onChange={(e: any) => setExpSpriteIds(toggleStr(expSpriteIds, sp.id, Boolean(e.currentTarget.checked)))}
                 />
                 <span>🎨 {sp.name}</span>
               </label>
@@ -334,14 +347,24 @@ export function BundlePanel({
                   </select>
                 </div>
               )}
+              {(pending.payload.curatedPools || []).map((cp, i) => (
+                <label key={i} style="cursor:pointer; display:flex; align-items:center;">
+                  <input
+                    type="checkbox"
+                    checked={impPoolIdxs.includes(i)}
+                    onChange={(e: any) => setImpPoolIdxs(toggleNum(impPoolIdxs, i, Boolean(e.currentTarget.checked)))}
+                  />
+                  <span>Save &amp; activate curated music pool: <strong>{cp.name}</strong> ({cp.entries.length} tracks)</span>
+                </label>
+              ))}
               {(pending.payload.musicPacks || []).map(mp => (
                 <label key={mp.id} style="cursor:pointer; display:flex; align-items:center;">
                   <input
                     type="checkbox"
                     checked={impMusicIds.includes(mp.id)}
-                    onChange={(e: any) => setImpMusicIds(toggleId(impMusicIds, mp.id, Boolean(e.currentTarget.checked)))}
+                    onChange={(e: any) => setImpMusicIds(toggleStr(impMusicIds, mp.id, Boolean(e.currentTarget.checked)))}
                   />
-                  <span>Save & enable music pack: <strong>{mp.name}</strong></span>
+                  <span>Merge music library: <strong>{mp.name}</strong></span>
                 </label>
               ))}
               {(pending.payload.sprites || []).map(sp => (
@@ -349,9 +372,9 @@ export function BundlePanel({
                   <input
                     type="checkbox"
                     checked={impSpriteIds.includes(sp.id)}
-                    onChange={(e: any) => setImpSpriteIds(toggleId(impSpriteIds, sp.id, Boolean(e.currentTarget.checked)))}
+                    onChange={(e: any) => setImpSpriteIds(toggleStr(impSpriteIds, sp.id, Boolean(e.currentTarget.checked)))}
                   />
-                  <span>Save & select custom sprite: <strong>{sp.name}</strong></span>
+                  <span>Save &amp; select custom sprite: <strong>{sp.name}</strong></span>
                 </label>
               ))}
             </div>

@@ -22,6 +22,7 @@ export function SearchableSelect(props: {
   clearOnSelect?: boolean;
   minWidth?: number;
   maxVisible?: number;
+  compact?: boolean;
 }) {
   const {
     options,
@@ -32,6 +33,7 @@ export function SearchableSelect(props: {
     clearOnSelect = false,
     minWidth = 180,
     maxVisible = 80,
+    compact = false,
   } = props;
 
   const selected = useMemo(
@@ -41,18 +43,45 @@ export function SearchableSelect(props: {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
+  const [menuRect, setMenuRect] = useState<{left: number; top: number; width: number; maxHeight: number; flipUp: boolean} | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const updateMenuRect = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - r.bottom - 8;
+    const spaceAbove = r.top - 8;
+    const flipUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(100, Math.min(260, flipUp ? spaceAbove : spaceBelow));
+    setMenuRect({
+      left: r.left,
+      top: flipUp ? r.top : r.bottom,
+      width: Math.max(r.width, minWidth),
+      maxHeight,
+      flipUp,
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
+    updateMenuRect();
     const onDocDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
         setQuery('');
       }
     };
+    const onReposition = () => updateMenuRect();
     document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
+    window.addEventListener('resize', onReposition);
+    window.addEventListener('scroll', onReposition, true);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('resize', onReposition);
+      window.removeEventListener('scroll', onReposition, true);
+    };
   }, [open]);
 
   const filtered = useMemo(() => {
@@ -83,6 +112,7 @@ export function SearchableSelect(props: {
   const displayValue = open
     ? query
     : (clearOnSelect ? '' : (selected?.label ?? ''));
+  const fontSize = compact ? '11px' : '12px';
 
   return (
     <div
@@ -90,11 +120,12 @@ export function SearchableSelect(props: {
       style={`position:relative; display:inline-block; min-width:${minWidth}px;`}
     >
       <input
+        ref={inputRef}
         type="text"
         disabled={disabled}
         value={displayValue}
         placeholder={open ? placeholder : (selected?.label || placeholder)}
-        style="width:100%; box-sizing:border-box; padding-right:20px;"
+        style={`width:100%; box-sizing:border-box; padding-right:20px; font-size:${fontSize};`}
         onFocus={() => {
           if (disabled) return;
           setOpen(true);
@@ -128,17 +159,21 @@ export function SearchableSelect(props: {
       >
         ▾
       </span>
-      {open && !disabled && (
+      {open && !disabled && menuRect && (
         <div
-          style="position:absolute; left:0; right:0; top:100%; z-index:90; max-height:240px; overflow-y:auto; background:#0d1220; border:1px solid #4d6288; box-shadow:0 4px 12px rgba(0,0,0,0.6);"
+          style={`position:fixed; left:${menuRect.left}px; ${
+            menuRect.flipUp
+              ? `bottom:${window.innerHeight - menuRect.top}px;`
+              : `top:${menuRect.top}px;`
+          } min-width:${menuRect.width}px; max-width:min(460px, 90vw); z-index:9999; max-height:${menuRect.maxHeight}px; overflow-y:auto; background:#0d1220; border:1px solid #4d6288; box-shadow:0 4px 14px rgba(0,0,0,0.75);`}
         >
           {filtered.length === 0 ? (
-            <div class="muted" style="padding:6px 8px; font-size:12px;">No matches</div>
+            <div class="muted" style={`padding:5px 8px; font-size:${fontSize};`}>No matches</div>
           ) : (
             filtered.map((opt, idx) => (
               <div
                 key={opt.value + ':' + idx}
-                style={`padding:4px 8px; cursor:pointer; font-size:13px; display:flex; justify-content:space-between; gap:8px; background:${
+                style={`padding:3px 8px; cursor:pointer; font-size:${fontSize}; line-height:1.3; display:flex; justify-content:space-between; align-items:baseline; gap:8px; background:${
                   idx === activeIdx ? '#24355a' : (opt.value === value ? '#182238' : 'transparent')
                 };`}
                 onMouseEnter={() => setActiveIdx(idx)}
@@ -147,8 +182,8 @@ export function SearchableSelect(props: {
                   pick(opt);
                 }}
               >
-                <span>{opt.label}</span>
-                {opt.sublabel && <span class="muted" style="font-size:11px;">{opt.sublabel}</span>}
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{opt.label}</span>
+                {opt.sublabel && <span class="muted" style="font-size:10px; white-space:nowrap;">{opt.sublabel}</span>}
               </div>
             ))
           )}

@@ -59,6 +59,11 @@ export function MusicTab({
   const [renamePoolVal, setRenamePoolVal] = useState('');
   const [importPoolInput, setImportPoolInput] = useState('');
   const [shareCodeOut, setShareCodeOut] = useState('');
+  const [poolSearch, setPoolSearch] = useState('');
+  const [poolFilterGame, setPoolFilterGame] = useState('');
+  const [poolFilterUse, setPoolFilterUse] = useState('');
+  const [poolFilterMember, setPoolFilterMember] = useState<'all' | 'selected' | 'unselected'>('all');
+  const [poolPage, setPoolPage] = useState(0);
 
   const updatePrefs = (patch: Partial<CustomMusicPrefs>) => {
     onChangePrefs({...prefs, ...patch});
@@ -114,14 +119,45 @@ export function MusicTab({
     })),
   ], [pools, enabledCount]);
 
-  const trackPickerOptions: SearchableOption[] = useMemo(() =>
-    tracks.map(t => ({
-      value: t.id,
-      label: t.title,
-      sublabel: [t.game, t.author].filter(Boolean).join(' · '),
-      searchText: `${t.title} ${t.game || ''} ${t.author || ''} ${t.uses.join(' ')} ${t.tags.join(' ')}`,
-    })),
-  [tracks]);
+  // Index of trackId -> entry indices in the currently edited curated pool
+  const poolEntryMap = useMemo(() => {
+    const m = new Map<string, number[]>();
+    if (!editPool) return m;
+    editPool.entries.forEach((e, idx) => {
+      const arr = m.get(e.trackId);
+      if (arr) arr.push(idx);
+      else m.set(e.trackId, [idx]);
+    });
+    return m;
+  }, [editPool]);
+
+  const missingPoolEntries = useMemo(() => {
+    if (!editPool) return [];
+    return editPool.entries
+      .map((e, idx) => ({entry: e, idx}))
+      .filter(({entry}) => !trackById.has(entry.trackId));
+  }, [editPool, trackById]);
+
+  const poolFilteredTracks = useMemo(() => {
+    const q = poolSearch.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    return tracks.filter(t => {
+      const inPool = poolEntryMap.has(t.id);
+      if (poolFilterMember === 'selected' && !inPool) return false;
+      if (poolFilterMember === 'unselected' && inPool) return false;
+      if (poolFilterGame && t.game !== poolFilterGame) return false;
+      if (poolFilterUse && !t.uses.includes(poolFilterUse)) return false;
+      if (terms.length > 0) {
+        const hay = `${t.title} ${t.game || ''} ${t.author || ''} ${t.tags.join(' ')} ${t.id}`.toLowerCase();
+        if (!terms.every(term => hay.includes(term))) return false;
+      }
+      return true;
+    });
+  }, [tracks, poolSearch, poolFilterGame, poolFilterUse, poolFilterMember, poolEntryMap]);
+
+  const poolTotalPages = Math.max(1, Math.ceil(poolFilteredTracks.length / PAGE_SIZE));
+  const safePoolPage = Math.min(poolPage, poolTotalPages - 1);
+  const poolPageTracks = poolFilteredTracks.slice(safePoolPage * PAGE_SIZE, (safePoolPage + 1) * PAGE_SIZE);
 
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -261,19 +297,37 @@ export function MusicTab({
     }
   };
 
-  const togglePoolEntryUse = async (pool: CuratedPool, idx: number, use: string) => {
-    const entry = pool.entries[idx];
-    const baseUses = entry.usesOverride ?? trackById.get(entry.trackId)?.uses ?? ['Dungeon'];
-    const has = baseUses.includes(use);
-    const nextUses = has ? baseUses.filter(x => x !== use) : [...baseUses, use];
-    if (nextUses.length === 0) return;
-    const nextEntries = pool.entries.map((e, i) => i === idx ? {...e, usesOverride: nextUses} : e);
+  const toggleTrackInPool = async (pool: CuratedPool, trackId: string) => {
+    const existing = poolEntryMap.get(trackId);
+    const nextEntries = existing && existing.length > 0
+      ? pool.entries.filter(e => e.trackId !== trackId)
+      : [...pool.entries, {trackId}];
     await savePool({...pool, entries: nextEntries});
     await onReloadMusic();
   };
 
-  const resetPoolEntryUses = async (pool: CuratedPool, idx: number) => {
-    const nextEntries = pool.entries.map((e, i) => i === idx ? {trackId: e.trackId} : e);
+  const removeFilteredFromPool = async (pool: CuratedPool, removeTracks: StoredTrack[]) => {
+    const remSet = new Set(removeTracks.map(t => t.id));
+    const nextEntries = pool.entries.filter(e => !remSet.has(e.trackId));
+    await savePool({...pool, entries: nextEntries});
+    await onReloadMusic();
+  };
+
+  const togglePoolTrackUse = async (pool: CuratedPool, trackId: string, use: string) => {
+    const idxs = poolEntryMap.get(trackId);
+    if (!idxs || idxs.length === 0) return;
+    const first = pool.entries[idxs[0]];
+    const baseUses = first.usesOverride ?? trackById.get(trackId)?.uses ?? ['Dungeon'];
+    const has = baseUses.includes(use);
+    const nextUses = has ? baseUses.filter(x => x !== use) : [...baseUses, use];
+    if (nextUses.length === 0) return;
+    const nextEntries = pool.entries.map(e => e.trackId === trackId ? {...e, usesOverride: nextUses} : e);
+    await savePool({...pool, entries: nextEntries});
+    await onReloadMusic();
+  };
+
+  const resetPoolTrackUses = async (pool: CuratedPool, trackId: string) => {
+    const nextEntries = pool.entries.map(e => e.trackId === trackId ? {trackId: e.trackId} : e);
     await savePool({...pool, entries: nextEntries});
     await onReloadMusic();
   };
@@ -435,14 +489,16 @@ export function MusicTab({
               value={filterUse}
               options={[{value: '', label: 'All Uses'}, ...ALL_USES.map(u => ({value: u, label: u}))]}
               onChange={v => { setFilterUse(v); setPage(0); }}
-              minWidth={130}
+              minWidth={120}
+              compact
             />
             {distinctGames.length > 0 && (
               <SearchableSelect
                 value={filterGame}
                 options={[{value: '', label: 'All Games/Groups'}, ...distinctGames.map(g => ({value: g, label: g}))]}
                 onChange={v => { setFilterGame(v); setPage(0); }}
-                minWidth={170}
+                minWidth={160}
+                compact
               />
             )}
             {sources.length > 0 && (
@@ -450,7 +506,8 @@ export function MusicTab({
                 value={filterSource}
                 options={[{value: '', label: 'All Sources'}, ...sources.map(s => ({value: s.id, label: s.name}))]}
                 onChange={v => { setFilterSource(v); setPage(0); }}
-                minWidth={160}
+                minWidth={150}
+                compact
               />
             )}
             <select
@@ -699,102 +756,153 @@ export function MusicTab({
                 <textarea rows={2} style="width:100%; font-family:monospace; font-size:11px;" readOnly value={shareCodeOut} />
               )}
 
-              {/* Add track / game by autocomplete */}
-              <div class="row" style="flex-wrap:wrap; gap:8px; align-items:center;">
-                <span class="muted">Add Track:</span>
+              {/* Inline filterable multi-select track browser for this curated pool */}
+              <div class="row" style="flex-wrap:wrap; gap:6px; align-items:center;">
+                <input
+                  type="text"
+                  size={24}
+                  placeholder="Filter tracks by title, game, composer..."
+                  value={poolSearch}
+                  onInput={(e: any) => { setPoolSearch(String(e.currentTarget.value)); setPoolPage(0); }}
+                />
+                <div class="row" style="gap:3px;">
+                  {(['all', 'selected', 'unselected'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      class={poolFilterMember === mode ? 'mini primary' : 'mini'}
+                      onClick={() => { setPoolFilterMember(mode); setPoolPage(0); }}
+                    >
+                      {mode === 'all' ? 'All' : mode === 'selected' ? `Selected (${poolEntryMap.size})` : 'Not in Pool'}
+                    </button>
+                  ))}
+                </div>
                 <SearchableSelect
-                  value=""
-                  clearOnSelect
-                  placeholder="Type track, game, or composer..."
-                  options={trackPickerOptions}
-                  onChange={id => {
-                    const t = trackById.get(id);
-                    if (t) handleAddToPool(editPool, [t]);
-                  }}
-                  minWidth={280}
+                  compact
+                  value={poolFilterUse}
+                  options={[{value: '', label: 'All Uses'}, ...ALL_USES.map(u => ({value: u, label: u}))]}
+                  onChange={v => { setPoolFilterUse(v); setPoolPage(0); }}
+                  minWidth={120}
                 />
                 {distinctGames.length > 0 && (
-                  <>
-                    <span class="muted">Add Game/Group:</span>
-                    <SearchableSelect
-                      value=""
-                      clearOnSelect
-                      placeholder="Type game/group name..."
-                      options={distinctGames.map(g => ({
-                        value: g,
-                        label: g,
-                        sublabel: `${tracks.filter(t => t.game === g).length} tracks`,
-                      }))}
-                      onChange={g => handleAddToPool(editPool, tracks.filter(t => t.game === g))}
-                      minWidth={220}
-                    />
-                  </>
+                  <SearchableSelect
+                    compact
+                    value={poolFilterGame}
+                    options={[{value: '', label: 'All Games/Groups'}, ...distinctGames.map(g => ({value: g, label: g}))]}
+                    onChange={v => { setPoolFilterGame(v); setPoolPage(0); }}
+                    minWidth={160}
+                  />
                 )}
               </div>
 
-              {/* Pool entries */}
-              {editPool.entries.length === 0 ? (
-                <div class="muted">This pool is empty. Add individual tracks or entire games above, or from the Track Library view.</div>
+              <div class="row" style="flex-wrap:wrap; justify-content:space-between; gap:6px; align-items:center; border-bottom:1px solid #334; padding-bottom:6px;">
+                <div class="row" style="gap:6px; align-items:center;">
+                  <span class="muted">Showing {poolFilteredTracks.length} / {tracks.length}</span>
+                  <button
+                    type="button"
+                    class="mini"
+                    onClick={() => handleAddToPool(editPool, poolFilteredTracks.filter(t => !poolEntryMap.has(t.id)))}
+                  >
+                    + Add All Filtered
+                  </button>
+                  <button
+                    type="button"
+                    class="mini danger"
+                    onClick={() => removeFilteredFromPool(editPool, poolFilteredTracks)}
+                  >
+                    − Remove Filtered
+                  </button>
+                </div>
+                <div class="row" style="gap:6px; align-items:center;">
+                  <button type="button" class="mini" disabled={safePoolPage <= 0} onClick={() => setPoolPage(p => Math.max(0, p - 1))}>◀</button>
+                  <span class="muted">Page {safePoolPage + 1} / {poolTotalPages}</span>
+                  <button type="button" class="mini" disabled={safePoolPage + 1 >= poolTotalPages} onClick={() => setPoolPage(p => Math.min(poolTotalPages - 1, p + 1))}>▶</button>
+                </div>
+              </div>
+
+              {missingPoolEntries.length > 0 && (
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  {missingPoolEntries.map(({entry, idx}) => (
+                    <div key={`missing-${idx}`} class="row" style="justify-content:space-between; padding:3px 6px; border:1px solid #633; background:#1e1214; font-size:12px;">
+                      <span class="warn">Missing track (hash {entry.trackId}) — import source library</span>
+                      <button type="button" class="mini danger" onClick={() => removePoolEntry(editPool, idx)}>✕</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {poolPageTracks.length === 0 ? (
+                <div class="muted" style="padding:8px;">
+                  {tracks.length === 0 ? 'Import a music library above first.' : 'No tracks match your filter.'}
+                </div>
               ) : (
-                <div style="display:flex; flex-direction:column; gap:4px; max-height:420px; overflow-y:auto;">
-                  {editPool.entries.map((entry, idx) => {
-                    const t = trackById.get(entry.trackId);
-                    const effUses = entry.usesOverride ?? t?.uses ?? ['Dungeon'];
-                    const hasOverride = Boolean(entry.usesOverride?.length);
+                <div style="display:flex; flex-direction:column; gap:3px; max-height:420px; overflow-y:auto;">
+                  {poolPageTracks.map(t => {
+                    const idxs = poolEntryMap.get(t.id);
+                    const count = idxs?.length ?? 0;
+                    const inPool = count > 0;
+                    const firstEntry = inPool ? editPool.entries[idxs![0]] : undefined;
+                    const hasOverride = Boolean(firstEntry?.usesOverride?.length);
+                    const effUses = firstEntry?.usesOverride ?? t.uses;
                     return (
                       <div
-                        key={`${entry.trackId}:${idx}`}
-                        style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px; border:1px solid #26314a; background:#121826;"
+                        key={t.id}
+                        style={`display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:3px 6px; border:1px solid ${inPool ? '#4973a8' : '#26314a'}; background:${inPool ? '#152236' : '#101521'}; font-size:12px;`}
                       >
-                        <div>
-                          {t ? (
-                            <>
-                              <strong>{t.title}</strong>
-                              {(t.game || t.author) && (
-                                <span class="muted" style="margin-left:6px; font-size:11px;">
-                                  {[t.game, t.author].filter(Boolean).join(' · ')}
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <span class="warn">Missing track (hash {entry.trackId}) — import source library</span>
-                          )}
-                        </div>
-                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:3px;">
-                          {ALL_USES.map(u => {
-                            const on = effUses.includes(u);
-                            return (
+                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; flex:1; min-width:200px;">
+                          <input
+                            type="checkbox"
+                            checked={inPool}
+                            onChange={() => toggleTrackInPool(editPool, t.id)}
+                          />
+                          <span>
+                            <strong>{t.title}</strong>
+                            {count > 1 && <span class="badge" style="margin-left:5px;">×{count}</span>}
+                            {(t.game || t.author) && (
+                              <span class="muted" style="margin-left:6px; font-size:11px;">
+                                {[t.game, t.author].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                          </span>
+                        </label>
+
+                        {inPool && (
+                          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:3px;">
+                            {ALL_USES.map(u => {
+                              const on = effUses.includes(u);
+                              return (
+                                <button
+                                  key={u}
+                                  type="button"
+                                  class="mini"
+                                  style={`padding:1px 4px; font-size:10px; ${on ? (hasOverride ? 'background:#6b4c1e; border-color:#d49b38; color:#fff;' : 'background:#28466e; border-color:#5886c4; color:#fff;') : 'opacity:0.4;'}`}
+                                  onClick={() => togglePoolTrackUse(editPool, t.id, u)}
+                                  title={hasOverride ? `Override '${u}' in this pool` : `Click to override uses in this pool`}
+                                >
+                                  {u}
+                                </button>
+                              );
+                            })}
+                            {hasOverride && (
                               <button
-                                key={u}
                                 type="button"
                                 class="mini"
-                                style={`padding:1px 4px; font-size:10px; ${on ? (hasOverride ? 'background:#6b4c1e; border-color:#d49b38; color:#fff;' : 'background:#28466e; border-color:#5886c4; color:#fff;') : 'opacity:0.4;'}`}
-                                onClick={() => togglePoolEntryUse(editPool, idx, u)}
-                                title={hasOverride ? `Override '${u}' in this pool` : `Click to override uses in this pool`}
+                                title="Reset to track's default usages"
+                                onClick={() => resetPoolTrackUses(editPool, t.id)}
                               >
-                                {u}
+                                ↺
                               </button>
-                            );
-                          })}
-                          {hasOverride && (
+                            )}
                             <button
                               type="button"
                               class="mini"
-                              title="Reset to track's default usages"
-                              onClick={() => resetPoolEntryUses(editPool, idx)}
+                              title="Add an extra weighted copy of this track to the pool"
+                              onClick={() => handleAddToPool(editPool, [t])}
                             >
-                              ↺
+                              +1
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            class="mini danger"
-                            onClick={() => removePoolEntry(editPool, idx)}
-                            title="Remove from pool"
-                          >
-                            ✕
-                          </button>
-                        </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}

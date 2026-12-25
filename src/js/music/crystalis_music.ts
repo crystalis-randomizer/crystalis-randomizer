@@ -161,8 +161,12 @@ export interface CrystalisMusicPlan {
 export interface SelectMusicOptions {
   includeDiverse?: boolean;
   includeUnsafe?: boolean;
-  /** Keep Shyron on its own unique Town song (default true, randomized together as one town). */
-  randomizeShyron?: boolean;
+  /**
+   * When true (default), reassigns each REGION_INFOS region and boss independently
+   * across slots in its usage category. When false, performs pure track-for-track
+   * replacement (maps keep their vanilla BGM slot assignments).
+   */
+  shuffleRegions?: boolean;
 }
 
 export function selectCrystalisSongs(
@@ -172,7 +176,7 @@ export function selectCrystalisSongs(
 ): CrystalisMusicPlan {
   const includeDiverse = opts.includeDiverse ?? false;
   const includeUnsafe = opts.includeUnsafe ?? false;
-  const randomizeShyron = opts.randomizeShyron ?? true;
+  const shuffleRegions = opts.shuffleRegions ?? true;
 
   // Filter pool
   const pool = allSongs.filter(s =>
@@ -216,33 +220,33 @@ export function selectCrystalisSongs(
     }
   }
 
-  // Assign regions to song indices in their usage bucket
+  // Assign regions to song indices in their usage bucket (skipped when shuffleRegions is false)
   const regionSongs = new Map<number, number>();
-  const regionsByUsage = new Map<string, number[]>();
-  for (const usage of Object.keys(USES_SONG_INDICES)) regionsByUsage.set(usage, []);
-  for (let rIdx = 0; rIdx < REGION_INFOS.length; rIdx++) {
-    const r = REGION_INFOS[rIdx];
-    if (r.name === 'Shyron' && !randomizeShyron) continue;
-    regionsByUsage.get(r.usage)?.push(rIdx);
-  }
-  for (const [usage, rIdcs] of regionsByUsage.entries()) {
-    if (rIdcs.length === 0) continue;
-    // Only pick from slots that actually got a song assigned
-    const availSlots = USES_SONG_INDICES[usage].filter(idx => songMap.has(idx));
-    if (availSlots.length === 0) continue;
-    const reps = Math.max(1, Math.ceil(rIdcs.length / availSlots.length));
-    const bag: number[] = [];
-    for (let r = 0; r < reps; r++) bag.push(...availSlots);
-    random.shuffle(bag);
-    for (let i = 0; i < rIdcs.length; i++) {
-      regionSongs.set(rIdcs[i], bag[i]);
+  if (shuffleRegions) {
+    const regionsByUsage = new Map<string, number[]>();
+    for (const usage of Object.keys(USES_SONG_INDICES)) regionsByUsage.set(usage, []);
+    for (let rIdx = 0; rIdx < REGION_INFOS.length; rIdx++) {
+      regionsByUsage.get(REGION_INFOS[rIdx].usage)?.push(rIdx);
+    }
+    for (const [usage, rIdcs] of regionsByUsage.entries()) {
+      if (rIdcs.length === 0) continue;
+      // Only pick from slots that actually got a song assigned
+      const availSlots = USES_SONG_INDICES[usage].filter(idx => songMap.has(idx));
+      if (availSlots.length === 0) continue;
+      const reps = Math.max(1, Math.ceil(rIdcs.length / availSlots.length));
+      const bag: number[] = [];
+      for (let r = 0; r < reps; r++) bag.push(...availSlots);
+      random.shuffle(bag);
+      for (let i = 0; i < rIdcs.length; i++) {
+        regionSongs.set(rIdcs[i], bag[i]);
+      }
     }
   }
 
   // Assign boss songs (skip slot 0 = Final Confrontation, matching CrystalisImporter.cs)
   const bossSlots = USES_SONG_INDICES.Boss.slice(1).filter(idx => songMap.has(idx));
   const bossSongs: number[] = [];
-  if (bossSlots.length > 0) {
+  if (shuffleRegions && bossSlots.length > 0) {
     const reps = Math.max(1, Math.ceil(BOSS_MUSIC_COUNT / bossSlots.length));
     const bag: number[] = [];
     for (let r = 0; r < reps; r++) bag.push(...bossSlots);

@@ -16,8 +16,11 @@ import {Random} from './random';
 import {validateVanillaRom} from './rom';
 import {FieldControl, FieldDoc, formatFieldValue, getFieldDefault, SearchableSelect} from './ui/controls';
 import {
+  ALL_TRACKS_POOL_ID,
+  BUILTIN_CRYSTALIS_POOL_ID,
   CuratedPool,
   CustomMusicPrefs,
+  decodePoolCode,
   DEFAULT_PINNED_SPRITES,
   deleteSpriteAsset,
   ImportSource,
@@ -31,6 +34,7 @@ import {
   resolveMusicSongsForShuffle,
   saveMusicPrefs,
   savePinnedSprites,
+  savePool,
   saveSpriteAsset,
   StoredSprite,
   StoredTrack,
@@ -776,9 +780,23 @@ function App() {
     }
   };
 
-  // Load built-in sprites (Simea, Mesia) + IndexedDB custom sprites & music packs
+  // Load built-in sprites (Simea, Mesia) + IndexedDB custom sprites & music packs,
+  // and auto-import any #mpool=... hash URL on load.
   useEffect(() => {
-    reloadAssets();
+    (async () => {
+      const mPool = /[#&]mpool=([^&]+)/.exec(window.location.hash);
+      if (mPool) {
+        try {
+          const pool = decodePoolCode(decodeURIComponent(mPool[1]));
+          await savePool(pool);
+          setTab('music');
+          setStatusMsg(`Imported shared music pool '${pool.name}' (${pool.entries.length} entries)!`);
+        } catch (e: any) {
+          setErrorMsg(`Failed to import shared music pool: ${e?.message || e}`);
+        }
+      }
+      await reloadAssets();
+    })();
   }, []);
 
   const updateLocal = (mutator: (draft: ConfigGenerator) => void) => {
@@ -1016,16 +1034,19 @@ function App() {
         // Fallback to default sprite
       }
       let customMusicCfg: patch.CustomMusicConfig | undefined;
-      if (musicPrefs.enabled) {
-        const {songs} = await resolveMusicSongsForShuffle(musicPrefs);
-        customMusicCfg = {
-          enabled: true,
-          songs,
-          includeBuiltin: musicPrefs.includeBuiltin,
-          includeDiverse: musicPrefs.includeDiverse,
-          includeUnsafe: musicPrefs.includeUnsafe,
-          randomizeShyron: musicPrefs.randomizeShyron,
-        };
+      const randMusicVal = getSectionObj(gen, 'fun').randomizeMusic;
+      const musicPoolActive = musicPrefs.activePoolId !== BUILTIN_CRYSTALIS_POOL_ID;
+      if (musicPoolActive && (randMusicVal === true || randMusicVal instanceof Script)) {
+        const {songs, isVanillaOnly} = await resolveMusicSongsForShuffle(musicPrefs);
+        if (!isVanillaOnly && songs.length > 0) {
+          customMusicCfg = {
+            enabled: true,
+            songs,
+            includeBuiltin: false,
+            includeDiverse: musicPrefs.includeDiverse,
+            includeUnsafe: musicPrefs.includeUnsafe,
+          };
+        }
       }
       let tasks = 1;
       let completed = 0;
@@ -1547,7 +1568,7 @@ function App() {
         />
       );
       if (!lockable) return control;
-      return (
+      const lockRow = (
         <div key={f.name} style="display:flex; align-items:flex-start; gap:6px;">
           <div style="flex:1; min-width:0;">{control}</div>
           <button
@@ -1567,6 +1588,50 @@ function App() {
           </button>
         </div>
       );
+      if (key === 'fun' && f.name === 'randomizeMusic') {
+        const randVal = obj.randomizeMusic;
+        const showPoolPicker = randVal === true || randVal instanceof Script;
+        if (!showPoolPicker) return lockRow;
+        const enabledTrackCount = musicTracks.filter(t => t.enabled).length;
+        const customPools = musicPools.filter(p => !p.builtin);
+        return (
+          <div key={f.name} class="field-group">
+            {lockRow}
+            <div class="field-row dependent-field" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <div class="field-label" style="display:flex; align-items:center; gap:6px;">
+                <span class="dep-arrow">└</span>
+                <span>Music Pool</span>
+                {randVal instanceof Script && <span class="muted" style="font-size:11px;">(if Randomize Music)</span>}
+              </div>
+              <div class="field-control" style="display:flex; align-items:center; gap:6px;">
+                <SearchableSelect
+                  value={musicPrefs.activePoolId}
+                  options={[
+                    {value: BUILTIN_CRYSTALIS_POOL_ID, label: 'Crystalis', sublabel: 'vanilla'},
+                    {value: ALL_TRACKS_POOL_ID, label: 'All Tracks', sublabel: `${enabledTrackCount} enabled`},
+                    ...customPools.map(p => ({
+                      value: p.id,
+                      label: p.name,
+                      sublabel: `${p.entries.length} tracks`,
+                    })),
+                  ]}
+                  onChange={v => updateMusicPrefs({...musicPrefs, activePoolId: v || BUILTIN_CRYSTALIS_POOL_ID})}
+                  minWidth={200}
+                />
+                <button
+                  type="button"
+                  class="mini"
+                  title="Manage Music Library & Curated Pools (Advanced)"
+                  onClick={() => setTab('music')}
+                >
+                  Library →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+      return lockRow;
     };
 
     // Group each parent field with any visible dependent child fields so sub-options
@@ -1881,79 +1946,6 @@ function App() {
                           e.currentTarget.value = '';
                         }}
                       />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div style="margin-top: 16px;">
-                <div class="row" style="justify-content:space-between; align-items:center;">
-                  <h3 style="margin:0;">Custom Music</h3>
-                  <button type="button" class="mini" onClick={() => setTab('music')}>
-                    Manage Music Library &amp; Pools →
-                  </button>
-                </div>
-                <div class="panel" style="margin-top:6px; display:flex; flex-direction:column; gap:10px;">
-                  <div class="row" style="flex-wrap:wrap; gap:12px; align-items:center;">
-                    <label style="cursor:pointer; display:flex; align-items:center;">
-                      <input
-                        type="checkbox"
-                        checked={musicPrefs.enabled}
-                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, enabled: Boolean(e.currentTarget.checked)})}
-                      />
-                      <span><strong>Enable Custom Music Engine</strong></span>
-                    </label>
-                    <span class="muted">Pool:</span>
-                    <SearchableSelect
-                      value={musicPrefs.activePoolId || ''}
-                      options={[
-                        {
-                          value: '',
-                          label: `All Enabled Tracks (${musicTracks.filter(t => t.enabled).length}/${musicTracks.length})`,
-                        },
-                        ...musicPools.map(p => ({
-                          value: p.id,
-                          label: p.name,
-                          sublabel: `${p.entries.length} tracks`,
-                        })),
-                      ]}
-                      onChange={v => updateMusicPrefs({...musicPrefs, activePoolId: v || null})}
-                      minWidth={230}
-                    />
-                    <span class="muted">(Tracklist appears in Spoiler Log)</span>
-                  </div>
-                  <div class="row" style="flex-wrap:wrap; gap:12px;">
-                    <label style="cursor:pointer; display:flex; align-items:center;">
-                      <input
-                        type="checkbox"
-                        checked={musicPrefs.includeBuiltin}
-                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, includeBuiltin: Boolean(e.currentTarget.checked)})}
-                      />
-                      <span>Include Built-in Tracks</span>
-                    </label>
-                    <label style="cursor:pointer; display:flex; align-items:center;">
-                      <input
-                        type="checkbox"
-                        checked={musicPrefs.includeDiverse}
-                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, includeDiverse: Boolean(e.currentTarget.checked)})}
-                      />
-                      <span>Include Diverse</span>
-                    </label>
-                    <label style="cursor:pointer; display:flex; align-items:center;">
-                      <input
-                        type="checkbox"
-                        checked={musicPrefs.includeUnsafe}
-                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, includeUnsafe: Boolean(e.currentTarget.checked)})}
-                      />
-                      <span>Include Unsafe</span>
-                    </label>
-                    <label style="cursor:pointer; display:flex; align-items:center;">
-                      <input
-                        type="checkbox"
-                        checked={musicPrefs.randomizeShyron}
-                        onChange={(e: any) => updateMusicPrefs({...musicPrefs, randomizeShyron: Boolean(e.currentTarget.checked)})}
-                      />
-                      <span>Randomize Shyron (as one town)</span>
                     </label>
                   </div>
                 </div>
@@ -2409,7 +2401,6 @@ function App() {
             if (activatePoolId) {
               updateMusicPrefs({
                 ...musicPrefs,
-                enabled: true,
                 activePoolId: activatePoolId,
               });
             }
@@ -3229,13 +3220,15 @@ function App() {
     if (tab === 'music') {
       return (
         <MusicTab
+          prefs={musicPrefs}
           tracks={musicTracks}
           sources={musicSources}
           pools={musicPools}
+          onChangePrefs={updateMusicPrefs}
           onReloadMusic={reloadAssets}
           onPoolDeleted={poolId => {
             if (musicPrefs.activePoolId === poolId) {
-              updateMusicPrefs({...musicPrefs, activePoolId: null});
+              updateMusicPrefs({...musicPrefs, activePoolId: BUILTIN_CRYSTALIS_POOL_ID});
             }
           }}
         />

@@ -287,7 +287,8 @@ export interface CustomMusicConfig {
   readonly includeBuiltin?: boolean;
   readonly includeDiverse?: boolean;
   readonly includeUnsafe?: boolean;
-  readonly randomizeShyron?: boolean;
+  /** Defaults to config.fun.randomizeMusic (false = track-for-track replacement). */
+  readonly shuffleRegions?: boolean;
 }
 
 export async function shuffle(rom: Uint8Array,
@@ -822,7 +823,7 @@ async function shuffleInternal(rom: Uint8Array,
       const plan = selectCrystalisSongs(customMusicPool, musicRng.child(), {
         includeDiverse: customMusic!.includeDiverse ?? false,
         includeUnsafe: customMusic!.includeUnsafe ?? false,
-        randomizeShyron: customMusic!.randomizeShyron ?? true,
+        shuffleRegions: customMusic!.shuffleRegions ?? Boolean(config.fun.randomizeMusic),
       });
       const customMusicAsm =
         customMusicFreeDecls.join('\n') + '\n' +

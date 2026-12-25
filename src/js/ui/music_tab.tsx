@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'preact/hooks';
 import {
   CuratedPool,
+  CustomMusicPrefs,
   decodePoolCode,
   deleteImportSource,
   deletePool,
   deleteTracks,
   encodePoolCode,
+  encodePoolUrl,
+  exportPoolAsCryrBundle,
   importMusicLibrary,
   importMusicLibraryFromUrl,
   ImportSource,
@@ -20,17 +23,21 @@ const ALL_USES = Object.keys(USES_SONG_INDICES);
 const PAGE_SIZE = 50;
 
 export interface MusicTabProps {
+  prefs: CustomMusicPrefs;
   tracks: StoredTrack[];
   sources: ImportSource[];
   pools: CuratedPool[];
+  onChangePrefs: (next: CustomMusicPrefs) => void;
   onReloadMusic: () => Promise<void>;
   onPoolDeleted?: (poolId: string) => void;
 }
 
 export function MusicTab({
+  prefs,
   tracks,
   sources,
   pools,
+  onChangePrefs,
   onReloadMusic,
   onPoolDeleted,
 }: MusicTabProps) {
@@ -50,8 +57,8 @@ export function MusicTab({
   const [filterSafe, setFilterSafe] = useState<'all' | 'safe' | 'unsafe'>('all');
   const [page, setPage] = useState(0);
 
-  // Curated pool editing state
-  const [editPoolId, setEditPoolId] = useState<string>(() => pools[0]?.id || '');
+  // Curated pool editing state (prefer first custom pool if any, else built-in)
+  const [editPoolId, setEditPoolId] = useState<string>(() => pools.find(p => !p.builtin)?.id || pools[0]?.id || '');
   const [newPoolName, setNewPoolName] = useState('');
   const [renamePoolVal, setRenamePoolVal] = useState('');
   const [importPoolInput, setImportPoolInput] = useState('');
@@ -232,10 +239,50 @@ export function MusicTab({
   };
 
   const handleBulkDelete = async () => {
-    if (filteredTracks.length === 0) return;
-    await deleteTracks(filteredTracks.map(t => t.id));
+    const deletable = filteredTracks.filter(t => !t.builtin);
+    if (deletable.length === 0) return;
+    await deleteTracks(deletable.map(t => t.id));
     await onReloadMusic();
-    setStatus(`Deleted ${filteredTracks.length} track(s).`);
+    setStatus(`Deleted ${deletable.length} custom track(s).`);
+  };
+
+  const handleDownloadPoolCryr = async (pool: CuratedPool) => {
+    setBusy(true);
+    setError('');
+    try {
+      const bytes = await exportPoolAsCryrBundle(pool);
+      const blob = new Blob([bytes as BlobPart], {type: 'application/octet-stream'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = pool.name.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_|_$/g, '') || 'music-pool';
+      a.download = `${safeName}.cryr`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setStatus(`Downloaded '${safeName}.cryr' (${(bytes.length / 1024).toFixed(1)} KB).`);
+    } catch (e: any) {
+      setError(`Failed to export .cryr: ${e?.message || e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDuplicatePool = async (pool: CuratedPool) => {
+    const now = Date.now();
+    const copy: CuratedPool = {
+      id: `pool-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      name: `${pool.name} (Copy)`,
+      description: pool.description,
+      entries: pool.entries.map(e => ({...e})),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await savePool(copy);
+    await onReloadMusic();
+    setEditPoolId(copy.id);
+    setStatus(`Created editable copy '${copy.name}'.`);
   };
 
   const handleAddToPool = async (pool: CuratedPool, addTracks: StoredTrack[]) => {
@@ -376,6 +423,25 @@ export function MusicTab({
             ))}
           </div>
         )}
+        <div class="row" style="flex-wrap:wrap; gap:12px; align-items:center; border-top:1px solid #26314a; padding-top:6px;">
+          <span class="muted">Shuffle Filters:</span>
+          <label style="cursor:pointer; display:flex; align-items:center;">
+            <input
+              type="checkbox"
+              checked={prefs.includeDiverse}
+              onChange={(e: any) => onChangePrefs({...prefs, includeDiverse: Boolean(e.currentTarget.checked)})}
+            />
+            <span>Include Diverse</span>
+          </label>
+          <label style="cursor:pointer; display:flex; align-items:center;">
+            <input
+              type="checkbox"
+              checked={prefs.includeUnsafe}
+              onChange={(e: any) => onChangePrefs({...prefs, includeUnsafe: Boolean(e.currentTarget.checked)})}
+            />
+            <span>Include Unsafe</span>
+          </label>
+        </div>
         {status && <div class="ok">{status}</div>}
         {error && <div class="warn">{error}</div>}
       </div>
@@ -466,7 +532,7 @@ export function MusicTab({
               <span class="muted">Showing {filteredTracks.length} / {tracks.length}</span>
               <button type="button" class="mini" onClick={() => handleBulkEnabled(true)}>Enable Filtered</button>
               <button type="button" class="mini" onClick={() => handleBulkEnabled(false)}>Disable Filtered</button>
-              {editPool && (
+              {editPool && !editPool.builtin && (
                 <button
                   type="button"
                   class="mini"
@@ -476,7 +542,14 @@ export function MusicTab({
                   + Add Filtered to '{editPool.name}'
                 </button>
               )}
-              <button type="button" class="mini danger" onClick={handleBulkDelete}>Delete Filtered</button>
+              <button
+                type="button"
+                class="mini danger"
+                disabled={!filteredTracks.some(t => !t.builtin)}
+                onClick={handleBulkDelete}
+              >
+                Delete Filtered
+              </button>
             </div>
             <div class="row" style="gap:6px; align-items:center;">
               <button type="button" class="mini" disabled={safePage <= 0} onClick={() => setPage(p => Math.max(0, p - 1))}>◀</button>
@@ -500,15 +573,12 @@ export function MusicTab({
                     style={`display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px; border:1px solid #26314a; background:${t.enabled ? '#121826' : '#0d1018'}; opacity:${t.enabled ? 1 : 0.6};`}
                   >
                     <div style="display:flex; align-items:center; gap:6px; min-width:220px; flex:1;">
-                      <input
-                        type="checkbox"
-                        checked={t.enabled}
-                        onChange={() => toggleTrackEnabled(t)}
-                        title="Enable/disable track in global pool"
-                      />
                       <div>
                         <div>
                           <strong>{t.title}</strong>
+                          {t.builtin && (
+                            <span class="badge" style="margin-left:6px; font-size:10px; background:#233b2e; color:#8ee0aa;">Built-in</span>
+                          )}
                           <code class="muted" style="margin-left:6px; font-size:11px;">{t.id.slice(0, 8)}</code>
                         </div>
                         {(t.game || t.author) && (
@@ -520,6 +590,15 @@ export function MusicTab({
                     </div>
 
                     <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
+                      <button
+                        type="button"
+                        class="mini"
+                        style={`font-size:10px; ${t.enabled ? 'background:#1d4d2c; border-color:#3ea860; color:#d4ffe0;' : 'background:#2b2326; border-color:#634349; color:#bbb;'}`}
+                        onClick={() => toggleTrackEnabled(t)}
+                        title="Toggle whether this track is enabled in All Tracks"
+                      >
+                        {t.enabled ? 'Enabled' : 'Disabled'}
+                      </button>
                       {ALL_USES.map(u => {
                         const on = t.uses.includes(u);
                         return (
@@ -553,7 +632,7 @@ export function MusicTab({
                       >
                         {t.streamingSafe ? 'safe' : 'unsafe'}
                       </button>
-                      {editPool && (
+                      {editPool && !editPool.builtin && (
                         <button
                           type="button"
                           class="mini"
@@ -563,14 +642,16 @@ export function MusicTab({
                           +Pool
                         </button>
                       )}
-                      <button
-                        type="button"
-                        class="mini danger"
-                        onClick={async () => { await deleteTracks([t.id]); await onReloadMusic(); }}
-                        title="Delete track"
-                      >
-                        ✕
-                      </button>
+                      {!t.builtin && (
+                        <button
+                          type="button"
+                          class="mini danger"
+                          onClick={async () => { await deleteTracks([t.id]); await onReloadMusic(); }}
+                          title="Delete track"
+                        >
+                          ✕
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -599,9 +680,13 @@ export function MusicTab({
                 <span class="muted">Edit Pool:</span>
                 <SearchableSelect
                   value={editPool?.id || ''}
-                  options={pools.map(p => ({value: p.id, label: p.name, sublabel: `${p.entries.length} tracks`}))}
-                  onChange={v => setEditPoolId(v)}
-                  minWidth={200}
+                  options={pools.map(p => ({
+                    value: p.id,
+                    label: p.name,
+                    sublabel: p.builtin ? `built-in · ${p.entries.length} tracks` : `${p.entries.length} tracks`,
+                  }))}
+                  onChange={v => { setEditPoolId(v); setShareCodeOut(''); }}
+                  minWidth={220}
                 />
               </>
             )}
@@ -610,13 +695,13 @@ export function MusicTab({
           <div class="row" style="flex-wrap:wrap; gap:6px; align-items:center;">
             <input
               type="text"
-              size={38}
-              placeholder="Import shared pool code (mpool:...)"
+              size={42}
+              placeholder="Import shared pool URL (#mpool=...) or code (mpool:...)"
               value={importPoolInput}
               onInput={(e: any) => setImportPoolInput(String(e.currentTarget.value))}
             />
             <button type="button" disabled={!importPoolInput.trim()} onClick={handleImportPoolCode}>
-              Import Pool Code
+              Import Pool
             </button>
           </div>
 
@@ -624,54 +709,98 @@ export function MusicTab({
             <div style="border-top:1px solid #334; padding-top:10px; display:flex; flex-direction:column; gap:8px;">
               <div class="row" style="flex-wrap:wrap; gap:8px; align-items:center;">
                 <strong>{editPool.name}</strong>
+                {editPool.builtin && (
+                  <span class="badge" style="font-size:10px; background:#233b2e; color:#8ee0aa;">Built-in</span>
+                )}
                 <span class="muted">({editPool.entries.length} entries)</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const code = encodePoolCode(editPool);
-                    setShareCodeOut(code);
-                    navigator.clipboard?.writeText(code);
-                    setStatus('Copied hash-only curated pool code to clipboard.');
-                  }}
-                >
-                  Copy Share Code
-                </button>
-                <input
-                  type="text"
-                  size={16}
-                  placeholder="Rename pool..."
-                  value={renamePoolVal}
-                  onInput={(e: any) => setRenamePoolVal(String(e.currentTarget.value))}
-                />
-                <button
-                  type="button"
-                  class="mini"
-                  disabled={!renamePoolVal.trim()}
-                  onClick={async () => {
-                    await savePool({...editPool, name: renamePoolVal.trim()});
-                    setRenamePoolVal('');
-                    await onReloadMusic();
-                  }}
-                >
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  class="mini danger"
-                  onClick={async () => {
-                    const deletedId = editPool.id;
-                    await deletePool(deletedId);
-                    onPoolDeleted?.(deletedId);
-                    setEditPoolId('');
-                    await onReloadMusic();
-                  }}
-                >
-                  Delete Pool
-                </button>
+                {editPool.builtin ? (
+                  <button type="button" class="mini" onClick={() => handleDuplicatePool(editPool)}>
+                    Duplicate as Editable Pool
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      class="mini"
+                      onClick={() => {
+                        const url = encodePoolUrl(editPool);
+                        setShareCodeOut(url);
+                        navigator.clipboard?.writeText(url);
+                        setStatus('Copied share URL to clipboard.');
+                      }}
+                    >
+                      Copy Share URL
+                    </button>
+                    <button
+                      type="button"
+                      class="mini"
+                      onClick={() => {
+                        const code = encodePoolCode(editPool);
+                        setShareCodeOut(code);
+                        navigator.clipboard?.writeText(code);
+                        setStatus('Copied pool code to clipboard.');
+                      }}
+                    >
+                      Copy Code
+                    </button>
+                    <button
+                      type="button"
+                      class="mini"
+                      disabled={busy}
+                      title="Download a self-contained .cryr pack containing this pool and its custom tracks"
+                      onClick={() => handleDownloadPoolCryr(editPool)}
+                    >
+                      Download .cryr
+                    </button>
+                    <input
+                      type="text"
+                      size={16}
+                      placeholder="Rename pool..."
+                      value={renamePoolVal}
+                      onInput={(e: any) => setRenamePoolVal(String(e.currentTarget.value))}
+                    />
+                    <button
+                      type="button"
+                      class="mini"
+                      disabled={!renamePoolVal.trim()}
+                      onClick={async () => {
+                        await savePool({...editPool, name: renamePoolVal.trim()});
+                        setRenamePoolVal('');
+                        await onReloadMusic();
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      class="mini danger"
+                      onClick={async () => {
+                        const deletedId = editPool.id;
+                        await deletePool(deletedId);
+                        onPoolDeleted?.(deletedId);
+                        setEditPoolId('');
+                        setShareCodeOut('');
+                        await onReloadMusic();
+                      }}
+                    >
+                      Delete Pool
+                    </button>
+                  </>
+                )}
               </div>
 
               {shareCodeOut && (
-                <textarea rows={2} style="width:100%; font-family:monospace; font-size:11px;" readOnly value={shareCodeOut} />
+                <div style="display:flex; align-items:flex-start; gap:6px;">
+                  <textarea rows={2} style="flex:1; font-family:monospace; font-size:11px;" readOnly value={shareCodeOut} />
+                  <button
+                    type="button"
+                    class="mini"
+                    title="Dismiss"
+                    onClick={() => setShareCodeOut('')}
+                  >
+                    ✕
+                  </button>
+                </div>
               )}
 
               {/* Inline filterable multi-select track browser for this curated pool */}
@@ -716,20 +845,24 @@ export function MusicTab({
               <div class="row" style="flex-wrap:wrap; justify-content:space-between; gap:6px; align-items:center; border-bottom:1px solid #334; padding-bottom:6px;">
                 <div class="row" style="gap:6px; align-items:center;">
                   <span class="muted">Showing {poolFilteredTracks.length} / {tracks.length}</span>
-                  <button
-                    type="button"
-                    class="mini"
-                    onClick={() => handleAddToPool(editPool, poolFilteredTracks.filter(t => !poolEntryMap.has(t.id)))}
-                  >
-                    + Add All Filtered
-                  </button>
-                  <button
-                    type="button"
-                    class="mini danger"
-                    onClick={() => removeFilteredFromPool(editPool, poolFilteredTracks)}
-                  >
-                    − Remove Filtered
-                  </button>
+                  {!editPool.builtin && (
+                    <>
+                      <button
+                        type="button"
+                        class="mini"
+                        onClick={() => handleAddToPool(editPool, poolFilteredTracks.filter(t => !poolEntryMap.has(t.id)))}
+                      >
+                        + Add All Filtered
+                      </button>
+                      <button
+                        type="button"
+                        class="mini danger"
+                        onClick={() => removeFilteredFromPool(editPool, poolFilteredTracks)}
+                      >
+                        − Remove Filtered
+                      </button>
+                    </>
+                  )}
                 </div>
                 <div class="row" style="gap:6px; align-items:center;">
                   <button type="button" class="mini" disabled={safePoolPage <= 0} onClick={() => setPoolPage(p => Math.max(0, p - 1))}>◀</button>
@@ -762,29 +895,43 @@ export function MusicTab({
                     const firstEntry = inPool ? editPool.entries[idxs![0]] : undefined;
                     const hasOverride = Boolean(firstEntry?.usesOverride?.length);
                     const effUses = firstEntry?.usesOverride ?? t.uses;
+                    const isDiv = t.tags.includes('diverse');
                     return (
                       <div
                         key={t.id}
-                        style={`display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:3px 6px; border:1px solid ${inPool ? '#4973a8' : '#26314a'}; background:${inPool ? '#152236' : '#101521'}; font-size:12px;`}
+                        style={`display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:3px 6px; border:1px solid ${inPool ? '#4973a8' : '#26314a'}; background:${inPool ? '#152236' : '#101521'}; font-size:12px; opacity:${t.enabled ? 1 : 0.72};`}
                       >
-                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; flex:1; min-width:200px;">
+                        <label style={`display:flex; align-items:center; gap:6px; cursor:${editPool.builtin ? 'default' : 'pointer'}; flex:1; min-width:200px;`}>
                           <input
                             type="checkbox"
                             checked={inPool}
+                            disabled={Boolean(editPool.builtin)}
                             onChange={() => toggleTrackInPool(editPool, t.id)}
                           />
-                          <span>
+                          <span style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
                             <strong>{t.title}</strong>
-                            {count > 1 && <span class="badge" style="margin-left:5px;">×{count}</span>}
+                            {count > 1 && <span class="badge">×{count}</span>}
+                            {t.builtin && (
+                              <span style="padding:0 4px; font-size:10px; border:1px solid #3a6b4a; background:#1c3324; color:#8ee0aa;">Built-in</span>
+                            )}
+                            {!t.enabled && (
+                              <span style="padding:0 4px; font-size:10px; border:1px solid #634349; background:#2b2023; color:#d8a3aa;">Disabled</span>
+                            )}
+                            {!t.streamingSafe && (
+                              <span style="padding:0 4px; font-size:10px; border:1px solid #8a3535; background:#4a1d1d; color:#ffaaaa;">Unsafe</span>
+                            )}
+                            {isDiv && (
+                              <span style="padding:0 4px; font-size:10px; border:1px solid #6e4a8f; background:#362247; color:#d8b8f5;">Diverse</span>
+                            )}
                             {(t.game || t.author) && (
-                              <span class="muted" style="margin-left:6px; font-size:11px;">
+                              <span class="muted" style="font-size:11px;">
                                 {[t.game, t.author].filter(Boolean).join(' · ')}
                               </span>
                             )}
                           </span>
                         </label>
 
-                        {inPool && (
+                        {inPool && !editPool.builtin && (
                           <div style="display:flex; flex-wrap:wrap; align-items:center; gap:3px;">
                             {ALL_USES.map(u => {
                               const on = effUses.includes(u);

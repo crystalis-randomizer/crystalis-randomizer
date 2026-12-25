@@ -7,9 +7,13 @@
  * - `sprites`: user-uploaded custom .nss player sprites (renameable, excluding built-ins Simea & Mesia)
  */
 
-import { FtModule, MusicSong, parseFtLibrary, wrapBinAsLibraryJson } from '../music/library';
-import { VALID_USES } from '../music/crystalis_music';
+import { deflateRaw, FtModule, MusicSong, parseFtLibrary, wrapBinAsLibraryJson } from '../music/library';
+import { getBuiltinSongs, VALID_USES } from '../music/crystalis_music';
+import { packCryrBundle } from './bundle';
 import { base64UrlToBytes, bytesToBase64Url } from './presets';
+
+export const BUILTIN_CRYSTALIS_POOL_ID = 'builtin:crystalis';
+export const ALL_TRACKS_POOL_ID = 'all';
 
 export interface StoredModule {
   readonly id: string; // SHA-256 hex of raw FTM binary
@@ -19,7 +23,7 @@ export interface StoredModule {
 }
 
 export interface StoredTrack {
-  readonly id: string; // 16-hex SHA-256 prefix of `${moduleId}:${songNumber}`
+  readonly id: string; // 16-hex SHA-256 prefix of `${moduleId}:${songNumber}` (or `builtin:XX`)
   readonly moduleId: string;
   readonly songNumber: number;
   title: string;
@@ -31,6 +35,7 @@ export interface StoredTrack {
   streamingSafe: boolean;
   primarySquareChan: number;
   sources: string[]; // import source IDs
+  readonly builtin?: boolean;
   readonly addedAt: number;
 }
 
@@ -52,6 +57,7 @@ export interface CuratedPool {
   name: string;
   description?: string;
   entries: CuratedPoolEntry[];
+  readonly builtin?: boolean;
   readonly createdAt: number;
   updatedAt: number;
 }
@@ -65,13 +71,10 @@ export interface StoredSprite {
 }
 
 export interface CustomMusicPrefs {
-  enabled: boolean;
-  /** null = draw from all globally enabled tracks; otherwise CuratedPool.id */
-  activePoolId: string | null;
-  includeBuiltin: boolean;
+  /** 'builtin:crystalis' (vanilla), 'all' (all enabled tracks), or CuratedPool.id */
+  activePoolId: string;
   includeDiverse: boolean;
   includeUnsafe: boolean;
-  randomizeShyron: boolean;
 }
 
 const DB_NAME = 'crystalis-rando-assets';
@@ -87,26 +90,59 @@ const PINNED_SPRITES_KEY = 'crystalis-v2-pinned-sprites';
 export const DEFAULT_PINNED_SPRITES = ['Simea', 'Mesia'];
 
 export const DEFAULT_MUSIC_PREFS: CustomMusicPrefs = {
-  enabled: false,
-  activePoolId: null,
-  includeBuiltin: true,
+  activePoolId: BUILTIN_CRYSTALIS_POOL_ID,
   includeDiverse: false,
   includeUnsafe: false,
-  randomizeShyron: true,
 };
+
+export function getBuiltinStoredTracks(): StoredTrack[] {
+  return getBuiltinSongs().map(s => ({
+    id: `builtin:${s.number.toString(16).padStart(2, '0')}`,
+    moduleId: 'builtin',
+    songNumber: s.number,
+    title: s.title,
+    game: 'Crystalis',
+    author: s.author,
+    uses: [...s.uses],
+    tags: [],
+    enabled: true,
+    streamingSafe: true,
+    primarySquareChan: 0,
+    sources: ['builtin'],
+    builtin: true,
+    addedAt: 0,
+  }));
+}
+
+export function getBuiltinCrystalisPool(): CuratedPool {
+  const builtins = getBuiltinStoredTracks();
+  return {
+    id: BUILTIN_CRYSTALIS_POOL_ID,
+    name: 'Crystalis',
+    description: 'Built-in vanilla Crystalis soundtrack.',
+    entries: builtins.map(t => ({trackId: t.id})),
+    builtin: true,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
 
 export function loadMusicPrefs(): CustomMusicPrefs {
   try {
     const raw = window.localStorage.getItem(MUSIC_PREFS_KEY);
     if (!raw) return {...DEFAULT_MUSIC_PREFS};
     const parsed = JSON.parse(raw);
+    let activePoolId = BUILTIN_CRYSTALIS_POOL_ID;
+    if (typeof parsed.activePoolId === 'string' && parsed.activePoolId) {
+      activePoolId = parsed.activePoolId;
+    } else if (parsed.enabled === true) {
+      // Migrate older prefs where enabled=true & activePoolId=null meant "All Tracks"
+      activePoolId = ALL_TRACKS_POOL_ID;
+    }
     return {
-      enabled: Boolean(parsed.enabled),
-      activePoolId: typeof parsed.activePoolId === 'string' && parsed.activePoolId ? parsed.activePoolId : null,
-      includeBuiltin: parsed.includeBuiltin ?? true,
+      activePoolId,
       includeDiverse: Boolean(parsed.includeDiverse),
       includeUnsafe: Boolean(parsed.includeUnsafe),
-      randomizeShyron: parsed.randomizeShyron ?? true,
     };
   } catch {
     return {...DEFAULT_MUSIC_PREFS};
@@ -182,14 +218,31 @@ function getAllFromStore<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
 }
 
 export async function listTracks(): Promise<StoredTrack[]> {
-  const db = await openDb();
+  const builtins = getBuiltinStoredTracks();
+  let stored: StoredTrack[] = [];
   try {
-    const tracks = await getAllFromStore<StoredTrack>(db, STORE_TRACKS);
-    tracks.sort((a, b) => a.title.localeCompare(b.title));
-    return tracks;
-  } finally {
-    db.close();
+    const db = await openDb();
+    try {
+      stored = await getAllFromStore<StoredTrack>(db, STORE_TRACKS);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return builtins;
   }
+  const byId = new Map<string, StoredTrack>();
+  for (const b of builtins) byId.set(b.id, b);
+  for (const t of stored) {
+    const base = byId.get(t.id);
+    if (base) {
+      byId.set(t.id, {...base, ...t, builtin: true, moduleId: 'builtin', sources: ['builtin']});
+    } else {
+      byId.set(t.id, t);
+    }
+  }
+  const out = [...byId.values()];
+  out.sort((a, b) => a.title.localeCompare(b.title));
+  return out;
 }
 
 export async function listSources(): Promise<ImportSource[]> {
@@ -204,13 +257,18 @@ export async function listSources(): Promise<ImportSource[]> {
 }
 
 export async function listPools(): Promise<CuratedPool[]> {
-  const db = await openDb();
+  const builtinPool = getBuiltinCrystalisPool();
   try {
-    const pools = await getAllFromStore<CuratedPool>(db, STORE_POOLS);
-    pools.sort((a, b) => a.createdAt - b.createdAt);
-    return pools;
-  } finally {
-    db.close();
+    const db = await openDb();
+    try {
+      const pools = await getAllFromStore<CuratedPool>(db, STORE_POOLS);
+      pools.sort((a, b) => a.createdAt - b.createdAt);
+      return [builtinPool, ...pools.filter(p => p.id !== BUILTIN_CRYSTALIS_POOL_ID)];
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [builtinPool];
   }
 }
 
@@ -363,10 +421,11 @@ export async function updateTracks(tracks: readonly StoredTrack[]): Promise<void
   }
 }
 
-/** Delete specific tracks by ID and garbage-collect unreferenced modules. */
+/** Delete specific tracks by ID (never deletes built-in Crystalis tracks) and GC unreferenced modules. */
 export async function deleteTracks(trackIds: readonly string[]): Promise<void> {
-  if (trackIds.length === 0) return;
-  const delSet = new Set(trackIds);
+  const delIds = trackIds.filter(id => !id.startsWith('builtin:'));
+  if (delIds.length === 0) return;
+  const delSet = new Set(delIds);
   const db = await openDb();
   try {
     const allTracks = await getAllFromStore<StoredTrack>(db, STORE_TRACKS);
@@ -454,6 +513,7 @@ export async function savePool(pool: CuratedPool): Promise<CuratedPool> {
 }
 
 export async function deletePool(poolId: string): Promise<void> {
+  if (poolId === BUILTIN_CRYSTALIS_POOL_ID) return;
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -482,8 +542,19 @@ export function encodePoolCode(pool: CuratedPool): string {
   return 'mpool:' + bytesToBase64Url(new TextEncoder().encode(JSON.stringify(compact)));
 }
 
+export function encodePoolUrl(pool: CuratedPool): string {
+  const code = encodePoolCode(pool).slice(6); // strip 'mpool:'
+  const base = window.location.href.split('#')[0];
+  return `${base}#mpool=${code}`;
+}
+
 export function decodePoolCode(raw: string): CuratedPool {
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
+  const hashIdx = trimmed.indexOf('#');
+  if (hashIdx >= 0) {
+    const m = /[#&]mpool=([^&]+)/.exec(trimmed.slice(hashIdx));
+    if (m) trimmed = decodeURIComponent(m[1]);
+  }
   const payloadStr = trimmed.startsWith('mpool:') ? trimmed.slice(6) : trimmed;
   const obj = JSON.parse(new TextDecoder().decode(base64UrlToBytes(payloadStr)));
   if (!obj || obj.v !== 1 || typeof obj.n !== 'string' || !Array.isArray(obj.e)) {
@@ -506,39 +577,142 @@ export function decodePoolCode(raw: string): CuratedPool {
 }
 
 /**
- * Resolve the active music pool (either a CuratedPool or all globally enabled tracks)
+ * Exports a CuratedPool along with all custom FTM tracks it references as a
+ * self-contained `.cryr` bundle file.
+ */
+export async function exportPoolAsCryrBundle(pool: CuratedPool): Promise<Uint8Array> {
+  const [allTracks, allModules] = await (async () => {
+    const db = await openDb();
+    try {
+      return await Promise.all([
+        getAllFromStore<StoredTrack>(db, STORE_TRACKS),
+        getAllFromStore<StoredModule>(db, STORE_MODULES),
+      ]);
+    } finally {
+      db.close();
+    }
+  })();
+
+  const trackById = new Map(allTracks.map(t => [t.id, t]));
+  const modById = new Map(allModules.map(m => [m.id, m]));
+
+  // Group referenced custom tracks by module so multi-song modules aren't duplicated
+  const modTracks = new Map<string, StoredTrack[]>();
+  const seenTrackIds = new Set<string>();
+  for (const entry of pool.entries) {
+    if (entry.trackId.startsWith('builtin:') || seenTrackIds.has(entry.trackId)) continue;
+    seenTrackIds.add(entry.trackId);
+    const t = trackById.get(entry.trackId);
+    if (!t || !modById.has(t.moduleId)) continue;
+    const arr = modTracks.get(t.moduleId);
+    if (arr) arr.push(t);
+    else modTracks.set(t.moduleId, [t]);
+  }
+
+  const libraryEntries: unknown[] = [];
+  for (const [modId, tracks] of modTracks.entries()) {
+    const m = modById.get(modId)!;
+    const bytes = m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data as any);
+    const compressed = await deflateRaw(bytes);
+    let bin = '';
+    for (let i = 0; i < compressed.length; i++) bin += String.fromCharCode(compressed[i]);
+    const b64 = `deflate:${btoa(bin)}`;
+
+    if (tracks.length === 1 && tracks[0].songNumber === 0) {
+      const t = tracks[0];
+      libraryEntries.push({
+        title: t.title,
+        ...(t.game ? {group: t.game} : {}),
+        ...(t.author ? {author: t.author} : {}),
+        uses: t.uses,
+        ...(t.tags.length ? {tags: t.tags} : {}),
+        ...(t.streamingSafe ? {} : {safe: false}),
+        ...(t.primarySquareChan ? {primarySquareChan: t.primarySquareChan} : {}),
+        startAddress: m.startAddr,
+        data: b64,
+      });
+    } else {
+      libraryEntries.push({
+        title: tracks[0].game || tracks[0].title,
+        startAddress: m.startAddr,
+        data: b64,
+        songs: tracks.map(t => ({
+          number: t.songNumber,
+          title: t.title,
+          ...(t.author ? {author: t.author} : {}),
+          uses: t.uses,
+          ...(t.tags.length ? {tags: t.tags} : {}),
+          ...(t.streamingSafe ? {} : {safe: false}),
+          ...(t.primarySquareChan ? {primarySquareChan: t.primarySquareChan} : {}),
+        })),
+      });
+    }
+  }
+
+  return packCryrBundle({
+    version: 1,
+    name: pool.name,
+    description: pool.description,
+    curatedPools: [{
+      name: pool.name,
+      description: pool.description,
+      entries: pool.entries.map(e => ({
+        trackId: e.trackId,
+        ...(e.usesOverride?.length ? {usesOverride: e.usesOverride} : {}),
+      })),
+    }],
+    ...(libraryEntries.length > 0 ? {
+      musicPacks: [{
+        id: `pool-${pool.id}`,
+        name: `${pool.name}.json`,
+        json5: JSON.stringify(libraryEntries),
+      }],
+    } : {}),
+  });
+}
+
+/**
+ * Resolve the active music pool (Crystalis vanilla, All Tracks, or a CuratedPool)
  * into MusicSong[] ready for patch.shuffle() without re-parsing JSON5.
  */
 export async function resolveMusicSongsForShuffle(
   prefs: CustomMusicPrefs,
-): Promise<{songs: MusicSong[]; missingTrackIds: string[]}> {
+): Promise<{songs: MusicSong[]; missingTrackIds: string[]; isVanillaOnly: boolean}> {
+  if (prefs.activePoolId === BUILTIN_CRYSTALIS_POOL_ID) {
+    return {songs: [], missingTrackIds: [], isVanillaOnly: true};
+  }
+
+  const allTracks = await listTracks();
   const db = await openDb();
+  let allModules: StoredModule[] = [];
+  let allPools: CuratedPool[] = [];
   try {
-    const [allTracks, allModules, allPools] = await Promise.all([
-      getAllFromStore<StoredTrack>(db, STORE_TRACKS),
+    [allModules, allPools] = await Promise.all([
       getAllFromStore<StoredModule>(db, STORE_MODULES),
       getAllFromStore<CuratedPool>(db, STORE_POOLS),
     ]);
+  } finally {
+    db.close();
+  }
 
-    const modCache = new Map<string, FtModule>();
-    for (const m of allModules) {
-      modCache.set(m.id, {
-        engine: 'ft',
-        title: m.id.slice(0, 8),
-        startAddr: m.startAddr,
-        data: m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data as any),
-      });
-    }
+  const modCache = new Map<string, FtModule>();
+  for (const m of allModules) {
+    modCache.set(m.id, {
+      engine: 'ft',
+      title: m.id.slice(0, 8),
+      startAddr: m.startAddr,
+      data: m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data as any),
+    });
+  }
 
-    const trackById = new Map(allTracks.map(t => [t.id, t]));
-    const songs: MusicSong[] = [];
-    const missingTrackIds: string[] = [];
+  const trackById = new Map(allTracks.map(t => [t.id, t]));
+  const songs: MusicSong[] = [];
+  const missingTrackIds: string[] = [];
 
-    const toMusicSong = (t: StoredTrack, usesOverride?: string[]): MusicSong | null => {
-      const mod = modCache.get(t.moduleId);
-      if (!mod) return null;
+  const toMusicSong = (t: StoredTrack, usesOverride?: string[]): MusicSong | null => {
+    if (t.builtin || t.moduleId === 'builtin') {
       return {
-        engine: 'ft',
+        engine: 'native',
         number: t.songNumber,
         title: t.title,
         group: t.game,
@@ -546,38 +720,53 @@ export async function resolveMusicSongsForShuffle(
         tags: new Set(t.tags),
         enabled: true,
         uses: new Set(usesOverride?.length ? usesOverride : t.uses),
-        primarySquareChan: t.primarySquareChan,
+        primarySquareChan: 0,
         streamingSafe: t.streamingSafe,
-        module: mod,
+        module: null,
       };
+    }
+    const mod = modCache.get(t.moduleId);
+    if (!mod) return null;
+    return {
+      engine: 'ft',
+      number: t.songNumber,
+      title: t.title,
+      group: t.game,
+      author: t.author,
+      tags: new Set(t.tags),
+      enabled: true,
+      uses: new Set(usesOverride?.length ? usesOverride : t.uses),
+      primarySquareChan: t.primarySquareChan,
+      streamingSafe: t.streamingSafe,
+      module: mod,
     };
+  };
 
-    if (prefs.activePoolId) {
-      const pool = allPools.find(p => p.id === prefs.activePoolId);
-      if (pool) {
-        for (const entry of pool.entries) {
-          const t = trackById.get(entry.trackId);
-          if (!t) {
-            missingTrackIds.push(entry.trackId);
-            continue;
-          }
-          const ms = toMusicSong(t, entry.usesOverride);
-          if (ms) songs.push(ms);
+  if (prefs.activePoolId && prefs.activePoolId !== ALL_TRACKS_POOL_ID) {
+    const pool = allPools.find(p => p.id === prefs.activePoolId);
+    if (pool) {
+      for (const entry of pool.entries) {
+        const t = trackById.get(entry.trackId);
+        if (!t) {
+          missingTrackIds.push(entry.trackId);
+          continue;
         }
-        return {songs, missingTrackIds};
+        const ms = toMusicSong(t, entry.usesOverride);
+        if (ms) songs.push(ms);
       }
+      const isVanillaOnly = songs.length > 0 && songs.every(s => s.engine === 'native');
+      return {songs, missingTrackIds, isVanillaOnly};
     }
-
-    // Default: all globally enabled tracks
-    for (const t of allTracks) {
-      if (!t.enabled) continue;
-      const ms = toMusicSong(t);
-      if (ms) songs.push(ms);
-    }
-    return {songs, missingTrackIds};
-  } finally {
-    db.close();
   }
+
+  // All Tracks: all globally enabled tracks (including enabled built-in Crystalis tracks)
+  for (const t of allTracks) {
+    if (!t.enabled) continue;
+    const ms = toMusicSong(t);
+    if (ms) songs.push(ms);
+  }
+  const isVanillaOnly = songs.length > 0 && songs.every(s => s.engine === 'native');
+  return {songs, missingTrackIds, isVanillaOnly};
 }
 
 /** Save a custom .nss sprite text into IndexedDB (content-addressed, renameable). */

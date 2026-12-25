@@ -95,6 +95,43 @@ describeEmu('Custom FamiTracker music integration (headless jsnesx)', () => {
     expect(emu.read(0x07d4)).toBe(0xff);
   });
 
+  it('packs 23 large custom modules (~83KB) with townMaps enabled without running out of bank space', async () => {
+    // Pad the minimal FTM binary with unique trailing pattern data so js65 cannot dedupe them
+    const baseBin = Buffer.from(MINIMAL_FTM_B64, 'base64');
+    const largeEntries = [];
+    for (let i = 0; i < 24; i++) {
+      const padded = new Uint8Array(3600);
+      padded.set(baseBin, 0);
+      for (let k = baseBin.length; k < padded.length; k++) {
+        padded[k] = (i * 31 + k * 7) & 0xff;
+      }
+      largeEntries.push({
+        title: `Large Track ${i}`,
+        uses: ['Town', 'Overworld', 'Dungeon', 'Boss', 'Sea', 'Draygon', 'Mesia', 'Credits'],
+        primary_square_chan: 0,
+        data: Buffer.from(padded).toString('base64'),
+      });
+    }
+    const largeLib = JSON.stringify({single: largeEntries});
+    const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
+      presets: [Config.Preset.STANDARD],
+      maps: {townMaps: true},
+    }));
+    const emu = await CrystalisHarness.create({
+      flags,
+      seed: 3,
+      customMusic: {
+        enabled: true,
+        libraries: [largeLib],
+        includeBuiltin: false,
+      },
+    });
+    emu.bootToGameplay();
+    emu.warp(0x02, 0);
+    emu.step(30);
+    expect(emu.fault).toBeNull();
+  });
+
   it('respects options.accessibility.disableMusic over custom music', async () => {
     const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
       presets: [Config.Preset.STANDARD],

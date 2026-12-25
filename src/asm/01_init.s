@@ -602,6 +602,7 @@ FREE_UNTIL $c000
   .res $2000
 .org $a000
   .res $2000
+.ifndef _CUSTOM_MUSIC
 .segment "24","25"
 .org $8000
   .res $2000
@@ -612,6 +613,7 @@ FREE_UNTIL $c000
   .res $2000
 .org $a000
   .res $2000
+.endif
 .segment "28","29"
 .org $8000
   .res $2000
@@ -620,6 +622,7 @@ FREE_UNTIL $c000
 .segment "2a","2b"
 .org $8000
   .res $2000
+.ifndef _CUSTOM_MUSIC
 .org $a000
   .res $2000
 .segment "2c","2d"
@@ -632,6 +635,7 @@ FREE_UNTIL $c000
   .res $2000
 .org $a000
   .res $2000
+.endif
 
 ;;; Moved collision routines (collision.s)
 .segment "3c"

@@ -735,7 +735,12 @@ async function shuffleInternal(rom: Uint8Array,
   // Do optional (unlocked) randomization now, using a child RNG so it never
   // perturbs main seed state or the race-fair CRC captured above.
   const optRandom = random.child();
-  let customMusicAsm: string | undefined;
+  let customMusicPool: MusicSong[] | undefined;
+  let customMusicFreeSegs: string[] = [];
+  let customMusicFreeDecls: string[] = [];
+  let customMusicNativeAddrs: number[] = [];
+  let customMusicBaseArea: Uint8Array | undefined;
+
   if (!config.options.accessibility.disableMusic && customMusic?.enabled) {
     const pool: MusicSong[] = [];
     if (customMusic.includeBuiltin ?? true) {
@@ -750,32 +755,24 @@ async function shuffleInternal(rom: Uint8Array,
       pool.push(...parsedSongs);
     }
     if (pool.length > 0) {
-      const musicRng = new Random(customMusic.musicSeed ?? originalSeed);
-      const plan = selectCrystalisSongs(pool, musicRng, {
-        includeDiverse: customMusic.includeDiverse ?? false,
-        includeUnsafe: customMusic.includeUnsafe ?? false,
-        randomizeShyron: customMusic.randomizeShyron ?? true,
-      });
-      if (log) log.musicLog = plan.log;
-
+      customMusicPool = pool;
       // Read vanilla 32-entry BGM pointer table from $18:$8c0c (PRG $30c0c).
-      const nativeAddrs: number[] = [];
       for (let i = 0; i < 32; i++) {
         const off = 0x30c0c + i * 2;
-        nativeAddrs.push(origPrg[off] | (origPrg[off + 1] << 8));
+        customMusicNativeAddrs.push(origPrg[off] | (origPrg[off + 1] << 8));
       }
       // Build 256-entry default area music table from parsed locations.
-      const baseAreaMusic = new Uint8Array(0x100);
+      customMusicBaseArea = new Uint8Array(0x100);
       for (const loc of parsed.locations) {
         if (loc && loc.id >= 0 && loc.id < 0x100) {
-          baseAreaMusic[loc.id] = loc.bgm & 0xff;
+          customMusicBaseArea[loc.id] = loc.bgm & 0xff;
         }
       }
 
       // Dynamically discover completely blank 8KB map-plane tail banks in prgCopy
       // so custom music never collides with compressMapData() or future map growth.
-      const freeSegs: string[] = ['39', '3a:a', '3b'];
-      const extraFreeDecls: string[] = ['FREE "3a:a" [$a000, $c000)'];
+      customMusicFreeSegs = ['39', '3a:a', '3b'];
+      customMusicFreeDecls = ['FREE "3a:a" [$a000, $c000)'];
       const candidateBanks = [
         0x33, 0x34, 0x35, 0x36, 0x37,
         0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
@@ -794,14 +791,10 @@ async function shuffleInternal(rom: Uint8Array,
           const segName = (b % 2 === 0)
             ? `${b.toString(16).padStart(2, '0')}:a`
             : b.toString(16).padStart(2, '0');
-          freeSegs.push(segName);
-          extraFreeDecls.push(`FREE "${segName}" [$a000, $c000)`);
+          customMusicFreeSegs.push(segName);
+          customMusicFreeDecls.push(`FREE "${segName}" [$a000, $c000)`);
         }
       }
-
-      customMusicAsm =
-        extraFreeDecls.join('\n') + '\n' +
-        emitCrystalisMusicAsm(plan, baseAreaMusic, nativeAddrs, freeSegs);
     }
   } else if (!musicLocked && config.fun.randomizeMusic) {
     shuffleMusic(parsed, flags, optRandom);
@@ -813,13 +806,37 @@ async function shuffleInternal(rom: Uint8Array,
     shufflePalettes(parsed, flags, optRandom);
   }
 
-  setAsm(asm('late', customMusicAsm));
-
   // Do this very late, since it's low-level on the locations.  Need to wait
   // until after the metalocations have been written back to the locations.
   fixSkippableExits(parsed);
 
-  parsed.writeData();
+  if (customMusicPool && customMusicBaseArea) {
+    const musicRng = new Random(customMusic!.musicSeed ?? originalSeed);
+    const maxMusicRetries = 8;
+    for (let attempt = 0; attempt < maxMusicRetries; attempt++) {
+      const plan = selectCrystalisSongs(customMusicPool, musicRng.child(), {
+        includeDiverse: customMusic!.includeDiverse ?? false,
+        includeUnsafe: customMusic!.includeUnsafe ?? false,
+        randomizeShyron: customMusic!.randomizeShyron ?? true,
+      });
+      const customMusicAsm =
+        customMusicFreeDecls.join('\n') + '\n' +
+        emitCrystalisMusicAsm(plan, customMusicBaseArea, customMusicNativeAddrs, customMusicFreeSegs);
+      setAsm(asm('late', customMusicAsm));
+      try {
+        parsed.writeData();
+        if (log) log.musicLog = plan.log;
+        break;
+      } catch (err: any) {
+        if (attempt + 1 >= maxMusicRetries || !String(err?.message || err).includes('Could not find space')) {
+          throw err;
+        }
+      }
+    }
+  } else {
+    setAsm(asm('late'));
+    parsed.writeData();
+  }
   if (log && parsed.debugInfo) {
     const {VANILLA_LABELS} = await import('./vanillalabels');
     const {labels, modules} = parsed.debugInfo;

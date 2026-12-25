@@ -47,14 +47,17 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     prepareScreens(rom, random);
   }
 
-  const shuffles = new MazeShuffles(rom, random);
+  const chaotic = Boolean(flags.config.maps.chaoticGeometry);
+  const shuffles = new MazeShuffles(rom, random, chaotic);
+  const bridgePair = (u: typeof $.SealedCave1, o: typeof $.SealedCave2, rev = false) =>
+    chaotic ? [new CaveShuffle(u), new CaveShuffle(o)] : bridgeCaveShuffle(u, o, rev);
   if (flags.config.maps.dungeonMaps) shuffles.add(
     // new TownShuffle($.Leaf),
     // new OverworldShuffle($.ValleyOfWind),
     new CaveShuffle($.EastCave1),
     new CaveShuffle($.EastCave2),
     new CaveShuffle($.EastCave3),
-    ...bridgeCaveShuffle($.SealedCave1, $.SealedCave2),
+    ...bridgePair($.SealedCave1, $.SealedCave2),
     new CaveShuffle($.SealedCave3),
     new CaveShuffle($.SealedCave4),
     new CaveShuffle($.SealedCave5),
@@ -98,8 +101,8 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
     new CaveShuffle($.FogLampCave2),
     new CaveShuffle($.FogLampCave3),
     new TightCycleCaveShuffle($.FogLampCaveDeadEnd),
-    ...bridgeCaveShuffle($.FogLampCave5, $.FogLampCave4, true /*reversed*/),
-    ...bridgeCaveShuffle($.FogLampCave7, $.FogLampCave6),
+    ...bridgePair($.FogLampCave5, $.FogLampCave4, true /*reversed*/),
+    ...bridgePair($.FogLampCave7, $.FogLampCave6),
     // new TownShuffle($.Portoa),
     new CycleCaveShuffle($.WaterfallCave1),
     new CaveShuffle($.WaterfallCave2),
@@ -175,7 +178,6 @@ export function shuffleMazes(rom: Rom, flags: FlagSet, random: Random) {
   const exitOverrides = computeDynamicExitOverrides(rom, flags, random);
   const ov = (locId: number) => exitOverrides.get(locId);
 
-  const chaotic = Boolean(flags.config.maps.chaoticGeometry);
   if (flags.config.maps.overworldMaps) shuffles.add(
     new OverworldShuffle($.ValleyOfWind, ov($.ValleyOfWind.id)),
     new CordelOverworldShuffle($.CordelPlainWest, $.CordelPlainEast, ov($.CordelPlainWest.id)),

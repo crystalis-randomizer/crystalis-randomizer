@@ -248,6 +248,11 @@ export class Metalocation {
       if (exits.has(srcPos, srcType)) continue; // already handled
       const dest = rom.locations[exit.dest];
       if (srcType.startsWith('seamless')) {
+        if (srcType === 'seamless:left' || srcType === 'seamless:right') {
+          const destType = srcType === 'seamless:left' ? 'seamless:right' : 'seamless:left';
+          exits.set(srcPos, srcType, [dest.id << 8 | srcPos, destType]);
+          continue;
+        }
         const down = srcType === 'seamless:down';
         // NOTE: this seems wrong - the down exit is BELOW the up exit...?
         const tile = srcExit!.exits[0] + (down ? -16 : 16);
@@ -842,7 +847,7 @@ export class Metalocation {
   }
 
   /** Ensure all pits go to valid locations. */
-  shufflePits(random: Random) {
+  shufflePits(random: Random, chaotic = false) {
     if (!this._pits.size) return;
     // Find all pit destinations.
     const dests = new Set<number>();
@@ -903,21 +908,28 @@ export class Metalocation {
         const scr = this.get(upstairs);
         const edges = scr.data.edges || '';
         const dir = edges[1] === 'c' && edges[3] === 'c' ? 1 : 0;
-        // eligible dest tile, distance
-        let closest: [Pos, number, number] = [-1, Infinity, 0];
-        const target = addDelta(downstairs, delta[0], delta[1], dest);
-        for (const pos of eligible[dir]) { //for (let i = 0; i < eligible[dir].length; i++) {
-          //          const pos = eligible[dir][i];
-          const spikeCount = spikes.get(pos) ?? 0;
-          if (spikeCount < closest[2]) continue;
-          const dist = distance(target, pos);
-          if (dist < closest[1]) {
-            closest = [pos, dist, spikeCount];
+        let endPos: Pos;
+        if (chaotic) {
+          const pool = eligible[dir].length ? eligible[dir] : [...eligible[0], ...eligible[1]];
+          if (!pool.length) throw new Error(`no eligible dest`);
+          endPos = random.pick(pool);
+        } else {
+          // eligible dest tile, distance
+          let closest: [Pos, number, number] = [-1, Infinity, 0];
+          const target = addDelta(downstairs, delta[0], delta[1], dest);
+          for (const pos of eligible[dir]) { //for (let i = 0; i < eligible[dir].length; i++) {
+            //          const pos = eligible[dir][i];
+            const spikeCount = spikes.get(pos) ?? 0;
+            if (spikeCount < closest[2]) continue;
+            const dist = distance(target, pos);
+            if (dist < closest[1]) {
+              closest = [pos, dist, spikeCount];
+            }
           }
+          endPos = closest[0];
+          if (endPos < 0) throw new Error(`no eligible dest`);
+          delta = [endPos, target];
         }
-        const endPos = closest[0];
-        if (endPos < 0) throw new Error(`no eligible dest`);
-        delta = [endPos, target];
         this._pits.set(upstairs, dest.id << 8 | endPos);
       }
     }
@@ -1048,7 +1060,12 @@ export class Metalocation {
       for (const [pos, type, exit] of loc._exits) {
         const scr = loc._screens[pos];
         const spec = scr.data.exits?.find(e => e.type === type);
-        if (!spec) throw new Error(`Invalid exit: ${scr.name} ${type}`);
+        if (!spec) {
+          // Migrated exits added on `orig` (`that`) by Area Shuffle have no vanilla
+          // screen geometry or spawns to pair; skip them cleanly.
+          if (loc === that) continue;
+          throw new Error(`Invalid exit: ${scr.name} ${type}`);
+        }
         const x0 = pos & 0xf;
         const y0 = pos >>> 4;
         const x1 = spec.exits[0] & 0xf;

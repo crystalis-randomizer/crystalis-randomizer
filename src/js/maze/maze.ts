@@ -30,7 +30,7 @@ export const OK: Result<void> = {ok: true, value: undefined};
 
 export class MazeShuffles {
   readonly shuffles: MazeShuffle[] = [];
-  constructor(readonly rom: Rom, readonly random: Random) {}
+  constructor(readonly rom: Rom, readonly random: Random, readonly chaotic = false) {}
 
   add(...shuffles: MazeShuffle[]) {
     this.shuffles.push(...shuffles);
@@ -46,7 +46,7 @@ export class MazeShuffles {
     }
     // Shuffle the pits at the end...
     for (const loc of this.rom.locations) {
-      loc.meta.shufflePits(this.random);
+      loc.meta.shufflePits(this.random, this.chaotic);
     }
   }
 
@@ -166,13 +166,11 @@ export abstract class AbstractMazeShuffle {
   }
 
   pickHeight(): number {
-    return Math.max(1, Math.min(16, this.orig.height +
-                                Math.floor((this.random.nextInt(6) - 1) / 3)));
+    return this.orig.height;
   }
 
   pickWidth(): number {
-    return Math.max(1, Math.min(8, this.orig.width +
-                                Math.floor((this.random.nextInt(6) - 1) / 3)));
+    return this.orig.width;
   }
 
   pickSize(): number {

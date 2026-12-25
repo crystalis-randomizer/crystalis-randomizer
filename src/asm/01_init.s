@@ -173,6 +173,9 @@ NmtBufTempValue   := $0c
 GameMode         := $41
 BankSelectShadow := $50
 ScreenMode       := $51
+CurrentLocation  := $6c
+PrgBank8000      := $6e
+PrgBankA000      := $6f
 
 ObjectRecoil = $340
 ObjectAtk = $3e0

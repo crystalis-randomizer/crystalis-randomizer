@@ -261,7 +261,10 @@ export class OverworldShuffle implements MazeShuffle {
   private placedExits: PlacedExit[] = [];
   private lastRandom!: Random;
 
-  constructor(readonly loc: Location) {
+  constructor(
+    readonly loc: Location,
+    private readonly exitTypeOverrides?: ReadonlyMap<string, ConnectionType>,
+  ) {
     this.orig = loc.meta;
   }
 
@@ -403,11 +406,14 @@ export class OverworldShuffle implements MazeShuffle {
       (corners[sy + 1][sx] << 1) |
       corners[sy + 1][sx + 1];
 
-    // Gather original non-seamless exits.
+    // Gather original non-seamless exits (applying any dynamic exit direction overrides).
     const exits: Array<{pos: Pos; type: ConnectionType}> = [];
+    const origEdgeType = new Map<string, ConnectionType>();
     for (const [pos, type] of this.orig.exits()) {
       if (type.startsWith('seamless')) continue;
-      exits.push({pos, type});
+      const targetType = this.exitTypeOverrides?.get(`${pos}:${type}`) ?? type;
+      if (targetType !== type) origEdgeType.set(`${pos}:${targetType}`, type);
+      exits.push({pos, type: targetType});
     }
 
     // Detect if original map has special multi-screen / multi-exit landmarks.
@@ -926,6 +932,9 @@ export class OverworldShuffle implements MazeShuffle {
       }
     }
 
+    for (const pe of placedExits) {
+      pe.origType = origEdgeType.get(`${pe.origPos}:${pe.origType}`) ?? pe.origType;
+    }
     this.placedExits = placedExits;
     return meta;
   }
@@ -1009,7 +1018,11 @@ export class CordelOverworldShuffle implements MazeShuffle {
   private seamlessPos: Pos = 0;
   private lastRandom!: Random;
 
-  constructor(readonly locWest: Location, readonly locEast: Location) {
+  constructor(
+    readonly locWest: Location,
+    readonly locEast: Location,
+    private readonly exitTypeOverrides?: ReadonlyMap<string, ConnectionType>,
+  ) {
     this.origWest = locWest.meta;
     this.origEast = locEast.meta;
   }
@@ -1263,6 +1276,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
     //    ensuring every partition gets at least 1 exit!
     this.origEast.reconcileExits(this.origWest);
     const exits: Array<{pos: Pos; type: ConnectionType; origScr: Metascreen; isSabreNorth: boolean}> = [];
+    const origEdgeType = new Map<string, ConnectionType>();
     const seenExit = new Set<string>();
     for (const m of [this.origWest, this.origEast]) {
       for (const [pos, type] of m.exits()) {
@@ -1274,7 +1288,9 @@ export class CordelOverworldShuffle implements MazeShuffle {
         // keep it on East so the trigger stays on CordelPlainEast without moving spawns.
         const dest = m.getExit(pos, type);
         const isSabreNorth = dest ? (dest[0] >>> 8) === 0x28 : (pos === 0x06);
-        exits.push({pos, type, origScr: m.get(pos), isSabreNorth});
+        const targetType = this.exitTypeOverrides?.get(k) ?? type;
+        if (targetType !== type) origEdgeType.set(`${pos}:${targetType}`, type);
+        exits.push({pos, type: targetType, origScr: m.get(pos), isSabreNorth});
       }
     }
 
@@ -1283,7 +1299,8 @@ export class CordelOverworldShuffle implements MazeShuffle {
     for (const ex of random.shuffle(exits)) {
       if (ex.type === 'edge:top') {
         let ok = false;
-        const xPool = ex.isSabreNorth ? [6] : [...range(1, rx2 - 1), 6];
+        const eastTopCols = range(rx2 + 1, w - 2);
+        const xPool = ex.isSabreNorth ? eastTopCols : [...range(1, rx2 - 1), ...eastTopCols];
         for (const x of random.shuffle(xPool)) {
           const savedC = corners.map(r => [...r]);
           const savedP = new Set(pinnedCorners);
@@ -1570,6 +1587,9 @@ export class CordelOverworldShuffle implements MazeShuffle {
       return undefined;
     }
 
+    for (const pe of placedExits) {
+      pe.origType = origEdgeType.get(`${pe.origPos}:${pe.origType}`) ?? pe.origType;
+    }
     this.placedExits = placedExits;
     this.eastExitSeeds = eastSeeds;
     this.seamlessPos = seamlessPos;

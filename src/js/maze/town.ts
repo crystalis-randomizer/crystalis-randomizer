@@ -55,6 +55,8 @@ function allocPlane4Screen(rom: Location['rom']): number {
 export interface TownShuffleOverrides {
   /** Explicit shed count requested by house shuffle (omit to preserve vanilla shed count). */
   shedCount?: number;
+  /** Optional map of `${origPos}:${origType}` -> target edge ConnectionType for dynamic exit rotation. */
+  exitTypeOverrides?: ReadonlyMap<string, ConnectionType>;
 }
 
 /**
@@ -245,12 +247,15 @@ export class TownShuffle implements MazeShuffle {
     }
 
     const edgeExits: Array<{origPos: Pos; origType: ConnectionType}> = [];
+    const origEdgeType = new Map<string, ConnectionType>();
     const doorSpecs: ProceduralDoorSpec[] = [];
     let shedDoorCount = 0;
 
     for (const [pos, type, dest] of this.orig.exits()) {
       if (type.startsWith('edge:')) {
-        edgeExits.push({origPos: pos, origType: type});
+        const targetType = this.overrides?.exitTypeOverrides?.get(`${pos}:${type}`) ?? type;
+        if (targetType !== type) origEdgeType.set(`${pos}:${targetType}`, type);
+        edgeExits.push({origPos: pos, origType: targetType});
       } else if (type.startsWith('door') || type === 'fortress' || type === 'cave') {
         const ex = this.orig.get(pos).data.exits?.find(e => e.type === type);
         const dTile = ex?.exits?.[0] ?? 0;
@@ -301,6 +306,9 @@ export class TownShuffle implements MazeShuffle {
       });
     }
     if (!result) return undefined;
+    for (const pe of result.placedExits) {
+      pe.origType = origEdgeType.get(`${pe.origPos}:${pe.origType}`) ?? pe.origType;
+    }
 
     // 3. Slice into fresh Plane 4 Screens and register Metascreens
     const {grid, screenExits, placedExits} = result;

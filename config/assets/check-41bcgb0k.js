@@ -666,6 +666,9 @@ NmtBufTempValue   := $0c
 GameMode         := $41
 BankSelectShadow := $50
 ScreenMode       := $51
+CurrentLocation  := $6c
+PrgBank8000      := $6e
+PrgBankA000      := $6f
 
 ObjectRecoil = $340
 ObjectAtk = $3e0
@@ -4976,6 +4979,64 @@ FtDriverUpdate = FtDriverStart + $05db
 .ifdef _CUSTOM_MUSIC
 
 ;;; ============================================================================
+;;; Named ZP, RAM, SRAM, Hardware & Vanilla Routine Symbols
+;;; ============================================================================
+
+;; Zero-page symbols (:= ensures 2-byte ZP addressing in js65)
+NmiFrameCounter  := $09
+NmiReentrantFlag := $60
+AudioFlags       := $f0
+AudioPtrLo       := $f5
+AudioPtrHi       := $f6
+ApuChannelMask   := $fb
+AudioBgmTimer    := $fe
+
+;; Vanilla audio RAM ($0100..$016b) & FT init latch ($07d4)
+AudioQueueLen    = $0100
+AudioQueueLock   = $0101
+AudioCurrentBgm  = $0102
+AudioQueueBuf    = $0103
+AudioSavedY      = $010f
+AudioCmd         = $0110
+AudioBgmState    = $0111
+AudioSfxChans    = $0168
+FtInitFlag       = $07d4
+
+;; Hardware registers
+PpuMask          = $2001
+ApuStatus        = $4015
+Mmc3BankSelect   = $9ffc
+
+;; FT driver state & saved-track swap buffers in SRAM ($6a60..$6ced)
+FtDriverRamA     = $6a60
+FtDriverRamAHi   = $6b60
+FtDriverRamB     = $6ba0
+FtDriverRamBHi   = $6ca0
+FtPendingCmd     = $6ce0
+FtResumeFlag     = $6ce1
+FtNativeBank     = $6ce2
+FtPlayingTrack   = $6ce3
+FtCurrentFtTrack = $6ce4
+FtEngineActive   = $6ce5
+FtTrackState     = $6ce6
+FtPauseFlag      = $6ce7
+FtInitSongIdx    = $6ce8
+FtModuleBank     = $6ce9
+FtModuleAddrLo   = $6cea
+FtModuleAddrHi   = $6ceb
+FtSavedFtTrack   = $6cec
+FtSavedState     = $6ced
+
+;; Vanilla continuation entry points (unlabeled mid-routine offsets in vanilla ROM)
+VanillaStartSfxBody    = $809e
+VanillaStartBgmBody    = $80ed
+VanillaSfxTableBody    = $8262
+VanillaLoadMapPtr      = $c7a5
+VanillaNmiBody         = $f3cc
+VanillaNmiSkipFrame    = $f419
+VanillaUpdatePpuScroll = $f6ad
+
+;;; ============================================================================
 ;;; Bank $0f: Boss music triggers (7 slots) & post-boss area music restore
 ;;; ============================================================================
 .segment "0f"
@@ -4983,35 +5044,42 @@ FtDriverUpdate = FtDriverStart + $05db
 .org $a4b7
   lda #$00
   jsr FtPlayBossMusic
+.assert * = $a4bc
 
 .org $a68f
   lda #$01
   jsr FtPlayBossMusic
+.assert * = $a694
 
 .org $a99a
   lda #$02
   jsr FtPlayBossMusic
+.assert * = $a99f
 
 .org $acb0
   lda #$03
   jsr FtPlayBossMusic
+.assert * = $acb5
 
 .org $ae0e
   lda #$04
   jsr FtPlayBossMusic
+.assert * = $ae13
 
 .org $af82
   lda #$05
   jsr FtPlayBossMusic
+.assert * = $af87
 
 .org $b186
   lda #$06
   jsr FtPlayBossMusic
+.assert * = $b18b
 
 .org $b770
   ldy #$00
-  sty $0102
-  ldy $6c             ; CurrentLocation (must be 2-byte ZP)
+  sty AudioCurrentBgm
+  ldy CurrentLocation
   jsr FtPlayAreaMusicFrom0f
   nop
 .assert * = $b77b
@@ -5026,23 +5094,27 @@ FtDriverUpdate = FtDriverStart + $05db
   lda #$0c
   jsr BankSwitch8k_a000
   txa
-  jmp $809e
+  jmp VanillaStartSfxBody
+.assert * = $809e
 
 .org $81db
   jsr FtResumeBgmHelper
+.assert * = $81de
 
 .org $8230
   jsr FtLoadTrackHelper
+.assert * = $8233
 
 .org $8258
   lda #$0c
   jsr BankSwitch8k_a000
-  jmp $8262
+  jmp VanillaSfxTableBody
   .byte $00, $00
+.assert * = $8262
 
 .org $8c0c
 FtResumeBgmHelper:
-  lda $6ce2
+  lda FtNativeBank
   jsr BankSwitch8k_a000
   jmp ResumeBgm
 
@@ -5050,17 +5122,17 @@ FtLoadTrackHelper:
   asl a
   tax
   jsr FtSwitchToBank19
-  lda $a021,x
+  lda FtSongMap+1,x
   bmi @notNative
-  lda $a0c0,x
-  sta $f5
-  lda $a0c1,x
-  sta $f6
-  ora $f5
+  lda FtSongModAddrTbl,x
+  sta AudioPtrLo
+  lda FtSongModAddrTbl+1,x
+  sta AudioPtrHi
+  ora AudioPtrLo
   beq @done
-  lda $a020,x
+  lda FtSongMap,x
   bmi @notNative
-  sta $6ce2
+  sta FtNativeBank
   jsr BankSwitch8k_a000
   lda #$ff
   rts
@@ -5070,15 +5142,16 @@ FtLoadTrackHelper:
   rts
 
 FtStartBgmHelper:
-  lda $6ce2
+  lda FtNativeBank
   jsr BankSwitch8k_a000
-  jsr $80ed
+  jsr VanillaStartBgmBody
   jmp FtSwitchToBank19
+.assert * <= $8c4c
 
 ;;; ============================================================================
-;;; Bank $19: Jump table ($a000) and FT/Native audio wrapper ($a280..$a4c9)
-;;; (Tables FtSongMap $a020, FtSongModAddrTbl $a0c0, FtAreaMusicTable $a160,
-;;;  FtBossMusicTable $a260 are emitted dynamically by crystalis_music.ts.)
+;;; Bank $19: Jump table ($a000) and FT/Native audio wrapper ($a280..$a4ff)
+;;; (Tables FtSongMap, FtSongModAddrTbl, FtAreaMusicTable, FtBossMusicTable
+;;;  are emitted dynamically by crystalis_music.ts.)
 ;;; ============================================================================
 .segment "19"
 
@@ -5092,10 +5165,11 @@ FtJumpPlayAreaMusicFrom0f:
 FtJumpPlayBossMusic:
   jmp FtPlayBossMusic19
   .res $14, $00
+.assert * = $a020
 
 .org $a280
 FtPlayAreaMusic:
-  lda $a160,y
+  lda FtAreaMusicTable,y
 FtPlaySongId:
   cmp #$20
   bcc @send
@@ -5110,16 +5184,16 @@ FtPlayAreaMusic0f:
   jmp BankSwitch8k_a000
 
 FtPlayBossMusic19:
-  sty $010f
+  sty AudioSavedY
   tay
-  lda $a260,y
-  ldy $010f
+  lda FtBossMusicTable,y
+  ldy AudioSavedY
   jsr FtPlaySongId
   lda #$0f
   jmp BankSwitch8k_a000
 
 FtAudioTick:
-  lda $07d4
+  lda FtInitFlag
   bne @initialized
   jsr FtInitState
 @initialized:
@@ -5130,93 +5204,94 @@ FtAudioTick:
   lda #^FtDriverStart
   jsr BankSwitch8k_8000
   jsr FtDriverUpdate
-  lda $6e
+  lda PrgBank8000
   jsr BankSwitch8k_8000
   rts
 
 FtInitState:
   lda #$00
-  sta $6ce5
-  sta $6ce0
-  sta $6ce1
-  sta $fb
+  sta FtEngineActive
+  sta FtPendingCmd
+  sta FtResumeFlag
+  sta ApuChannelMask
   lda #$ff
-  sta $6ce0
-  sta $6ce3
-  sta $6ce4
-  sta $6ce8
-  sta $6cec
-  sta $07d4
+  sta FtPendingCmd
+  sta FtPlayingTrack
+  sta FtCurrentFtTrack
+  sta FtInitSongIdx
+  sta FtSavedFtTrack
+  sta FtInitFlag
   rts
 
 FtProcessQueue:
-  lda $0102
+  lda AudioCurrentBgm
   bpl @checkPending
-  lda $fe
+  lda AudioBgmTimer
   bpl @checkNativeIdle
-  lda $6ce5
+  lda FtEngineActive
   bne @checkPending
-  lda $0168
-  ora $0169
-  ora $016a
-  ora $016b
+  lda AudioSfxChans
+  ora AudioSfxChans+1
+  ora AudioSfxChans+2
+  ora AudioSfxChans+3
   and #$0f
   bne @checkPending
   beq @startQueuedBgm
 @checkNativeIdle:
-  lda $0111
+  lda AudioBgmState
   cmp #$ff
   bne @checkPending
-  lda $6ce3
+  lda FtPlayingTrack
   bmi @startQueuedBgm
-  lda $6ce5
+  lda FtEngineActive
   bne @checkPending
 @startQueuedBgm:
-  lda $0102
+  lda AudioCurrentBgm
   and #$7f
-  sta $0102
+  sta AudioCurrentBgm
   cmp #$20
   bcc @storeBgm
   clc
   adc #$af
 @storeBgm:
-  sta $0110
+  sta AudioCmd
   jsr FtDispatchCommand
   rts
 
 @checkPending:
-  lda $6ce0
+  lda FtPendingCmd
   bpl @runDeferred
-  lda $0101
+  lda AudioQueueLock
   bne @ret
-  ldy $0100
+  ldy AudioQueueLen
   beq @ret
-  lda $0103
-  sta $0110
+  lda AudioQueueBuf
+  sta AudioCmd
   jsr FtDispatchCommand
   ldy #$00
 @shiftQueue:
-  lda $0104,y
-  sta $0103,y
+  lda AudioQueueBuf+1,y
+  sta AudioQueueBuf,y
   iny
   cpy #$06
   bne @shiftQueue
-  dec $0100
+  dec AudioQueueLen
 @ret:
   rts
 
 @runDeferred:
-  sta $0110
+  sta AudioCmd
   jsr FtDispatchCommand
   lda #$ff
-  sta $6ce0
+  sta FtPendingCmd
   rts
 
 FtDispatchCommand:
-  lda $0110
+  lda AudioCmd
   bmi @controlOrExt
   cmp #$20
   bcc @playTrack
+@callNative:
   jsr FtCallStartAudio
   rts
 @playTrack:
@@ -5235,32 +5310,29 @@ FtDispatchCommand:
   bcs @pauseCmd
   jmp FtStopMusic
 @pauseCmd:
-  ldx $6ce5
-  beq @nativeSfx
+  ldx FtEngineActive
+  beq @callNative
   lda #$00
-  sta $6ce7
-  rts
-@nativeSfx:
-  jsr FtCallStartAudio
+  sta FtPauseFlag
   rts
 
 FtStopMusic:
-  lda $6ce3
+  lda FtPlayingTrack
   bmi @done
-  lda $6ce5
+  lda FtEngineActive
   bne @stopFt
   lda #$fe
-  sta $0110
-  sta $6ce3
+  sta AudioCmd
+  sta FtPlayingTrack
   jsr FtCallStartAudio
   lda #$ff
-  sta $0111
+  sta AudioBgmState
   rts
 @stopFt:
-  lda $fb
-  sta $4015
+  lda ApuChannelMask
+  sta ApuStatus
   lda #$ff
-  sta $6ce3
+  sta FtPlayingTrack
 @done:
   rts
 
@@ -5268,76 +5340,74 @@ FtStartTrack:
   pha
   asl a
   tax
-  lda $a021,x
+  lda FtSongMap+1,x
   bpl @validEntry
   jsr FtStopMusic
+@popRet:
   pla
   rts
 @validEntry:
   tay
-  lda $a0c0,x
-  sta $f5
-  sta $6cea
-  lda $a0c1,x
-  sta $f6
-  sta $6ceb
-  ora $f5
+  lda FtSongModAddrTbl,x
+  sta AudioPtrLo
+  sta FtModuleAddrLo
+  lda FtSongModAddrTbl+1,x
+  sta AudioPtrHi
+  sta FtModuleAddrHi
+  ora AudioPtrLo
   beq @popRet
-  lda $a020,x
+  lda FtSongMap,x
   bmi @startFtTrack
   ;; Native Crystalis track
-  sta $6ce2
-  lda $fb
-  sta $4015
-  lda $f0
+  sta FtNativeBank
+  lda ApuChannelMask
+  sta ApuStatus
+  lda AudioFlags
   ora #$01
-  sta $f0
+  sta AudioFlags
   jsr FtStartBgmHelper
-  lda $f0
+  lda AudioFlags
   and #$fe
-  sta $f0
+  sta AudioFlags
   pla
-  sta $6ce3
+  sta FtPlayingTrack
   lda #$00
-  sta $6ce5
-  rts
-@popRet:
-  pla
+  sta FtEngineActive
   rts
 
 @startFtTrack:
   eor #$ff
-  sta $6ce9
-  sty $6ce8
+  sta FtModuleBank
+  sty FtInitSongIdx
   lda #$fe
-  sta $0110
+  sta AudioCmd
   jsr FtCallStartAudio
   lda #$ff
-  sta $0111
+  sta AudioBgmState
   pla
-  cmp $0102
+  cmp AudioCurrentBgm
   bne @newTrack
-  cmp $6ce4
+  cmp FtCurrentFtTrack
   beq @resumeCurrent
-  cmp $6cec
+  cmp FtSavedFtTrack
   beq @swapSaved
 @newTrack:
-  ldy $6ce4
+  ldy FtCurrentFtTrack
   bmi @setCurrent
   pha
   jsr FtSaveState
   pla
 @setCurrent:
-  sta $6ce4
-  sta $6ce3
+  sta FtCurrentFtTrack
+  sta FtPlayingTrack
   rts
 @resumeCurrent:
-  sta $6ce3
+  sta FtPlayingTrack
 @markResume:
   lda #$8f
-  sta $6ce8
-  sta $6ce5
-  sta $6ce1
+  sta FtInitSongIdx
+  sta FtEngineActive
+  sta FtResumeFlag
   rts
 @swapSaved:
   jsr FtSwapState
@@ -5347,53 +5417,53 @@ FtSaveState:
   ldx #$00
 @loop1:
   dex
-  lda $6a60,x
-  sta $6ba0,x
+  lda FtDriverRamA,x
+  sta FtDriverRamB,x
   txa
   bne @loop1
   ldx #$40
 @loop2:
   dex
-  lda $6b60,x
-  sta $6ca0,x
+  lda FtDriverRamAHi,x
+  sta FtDriverRamBHi,x
   txa
   bne @loop2
-  lda $6ce4
-  sta $6cec
-  lda $6ce6
-  sta $6ced
+  lda FtCurrentFtTrack
+  sta FtSavedFtTrack
+  lda FtTrackState
+  sta FtSavedState
   rts
 
 FtSwapState:
   ldx #$00
 @loop1:
   dex
-  lda $6a60,x
-  ldy $6ba0,x
-  sta $6ba0,x
+  lda FtDriverRamA,x
+  ldy FtDriverRamB,x
+  sta FtDriverRamB,x
   tya
-  sta $6a60,x
+  sta FtDriverRamA,x
   txa
   bne @loop1
   ldx #$40
 @loop2:
   dex
-  lda $6b60,x
-  ldy $6ca0,x
-  sta $6ca0,x
+  lda FtDriverRamAHi,x
+  ldy FtDriverRamBHi,x
+  sta FtDriverRamBHi,x
   tya
-  sta $6b60,x
+  sta FtDriverRamAHi,x
   txa
   bne @loop2
-  lda $6ce4
-  ldy $6cec
-  sta $6cec
-  sty $6ce3
-  sty $6ce4
-  lda $6ce6
-  ldy $6ced
-  sta $6ced
-  sty $6ce6
+  lda FtCurrentFtTrack
+  ldy FtSavedFtTrack
+  sta FtSavedFtTrack
+  sty FtPlayingTrack
+  sty FtCurrentFtTrack
+  lda FtTrackState
+  ldy FtSavedState
+  sta FtSavedState
+  sty FtTrackState
   rts
 
 FtCallStartAudio:
@@ -5409,6 +5479,7 @@ FtCallResumeAudio:
   lda #<(FtSwitchToBank19 - 1)
   pha
   jmp ResumeAudio
+.assert * = $a4c9
 
 ;;; ============================================================================
 ;;; Fixed Bank $fe ($c000..$dfff): StartAudioTrack hook
@@ -5419,16 +5490,17 @@ FtCallResumeAudio:
   pha
   jsr FtDecodeTrackId
   bcs @notBgm
-  cmp $0102
+  cmp AudioCurrentBgm
   bne @storeBgm
   pla
   rts
   .byte $00, $00, $00, $00, $00, $00
 @storeBgm:
-  sta $0102
+  sta AudioCurrentBgm
 @notBgm:
   pla
-  sty $010f
+  sty AudioSavedY
+.assert * = $c13f
 
 ;;; ============================================================================
 ;;; Fixed Bank $ff ($e000..$ffff): Area music load, NMI/IRQ hooks, MaybeUpdateMusic
@@ -5438,10 +5510,10 @@ FtCallResumeAudio:
 .org $e628
   lda #$19
   jsr BankSwitch8k_a000
-  ldy $6c             ; CurrentLocation (must be 2-byte ZP; $e637 is \`ldy #$01\`!)
+  ldy CurrentLocation
   jsr FtJumpPlayAreaMusic
   lda #$00
-  jsr $c7a5
+  jsr VanillaLoadMapPtr
 .assert * = $e637
 
 .org $f3ba
@@ -5449,18 +5521,20 @@ FtCallResumeAudio:
   pha
   txa
   pha
-  lda $60
-  beq $f3cc
-  jmp $f419
+  lda NmiReentrantFlag
+  beq VanillaNmiBody
+  jmp VanillaNmiSkipFrame
 FtNmiPpuHelper:
-  sta $2001
-  jsr $f6ad
+  sta PpuMask
+  jsr VanillaUpdatePpuScroll
   rts
+.assert * = $f3cc
 
 .org $f414
   jsr FtNmiPpuHelper
-  inc $09
+  inc NmiFrameCounter
   jsr MaybeUpdateMusic
+.assert * = $f41c
 
 ;;; Redirect IRQ music updates to rts (NMI handles FT audio update once/frame)
 .org $f4d0
@@ -5477,11 +5551,11 @@ FtNmiPpuHelper:
 .org $f7fe
 OVERRIDE
 MaybeUpdateMusic:
-  lda $50
+  lda BankSelectShadow
   pha
-  lda $6f
+  lda PrgBankA000
   pha
-  lda $6e
+  lda PrgBank8000
   pha
   cli
   lda #$19
@@ -5492,8 +5566,8 @@ MaybeUpdateMusic:
   pla
   jsr BankSwitch8k_a000
   pla
-  sta $50
-  sta $9ffc
+  sta BankSelectShadow
+  sta Mmc3BankSelect
   rts
 
 FtDecodeTrackId:
@@ -5533,6 +5607,7 @@ FtPushBank19:
   jsr BankSwitch8k_a000
   pla
   rts
+.assert * = $f84b
 
 FREE_UNTIL $f8cb
 

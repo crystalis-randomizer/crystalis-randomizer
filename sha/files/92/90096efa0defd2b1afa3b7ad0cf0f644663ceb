@@ -1,0 +1,35 @@
+<script>var CR_PERMALINK = true;</script>
+<!DOCTYPE html>
+<!-- Global site tag (gtag.js) - Google Analytics -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=UA-131783670-1"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'UA-131783670-1');
+</script>
+<script>
+var __VERSION__ = {
+  'STATUS': 'unstable',
+  'VERSION': 'experimental',
+  'LABEL': 'experimental 1b210a8',
+  'HASH': '1b210a8c1ae3d2b699b461d6759a849b22f9d059',
+  'DATE': new Date(1798185300000),
+  'PREV': 'e1774bc',
+};
+if (typeof global !== 'undefined') global['__VERSION__'] = __VERSION__;
+</script>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Crystalis Randomizer</title>
+  <link rel="icon" href="./assets/favicon-ehybr84n.ico">
+  
+  
+<link rel="stylesheet" crossorigin href="./assets/check-9sndt3em.css"><script type="module" crossorigin src="./assets/index-nc9esbf3.js"></script><link rel="modulepreload" crossorigin href="./assets/check-tjdhzy6j.js"><link rel="modulepreload" crossorigin href="./assets/check-ay2v837q.js"><link rel="modulepreload" crossorigin href="./assets/check-bwex67hk.js"><link rel="modulepreload" crossorigin href="./assets/check-nvmcytm3.js"><link rel="modulepreload" crossorigin href="./assets/check-6cpx3t9t.js"></head>
+<body>
+  <div id="app"></div>
+</body>
+</html>

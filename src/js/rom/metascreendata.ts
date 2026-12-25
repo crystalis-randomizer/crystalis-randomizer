@@ -281,7 +281,7 @@ export function readScreen(spec: string,
 
 export type StairType = 'stair:up' | 'stair:down';
 export type EdgeType = 'edge:top' | 'edge:bottom' | 'edge:left' | 'edge:right';
-export type SeamlessType = 'seamless:up' | 'seamless:down';
+export type SeamlessType = 'seamless:up' | 'seamless:down' | 'seamless:left' | 'seamless:right';
 export type ConnectionType =
     StairType | EdgeType | SeamlessType |
     'cave' | 'crypt' | 'door' | 'door2' | 'door3' | 'fortress' |
@@ -455,5 +455,25 @@ export function seamlessDown(tile: number, width = 2): Connection {
     dir: 2,
     get entrance(): number { throw new Error('does not make sense'); },
     exits: seq(width, i => (tile + i)),
+  };
+}
+
+/** @param tile Top-left tile of transition (height 2, walking left) */
+export function seamlessLeft(tile: number, height = 2): Connection {
+  return {
+    type: 'seamless:left',
+    dir: 1,
+    get entrance(): number { throw new Error('does not make sense'); },
+    exits: seq(height, i => (tile + (i << 4))),
+  };
+}
+
+/** @param tile Top-left tile of transition (height 2, walking right) */
+export function seamlessRight(tile: number, height = 2): Connection {
+  return {
+    type: 'seamless:right',
+    dir: 3,
+    get entrance(): number { throw new Error('does not make sense'); },
+    exits: seq(height, i => (tile + (i << 4))),
   };
 }

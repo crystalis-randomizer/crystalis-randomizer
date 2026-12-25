@@ -5,7 +5,7 @@ import {DefaultMap, hex1} from '../util';
 import {Metascreen, Uid} from './metascreen';
 import {MetascreenData, bottomEdge, bottomEdgeHouse, cave, door, downStair,
         icon, leftEdge, readScreen,
-        rightEdge, seamlessDown, seamlessUp, topEdge, upStair, waterfallCave,
+        rightEdge, seamlessDown, seamlessLeft, seamlessRight, seamlessUp, topEdge, upStair, waterfallCave,
        } from './metascreendata.js';
 import {Metatileset, Metatilesets} from './metatileset';
 import {ScreenFix /*, withRequire*/} from './screenfix';
@@ -3258,6 +3258,65 @@ export class Metascreens extends EntityBase {
          S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80`,
       ['C', rom.metascreens.cornerNW],
       ['S', rom.metascreens.slopeAbovePortoa]),
+  });
+  // Synthesized open plain with a self-contained single-screen tall-grass clump
+  // (no river), so Cordel always has standalone grass pockets (allocated in Plane 6).
+  readonly open_grassClump = this.metascreen({
+    id: ~0x88,
+    icon: icon`
+      |   |
+      | v |
+      |   |`,
+    tile: 'ooo|ooo|ooo',
+    tilesets: {river: {}},
+    edges: 'oooo',
+    definition: () => readScreen(
+        `80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 51 52 52 52 52 53 80 80 80 80 80
+         80 80 80 80 51 57 57 57 57 57 57 53 80 80 80 80
+         80 80 80 80 46 57 57 57 57 57 57 47 80 80 80 80
+         80 80 80 80 46 57 57 57 57 57 57 47 80 80 80 80
+         80 80 80 80 46 57 57 57 57 57 57 47 80 80 80 80
+         80 80 80 80 43 44 57 57 57 57 44 45 80 80 80 80
+         80 80 80 80 80 80 43 44 44 45 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80
+         80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80`),
+  });
+  // Synthesized vertical river with a horizontal wooden bridge (seamless:left /
+  // seamless:right), enabling 50/50 vertical vs horizontal wooden bridges in Cordel
+  // (allocated in Plane 6).
+  readonly riverNS_woodenBridge = this.metascreen({
+    id: ~0x89,
+    icon: icon`║
+      | ║ |
+      |═╬═|
+      | ║ |`,
+    tile: 'oro|ooo|oro',
+    tilesets: {river: {}},
+    edges: 'roro',
+    exits: [seamlessLeft(0x67), seamlessRight(0x68)],
+    definition: (rom: Rom) => readScreen(
+        `R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  80 80 R  R  R  R  80 80 R  R  R  R
+         R  R  R  80 80 7b 7b 7b 7b 7b 80 80 R  R  R  R
+         R  R  R  80 80 7c 7c 7c 7c 7c 80 80 R  R  R  R
+         R  R  R  80 80 7c 7c 7c 7c 7c 80 80 R  R  R  R
+         R  R  R  80 80 7b 7b 7b 7b 7b 80 80 R  R  R  R
+         R  R  R  R  80 7d 7e 7e 7e 7f 80 R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R
+         R  R  R  R  R  R  R  R  R  R  R  R  R  R  R  R`,
+      ['R', rom.metascreens.riverNS]),
   });
   readonly whirlpoolOpen = this.metascreen({
     id: 0xc6,

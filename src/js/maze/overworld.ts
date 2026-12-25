@@ -1016,6 +1016,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
   private placedExits: PlacedExit[] = [];
   private eastExitSeeds: Pos[] = [];
   private seamlessPos: Pos = 0;
+  private seamlessVertical = false;
   private lastRandom!: Random;
 
   constructor(
@@ -1073,8 +1074,13 @@ export class CordelOverworldShuffle implements MazeShuffle {
       west.setExitOneWay(pe.newPos, pe.newType, dest);
       east.setExitOneWay(pe.newPos, pe.newType, dest);
     }
-    west.setExitOneWay(this.seamlessPos, 'seamless:down', [(east.id << 8) | this.seamlessPos, 'seamless:up']);
-    east.setExitOneWay(this.seamlessPos, 'seamless:up', [(west.id << 8) | this.seamlessPos, 'seamless:down']);
+    if (this.seamlessVertical) {
+      west.setExitOneWay(this.seamlessPos, 'seamless:right', [(east.id << 8) | this.seamlessPos, 'seamless:left']);
+      east.setExitOneWay(this.seamlessPos, 'seamless:left', [(west.id << 8) | this.seamlessPos, 'seamless:right']);
+    } else {
+      west.setExitOneWay(this.seamlessPos, 'seamless:down', [(east.id << 8) | this.seamlessPos, 'seamless:up']);
+      east.setExitOneWay(this.seamlessPos, 'seamless:up', [(west.id << 8) | this.seamlessPos, 'seamless:down']);
+    }
 
     // 2. Transfer flags: preserve freeFlags (ice bridge flag) & custom:true caves.
     west.freeFlags = new Set(this.origWest.freeFlags);
@@ -1226,51 +1232,99 @@ export class CordelOverworldShuffle implements MazeShuffle {
       (corners[sy + 1][sx] << 1) |
       corners[sy + 1][sx + 1];
 
-    // 1. Carve a T-forked river (matching vanilla's 3-region topology) so:
-    //    - Region 1 (West + NW): Brynmaer, Mt Sabre West, Sealed Cave 8, Stom (no bridge needed)
-    //    - Region 2 (South-Central pocket): Amazones (crossed ONLY via ice bridge riverNS_bridge)
-    //    - Region 3 (East): Swamp + Mt Sabre North (crossed ONLY via wooden bridge riverWE_woodenBridge)
-    //    Mountain ridges above riverBoundaryE_waterfall (x=rx2, y<=ry) and below
-    //    riverBoundaryS_waterfall (x=rx2, y>=ry+2) keep all 3 regions strictly separated.
-    const rx = random.pick([1, 2, 3]);
-    const maxForkW = Math.min(2, 5 - rx - 1); // keep rx2 <= 5 so East basin has >= 2 cols
-    const forkW = maxForkW >= 2 ? random.pick([1, 2]) : 1;
-    const rx2 = rx + forkW + 1;
-    const ry = random.pick([1, 2, 3]);
-    const woodenBx = rx + 1 + random.nextInt(forkW);
-    const iceBy = ry + 2 + random.nextInt(Math.max(1, h - 2 - (ry + 2))); // ry+2 .. h-2
+    // 1. Carve a 3-region forked river (50/50 horizontal wooden bridge vs vertical wooden bridge)
+    //    so West (no bridge), Pocket (ice bridge only), and East (wooden bridge only) are
+    //    strictly separated with varied river shapes and no forced tall grass under the bridge.
     const pickRiverWE = () =>
       hasScreen(ts, ms.riverWE_plain) && random.next() < 0.7 ? ms.riverWE_plain : ms.riverWE;
+    const verticalBridge = hasScreen(ts, ms.riverNS_woodenBridge) && random.next() < 0.5;
 
-    if (!pinScreenMask(rx, ry, MASK_OOOO, ms.riverBendSE)) return undefined;
-    for (let x = rx + 1; x < rx2; x++) {
-      const scr = x === woodenBx ? ms.riverWE_woodenBridge : pickRiverWE();
-      if (!pinScreenMask(x, ry, MASK_OOOO, scr)) return undefined;
+    let rx = 2;
+    let rx2 = 4;
+    let ry = 2;
+    let forkY = 4;
+    let seamlessPos: Pos;
+
+    if (verticalBridge) {
+      // Vertical main river at rx in {2, 3} with two east branches at y=1 and y=forkY (4):
+      //   - West: x < rx (plus row 0 above riverBendSE)
+      //   - East: x > rx, rows 2..3 (crossed ONLY via riverNS_woodenBridge at (rx, woodenBy))
+      //   - Pocket: x > rx, rows 5..7 (crossed ONLY via riverNS_bridge at (rx, iceBy))
+      rx = random.pick([2, 3]);
+      forkY = 4;
+      const woodenBy = random.pick([2, 3]);
+      const iceBy = random.pick([5, 6]);
+
+      if (!pinScreenMask(rx, 1, MASK_OOOO, ms.riverBendSE)) return undefined;
+      for (let x = rx + 1; x <= w - 2; x++) {
+        if (!pinScreenMask(x, 1, MASK_OOOO, pickRiverWE())) return undefined;
+      }
+      if (!pinScreenMask(w - 1, 1, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
+
+      for (let y = 2; y < forkY; y++) {
+        const scr = y === woodenBy ? ms.riverNS_woodenBridge : ms.riverNS;
+        if (!pinScreenMask(rx, y, MASK_OOOO, scr)) return undefined;
+      }
+
+      if (!pinScreenMask(rx, forkY, MASK_OOOO, ms.riverBranchNSE)) return undefined;
+      for (let x = rx + 1; x <= w - 2; x++) {
+        if (!pinScreenMask(x, forkY, MASK_OOOO, pickRiverWE())) return undefined;
+      }
+      if (!pinScreenMask(w - 1, forkY, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
+
+      for (let y = forkY + 1; y <= h - 2; y++) {
+        const scr = y === iceBy ? ms.riverNS_bridge : ms.riverNS;
+        if (!pinScreenMask(rx, y, MASK_OOOO, scr)) return undefined;
+      }
+      if (!pinScreenMask(rx, h - 1, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
+
+      seamlessPos = (woodenBy << 4) | rx;
+    } else {
+      // Horizontal T-forked river with N-S wooden bridge on row ry:
+      //   - West: x < rx (and north of fork)
+      //   - Pocket: rx < x <= rx2, y >= ry + 2 (crossed ONLY via ice bridge)
+      //   - East: x >= rx2 + 1 (crossed ONLY via riverWE_woodenBridge)
+      rx = random.pick([1, 2, 3]);
+      const maxForkW = Math.min(2, 5 - rx - 1); // keep rx2 <= 5 so East basin has >= 2 cols
+      const forkW = maxForkW >= 2 ? random.pick([1, 2]) : 1;
+      rx2 = rx + forkW + 1;
+      ry = random.pick([1, 2, 3]);
+      const woodenBx = rx + 1 + random.nextInt(forkW);
+      const iceBy = ry + 2 + random.nextInt(Math.max(1, h - 2 - (ry + 2))); // ry+2 .. h-2
+
+      if (!pinScreenMask(rx, ry, MASK_OOOO, ms.riverBendSE)) return undefined;
+      for (let x = rx + 1; x < rx2; x++) {
+        const scr = x === woodenBx ? ms.riverWE_woodenBridge : pickRiverWE();
+        if (!pinScreenMask(x, ry, MASK_OOOO, scr)) return undefined;
+      }
+      if (!pinScreenMask(rx2, ry, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
+
+      if (!pinScreenMask(rx, ry + 1, MASK_OOOO, ms.riverBranchNSE)) return undefined;
+      for (let x = rx + 1; x < rx2; x++) {
+        if (!pinScreenMask(x, ry + 1, MASK_OOOO, pickRiverWE())) return undefined;
+      }
+      if (!pinScreenMask(rx2, ry + 1, MASK_OMOO, ms.riverBendWS)) return undefined;
+      if (!pinScreenMask(rx2, ry + 2, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
+
+      for (let y = ry + 2; y <= h - 2; y++) {
+        const scr = y === iceBy ? ms.riverNS_bridge : ms.riverNS;
+        if (!pinScreenMask(rx, y, MASK_OOOO, scr)) return undefined;
+      }
+      if (!pinScreenMask(rx, h - 1, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
+
+      // Pin mountain barrier along cx = rx2 + 1 separating West/Pocket from East
+      // everywhere EXCEPT y = ry + 2 (reachable ONLY by crossing riverWE_woodenBridge!).
+      for (let y = 0; y <= h; y++) {
+        if (y !== ry + 2 && !pinCorner(rx2 + 1, y, 0)) return undefined;
+      }
+
+      seamlessPos = (ry << 4) | woodenBx;
     }
-    if (!pinScreenMask(rx2, ry, MASK_OMOM, ms.riverBoundaryE_waterfall)) return undefined;
 
-    if (!pinScreenMask(rx, ry + 1, MASK_OOOO, ms.riverBranchNSE)) return undefined;
-    for (let x = rx + 1; x < rx2; x++) {
-      if (!pinScreenMask(x, ry + 1, MASK_OOOO, pickRiverWE())) return undefined;
-    }
-    if (!pinScreenMask(rx2, ry + 1, MASK_OMOO, ms.riverBendWS)) return undefined;
-    if (!pinScreenMask(rx2, ry + 2, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
-
-    for (let y = ry + 2; y <= h - 2; y++) {
-      const scr = y === iceBy ? ms.riverNS_bridge : ms.riverNS;
-      if (!pinScreenMask(rx, y, MASK_OOOO, scr)) return undefined;
-    }
-    if (!pinScreenMask(rx, h - 1, MASK_OOMM, ms.riverBoundaryS_waterfall)) return undefined;
-
-    // Pin mountain barrier along cx = rx2 + 1 separating West/Pocket (cols 0..rx2)
-    // from East (cols rx2+1..w-1) everywhere EXCEPT y = ry + 2 (the SE corner of
-    // riverBendWS / NE corner of riverBoundaryS_waterfall, reachable ONLY by
-    // crossing riverWE_woodenBridge!).
-    for (let y = 0; y <= h; y++) {
-      if (y !== ry + 2 && !pinCorner(rx2 + 1, y, 0)) return undefined;
-    }
-
-    const seamlessPos = (ry << 4) | woodenBx;
+    const partOf = (x: number, y: number): 'west' | 'pocket' | 'east' =>
+      verticalBridge
+        ? (x <= rx ? 'west' : y < forkY ? 'east' : 'pocket')
+        : (x >= rx2 + 1 ? 'east' : (x > rx && y >= ry + 2) ? 'pocket' : 'west');
 
     // 2. Flexibly partition external exits across the 3 river regions (West, Pocket, East),
     //    ensuring every partition gets at least 1 exit!
@@ -1300,7 +1354,9 @@ export class CordelOverworldShuffle implements MazeShuffle {
       if (ex.type === 'edge:top') {
         let ok = false;
         const eastTopCols = range(rx2 + 1, w - 2);
-        const xPool = ex.isSabreNorth ? eastTopCols : [...range(1, rx2 - 1), ...eastTopCols];
+        const xPool = verticalBridge
+          ? range(1, w - 2)
+          : (ex.isSabreNorth ? eastTopCols : [...range(1, rx2 - 1), ...eastTopCols]);
         for (const x of random.shuffle(xPool)) {
           const savedC = corners.map(r => [...r]);
           const savedP = new Set(pinnedCorners);
@@ -1313,8 +1369,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
               pinScreenMask(x, 1, MASK_OOMM, ms.exitS) &&
               pinScreenMask(x, 2, MASK_MMOO, ms.exitN)) {
             placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
-            if (x >= rx2 + 1) partitionCount.east++;
-            else partitionCount.west++;
+            partitionCount[partOf(x, 0)]++;
             ok = true;
             break;
           }
@@ -1326,8 +1381,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
               pinScreenMask(x, 0, MASK_MMMM, ms.valleyBridge) &&
               pinScreenMask(x, 1, MASK_MMOO, ms.exitN)) {
             placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
-            if (x >= rx2 + 1) partitionCount.east++;
-            else partitionCount.west++;
+            partitionCount[partOf(x, 0)]++;
             ok = true;
             break;
           }
@@ -1337,18 +1391,15 @@ export class CordelOverworldShuffle implements MazeShuffle {
 
           if (pinScreenMask(x, 0, MASK_MMOO, ms.exitN)) {
             placedExits.push({origPos: ex.pos, origType: ex.type, newPos: x, newType: 'edge:top'});
-            if (x >= rx2 + 1) partitionCount.east++;
-            else partitionCount.west++;
+            partitionCount[partOf(x, 0)]++;
             ok = true;
             break;
           }
         }
         if (!ok) return undefined;
       } else if (ex.type === 'edge:bottom') {
-        // Can go in West (x=1), Pocket (x=3), or East (x=5..6), and can likewise
-        // get a constricted choke neck or valleyBridge on any column with room!
         let ok = false;
-        const xPool = [1, woodenBx, 5, 6];
+        const xPool = range(1, w - 2).filter(x => x !== rx && (verticalBridge || x !== rx2));
         for (const x of random.shuffle(xPool)) {
           const savedC = corners.map(r => [...r]);
           const savedP = new Set(pinnedCorners);
@@ -1362,9 +1413,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
               origPos: ex.pos, origType: ex.type,
               newPos: ((h - 1) << 4) | x, newType: 'edge:bottom',
             });
-            if (x === woodenBx) partitionCount.pocket++;
-            else if (x < rx) partitionCount.west++;
-            else partitionCount.east++;
+            partitionCount[partOf(x, h - 1)]++;
             ok = true;
             break;
           }
@@ -1379,9 +1428,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
               origPos: ex.pos, origType: ex.type,
               newPos: ((h - 1) << 4) | x, newType: 'edge:bottom',
             });
-            if (x === woodenBx) partitionCount.pocket++;
-            else if (x < rx) partitionCount.west++;
-            else partitionCount.east++;
+            partitionCount[partOf(x, h - 1)]++;
             ok = true;
             break;
           }
@@ -1394,9 +1441,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
               origPos: ex.pos, origType: ex.type,
               newPos: ((h - 1) << 4) | x, newType: 'edge:bottom',
             });
-            if (x === woodenBx) partitionCount.pocket++;
-            else if (x < rx) partitionCount.west++;
-            else partitionCount.east++;
+            partitionCount[partOf(x, h - 1)]++;
             ok = true;
             break;
           }
@@ -1404,13 +1449,16 @@ export class CordelOverworldShuffle implements MazeShuffle {
         if (!ok) return undefined;
       } else if (ex.type === 'edge:right') {
         let ok = false;
-        for (const y of random.shuffle(range(1, h - 2))) {
+        const yPool = verticalBridge && partitionCount.east === 0
+          ? [...random.shuffle([2, 3]), ...random.shuffle([5, 6])]
+          : random.shuffle(range(1, h - 2));
+        for (const y of yPool) {
           if (pinScreenMask(w - 1, y, MASK_OMOM, ms.exitE)) {
             placedExits.push({
               origPos: ex.pos, origType: ex.type,
               newPos: (y << 4) | (w - 1), newType: 'edge:right',
             });
-            partitionCount.east++;
+            partitionCount[partOf(w - 1, y)]++;
             ok = true;
             break;
           }
@@ -1514,18 +1562,17 @@ export class CordelOverworldShuffle implements MazeShuffle {
     }
 
     // 4. Place deferred caves across any partition, guaranteeing the Ice-Bridge
-    //    pocket (and every other partition) gets at least 1 exit!
+    //    pocket and East partition each get at least 1 exit!
     for (const ex of deferredCaves) {
-      const needPocket = partitionCount.pocket === 0;
+      const needEast = partitionCount.east === 0;
+      const needPocket = !needEast && partitionCount.pocket === 0;
       const slots: Array<{pos: Pos; scr: Metascreen; part: 'west' | 'pocket' | 'east'}> = [];
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const pos = (y << 4) | x;
           if (pinnedScreens.has(pos)) continue;
-          const part: 'west' | 'pocket' | 'east' =
-            x >= rx2 + 1 ? 'east'
-            : (x > rx && y >= ry + 2) ? 'pocket'
-            : 'west';
+          const part = partOf(x, y);
+          if (needEast && part !== 'east') continue;
           if (needPocket && part !== 'pocket') continue;
           const m = maskAt(x, y);
           if (m === MASK_MMOO && hasScreen(ts, ms.boundaryN_cave)) slots.push({pos, scr: ms.boundaryN_cave, part});
@@ -1545,7 +1592,20 @@ export class CordelOverworldShuffle implements MazeShuffle {
       return undefined;
     }
 
-    // 5. Stamp 1x2 longGrass patches on unpinned OOOO screens.
+    // 5. Stamp 1-2 standalone single-screen grass clumps (no river!) and 1x2 longGrass patches.
+    if (hasScreen(ts, ms.open_grassClump)) {
+      const oooo: Pos[] = [];
+      for (let y = 1; y <= h - 2; y++) {
+        for (let x = 1; x <= w - 2; x++) {
+          const p = (y << 4) | x;
+          if (!pinnedScreens.has(p) && maskAt(x, y) === MASK_OOOO) oooo.push(p);
+        }
+      }
+      const targetClumps = Math.min(oooo.length, random.pick([1, 2]));
+      for (const p of random.shuffle(oooo).slice(0, targetClumps)) {
+        pinnedScreens.set(p, ms.open_grassClump);
+      }
+    }
     if (hasScreen(ts, ms.longGrassN) && hasScreen(ts, ms.longGrassS)) {
       const starts: Array<[number, number]> = [];
       for (let y = 1; y <= h - 3; y++) for (let x = 1; x <= w - 2; x++) starts.push([x, y]);
@@ -1580,7 +1640,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
     // 6b. Ensure Cordel Plain has at least one walkably-reachable single-screen
     //     contained grass clump for its hidden chest ($25).
     const eastSeeds = placedExits
-      .filter(pe => (pe.newPos & 0xf) >= rx2 + 1)
+      .filter(pe => partOf(pe.newPos & 0xf, pe.newPos >>> 4) === 'east')
       .map(pe => pe.newPos);
     const allSeeds = placedExits.map(pe => pe.newPos);
     if (!eastSeeds.length || !findReachableFoliageClumps(this.locEast.rom, east, allSeeds, undefined, true).length) {
@@ -1593,6 +1653,7 @@ export class CordelOverworldShuffle implements MazeShuffle {
     this.placedExits = placedExits;
     this.eastExitSeeds = eastSeeds;
     this.seamlessPos = seamlessPos;
+    this.seamlessVertical = verticalBridge;
     return [west, east];
   }
 }

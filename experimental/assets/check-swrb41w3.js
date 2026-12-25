@@ -14647,7 +14647,58 @@ ${this.show()}`);let next=allPoi.shift();if(!next)throw Error(`Ran out of POI fo
          W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
          W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
          W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
-         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,["W",rom.metascreens.boundaryW])});this.whirlpoolOpen=this.metascreen({id:198,icon:icon`
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,["W",rom.metascreens.boundaryW])});this.riverWE_plain=this.metascreen({id:-134,icon:icon`
+      |   |
+      |═══|
+      |   |`,tile:"ooo|rrr|ooo",tilesets:{river:{}},edges:"oror",definition:(rom)=>readScreen(`W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  a4 a4 a4 a4 a4 W  W  W  W  W
+         W  W  W  W  W  W  a5 a5 a5 a5 a5 W  W  W  W  W
+         W  W  W  W  W  W  b0 b0 b0 b0 b0 W  W  W  W  W
+         W  W  W  W  W  W  b0 b0 b0 b0 b0 W  W  W  W  W
+         W  W  W  W  W  W  a6 a6 a6 a6 a6 W  W  W  W  W
+         W  W  W  W  W  W  a7 a7 a7 a7 a7 W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W
+         W  W  W  W  W  W  W  W  W  W  W  W  W  W  W  W`,["W",rom.metascreens.riverWE_woodenBridge])});this.slopeStandalone=this.metascreen({id:-135,icon:icon`
+      |█↓█|
+      |▀↓▀|
+      |   |`,tile:" ↓ |ooo|ooo",tilesets:{river:{}},feature:["portoa2"],edges:"1vov",definition:(rom)=>readScreen(`S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         S  S  S  S  S  S  S  S  S  S  S  S  S  S  S  S
+         d7 9e 9f df d9 c2 c1 cf S  S  S  S  S  S  S  S
+         f7 f7 9f 8e d7 9e c7 11 S  S  S  S  S  S  S  S
+         fd f8 fc 80 f7 f8 9e f8 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 fc 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S
+         80 80 80 80 80 80 80 80 S  S  S  S  S  S  S  S`,["S",rom.metascreens.slopeAbovePortoa])});this.cornerNW_portoaRiver=this.metascreen({id:-136,icon:icon`
+      |███|
+      |██▀|
+      |│  |`,tile:"   | oo|roo",tilesets:{river:{}},edges:"  2v",definition:(rom)=>readScreen(`C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  C  C  C  C  C  C  C  C
+         C  C  C  C  C  C  C  C  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80
+         S  S  S  S  S  S  S  S  80 80 80 80 80 80 80 80`,["C",rom.metascreens.cornerNW],["S",rom.metascreens.slopeAbovePortoa])});this.whirlpoolOpen=this.metascreen({id:198,icon:icon`
       |   |
       | ╳ |
       |   |`,tile:"ooo|ooo|ooo",tilesets:{sea:{}},feature:["whirlpool"],edges:"oooo",flag:"calm"});this.quicksandOpen=this.metascreen({id:198,icon:icon`

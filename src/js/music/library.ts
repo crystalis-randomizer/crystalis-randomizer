@@ -28,6 +28,7 @@ export interface MusicSong {
   readonly engine: 'native' | 'ft';
   readonly number: number;
   readonly title: string;
+  readonly group?: string;
   readonly author?: string;
   readonly tags: Set<string>;
   readonly enabled: boolean;
@@ -496,6 +497,7 @@ export async function parseFtLibrary(
           engine: 'ft',
           number: songNum,
           title: songTitle,
+          group: grpTitle ?? undefined,
           author,
           tags,
           enabled,

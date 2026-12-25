@@ -39,6 +39,17 @@ export interface CryrSpriteEntry {
   nss: string;
 }
 
+export interface CryrCuratedPoolEntry {
+  trackId: string;
+  usesOverride?: string[];
+}
+
+export interface CryrCuratedPool {
+  name: string;
+  description?: string;
+  entries: CryrCuratedPoolEntry[];
+}
+
 export interface CryrBundlePayload {
   version: 1;
   name?: string;
@@ -50,7 +61,9 @@ export interface CryrBundlePayload {
   module?: string;
   /** Base64url-encoded Config.OptionsGenerator (only explicitly included optional fields). */
   options?: string;
-  /** Custom music libraries attached to this pack. */
+  /** Curated music pools (compact hash references + optional usage overrides). */
+  curatedPools?: CryrCuratedPool[];
+  /** Custom music libraries attached to this pack (optional full binary libraries). */
   musicPacks?: CryrMusicPackEntry[];
   /** Custom .nss player sprites attached to this pack (excluding built-in Simea/Mesia). */
   sprites?: CryrSpriteEntry[];
@@ -80,6 +93,7 @@ export interface CryrBundleSummary {
   readonly hasConfig: boolean;
   readonly hasModule: boolean;
   readonly hasOptions: boolean;
+  readonly curatedPoolCount: number;
   readonly musicPackCount: number;
   readonly spriteCount: number;
   readonly hasPlando: boolean;
@@ -190,6 +204,7 @@ export function summarizeCryrBundle(bundle: UnpackedCryrBundle): CryrBundleSumma
     hasConfig: Boolean(p.config),
     hasModule: Boolean(p.module),
     hasOptions: Boolean(p.options),
+    curatedPoolCount: p.curatedPools?.length ?? 0,
     musicPackCount: p.musicPacks?.length ?? 0,
     spriteCount: p.sprites?.length ?? 0,
     hasPlando: p.plando !== undefined,

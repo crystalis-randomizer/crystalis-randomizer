@@ -5,6 +5,7 @@ import {
   unpackCryrBundle,
   verifyRevealPassword,
 } from '../../src/js/ui/bundle';
+import { decodePoolCode, encodePoolCode } from '../../src/js/ui/assets';
 import { bytesToBase64Url } from '../../src/js/ui/presets';
 import { Config, ConfigGenerator } from '../../src/js/config';
 
@@ -34,6 +35,7 @@ describe('.cryr binary bundle format', () => {
       hasConfig: true,
       hasModule: false,
       hasOptions: true,
+      curatedPoolCount: 0,
       musicPackCount: 1,
       spriteCount: 1,
       hasPlando: false,
@@ -60,5 +62,25 @@ describe('.cryr binary bundle format', () => {
     expect(unpacked.hasRevealPassword).toBe(true);
     expect(await verifyRevealPassword(unpacked, 'wrong')).toBe(false);
     expect(await verifyRevealPassword(unpacked, 'secret-pass')).toBe(true);
+  });
+
+  it('round-trips hash-only curated pool share codes with uses overrides and duplicates', () => {
+    const code = encodePoolCode({
+      id: 'pool-1',
+      name: 'Boss Rush',
+      entries: [
+        {trackId: '0123456789abcdef', usesOverride: ['Boss', 'Draygon']},
+        {trackId: '0123456789abcdef'},
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(code.startsWith('mpool:')).toBe(true);
+    expect(code.length).toBeLessThan(200);
+    const decoded = decodePoolCode(code);
+    expect(decoded.name).toBe('Boss Rush');
+    expect(decoded.entries).toHaveLength(2);
+    expect(decoded.entries[0].usesOverride).toEqual(['Boss', 'Draygon']);
+    expect(decoded.entries[1].usesOverride).toBeUndefined();
   });
 });

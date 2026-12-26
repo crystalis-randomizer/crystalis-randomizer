@@ -687,6 +687,7 @@ PaletteCacheKey = $61e0         ; added in rando (10 bytes $61e0..$61e9: $07e0..
 PaletteCacheValid = $61ea       ; added in rando ($5a when cache valid)
 VectorDir32 = $61eb             ; added in rando (32-dir angle output from VectorBetweenObjectsXY)
 PrevOamEnd = $61ec              ; added in rando (previous frame OAM end offset for delta clear)
+PrevOamFrame = $61ed            ; added in rando (GlobalCounter of previous OAM frame)
 LazyWallOffset = $61ef          ; added in rando (0=none, else NpcData byte offset)
 LastWallCamX = $61f0            ; added in rando (cached camera ScreenXHi, $ff=dirty)
 LastWallCamY = $61f1            ; added in rando (cached camera ScreenYHi)
@@ -11605,6 +11606,9 @@ CachedLoadPalettes:
         bpl -
         rts
 @miss:
+        ;; Invalidate OAM delta-clear on any palette/fade/menu/room change
+        lda #$00
+        sta PrevOamEnd
         ;; Update cache key ($07e0..$07e8 + $11) and mark valid
         ldy #$08
 -         lda $07e0,y
@@ -12131,6 +12135,13 @@ CheckMoveProbe8px:
 FastClearUnusedOam:
         ldx $10
         beq @fullOam            ; $10 == 0 means all 64 sprites written this frame
+        ;; If DrawAllObjectSpritesInternal didn't run in the last 1-2 frames
+        ;; (e.g. death/continue, pause/inventory menu, shop, transition), do a full OAM clear.
+        lda GlobalCounter
+        sec
+        sbc PrevOamFrame
+        cmp #$03
+        bcs @doFullClear
         lda #$f0
         ;; Always clear the 8 sword-charge sparkle slots $e0..$fc if $10 <= $e0
         cpx #$e1
@@ -12157,6 +12168,8 @@ FastClearUnusedOam:
           cpx $1d
         bcc -
         bcs @saveEnd            ; always taken
+@doFullClear:
+        lda #$f0
 @clearToEnd:
 -         sta $0200,x
           inx
@@ -12167,10 +12180,14 @@ FastClearUnusedOam:
 @saveEnd:
         lda $10
         sta PrevOamEnd
+        lda GlobalCounter
+        sta PrevOamFrame
         rts
 @fullOam:
         lda #$00
         sta PrevOamEnd
+        lda GlobalCounter
+        sta PrevOamFrame
         rts
 
 ;;; Fast DrawMetasprite inner loops ($832d..$83d7):

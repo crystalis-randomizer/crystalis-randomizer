@@ -1,0 +1,2 @@
+var table,buildTable=()=>{let c;table=new Uint32Array(256);for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?3988292384^c>>>1:c>>>1;table[n]=c}};var strToBytes=(0,(str)=>str.split("").map((x)=>x.charCodeAt(0))),crc32=(arr)=>{if(!table)buildTable();if(typeof arr==="string")arr=strToBytes(arr);let sum=-1;for(let i=0,len=arr.length;i<len;i++)sum=sum>>>8^table[(sum^arr[i])&255];return(sum^-1)>>>0};
+export{crc32};

@@ -548,58 +548,7 @@ CachedLoadPalettes:
         pla
         jmp BankSwitch8k_a000
 
-;;; Update KnockbackObject ($95d4..$95ee) for KKKDDDDD (3-bit knockback in bits 7..5,
-;;; 5-bit direction in bits 4..0) using ObjectDirMode,x.
-.org $95d4
-        jsr KnockbackEncodeDir
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-.assert * = $95ee
-
-.reloc
-KnockbackEncodeDir:
-        ;; X = attacker, Y = target.
-        ;; Convert attacker's direction to 3-bit 8-dir in bits 7..5 (KKK00000).
-        lda ObjectDirection,x
-        sta $10
-        lda ObjectDirMode,x
-        bmi @k32                ; $80 = 32-dir -> asl x3
-        cmp #$40                ; $40 = 16-dir -> asl x4 (safe when bit 0 is set)
-        bcs @k16
-          asl $10               ; $00 = 8-dir  -> asl x5
-@k16:     asl $10
-@k32:   lda $10
-        asl
-        asl
-        asl
-        and #$e0
-        sta $10
-        lda ObjectDirection,y
-        and #$1f
-        ora $10
-        sta ObjectDirection,y
-        rts
+;;; (KnockbackObject is overridden in movement.s to encode KKKDDDDD under _EXPAND_SPEEDS.)
 
 ;;; Remap player special speeds passed to SetPlayer340Lower ($9bf6):
 ;;;   Mutated slime ($9b72): vanilla $02 (1.00) -> $03

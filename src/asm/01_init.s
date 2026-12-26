@@ -144,8 +144,10 @@ FREE "38" [$8000, $a000)
 FREE "38" [$9d54, $a000)
 .endif
 FREE "39" [$a000, $c000)
+.ifndef _EXPAND_SPEEDS
 FREE "3a" [$8000, $a000)
 FREE "3b" [$a000, $c000)
+.endif
 FREE "3c" [$8000, $a000)
 FREE "3d" [$a000, $c000)
 

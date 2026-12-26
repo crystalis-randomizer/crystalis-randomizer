@@ -637,8 +637,10 @@ FREE "38" [$8000, $a000)
 FREE "38" [$9d54, $a000)
 .endif
 FREE "39" [$a000, $c000)
+.ifndef _EXPAND_SPEEDS
 FREE "3a" [$8000, $a000)
 FREE "3b" [$a000, $c000)
+.endif
 FREE "3c" [$8000, $a000)
 FREE "3d" [$a000, $c000)
 
@@ -8125,10 +8127,33 @@ KnockbackObject:
          <@355cd@>
          <@355cf@>
          <@355d1 ObjectKnockback@>
-+       <@355d4 ObjectKnockback@>
-        <@355d7@>
-        <@355d9 ObjectDirection@>
-        <@355dc +@>
++
+.ifdef _EXPAND_SPEEDS
+        ;; Encode attacker's (X) direction as 3-bit 8-dir in bits 7..5 (KKK00000)
+        ;; and preserve target's (Y) 5-bit direction in bits 4..0 (---DDDDD).
+        <@355d4 ObjectDirection@>
+        <@355e3@>
+        <@355fa ObjectDirMode@>
+        <@355fd @k32@>                ; $80 = 32-dir -> asl x3
+        <@364cc@>                ; $40 = 16-dir -> asl x4 (safe when bit 0 = speed_hi is set)
+        <@36511 @k16@>
+          <@3c8dd@>               ; $00 = 8-dir  -> asl x5
+@k16:     <@68fa@>
+@k32:   <@1eb54@>
+        <@1eb56@>
+        <@1eb8c@>
+        <@1ed30@>
+        <@2860c@>
+        <@2fc41@>
+        <@2fc4a ObjectDirection@>
+        <@30377@>
+        <@3445d@>
+        <@34b98 ObjectDirection@>
+.else
+        <@34d14 ObjectKnockback@>
+        <@35367@>
+        <@3537d ObjectDirection@>
+        <@35489 +@>
          <@355de@>
 +       <@355df@>
         <@355e0@>
@@ -8139,6 +8164,7 @@ KnockbackObject:
         <@355e8@>
         <@355ea@>
         <@355ec ObjectDirection@>
+.endif
         <@355ef@>
         <@355f1@>
         <@355f3@>
@@ -11654,58 +11680,7 @@ CachedLoadPalettes:
         pla
         jmp BankSwitch8k_a000
 
-;;; Update KnockbackObject ($95d4..$95ee) for KKKDDDDD (3-bit knockback in bits 7..5,
-;;; 5-bit direction in bits 4..0) using ObjectDirMode,x.
-.org $95d4
-        jsr KnockbackEncodeDir
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-.assert * = $95ee
-
-.reloc
-KnockbackEncodeDir:
-        ;; X = attacker, Y = target.
-        ;; Convert attacker's direction to 3-bit 8-dir in bits 7..5 (KKK00000).
-        lda ObjectDirection,x
-        sta $10
-        lda ObjectDirMode,x
-        bmi @k32                ; $80 = 32-dir -> asl x3
-        cmp #$40                ; $40 = 16-dir -> asl x4 (safe when bit 0 is set)
-        bcs @k16
-          asl $10               ; $00 = 8-dir  -> asl x5
-@k16:     asl $10
-@k32:   lda $10
-        asl
-        asl
-        asl
-        and #$e0
-        sta $10
-        lda ObjectDirection,y
-        and #$1f
-        ora $10
-        sta ObjectDirection,y
-        rts
+;;; (KnockbackObject is overridden in movement.s to encode KKKDDDDD under _EXPAND_SPEEDS.)
 
 ;;; Remap player special speeds passed to SetPlayer340Lower ($9bf6):
 ;;;   Mutated slime ($9b72): vanilla $02 (1.00) -> $03

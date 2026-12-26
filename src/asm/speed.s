@@ -411,7 +411,9 @@ SpeedStubNeg_0f:
         sbc $bf00,y
         sta $30
         rts
+.assert * <= $8700
 
+.reloc
 SpeedStubLo:
         .byte <SpeedStubPos_00,<SpeedStubPos_01,<SpeedStubPos_02,<SpeedStubPos_03
         .byte <SpeedStubPos_04,<SpeedStubPos_05,<SpeedStubPos_06,<SpeedStubPos_07
@@ -758,7 +760,10 @@ _3cccc:
         and #$7f
         cmp #$1a
         bne +
-          jmp _3cd7f
+          jsr _3cd8a
+          lda #$0d
+          jsr BankSwitch16k
+          jmp @next
 +       cmp #$10                ; Fast path for action $10 projectiles (Sabera fireballs, etc.)
         bne @tableDispatch
           lda $6e

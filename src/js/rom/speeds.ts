@@ -35,14 +35,15 @@ export const VANILLA_TO_EXPANDED_SPEED: readonly number[] = [
 ];
 
 /**
- * Direction resolution tag packed into bits 7..6 of ObjectData's speed byte at load time.
+ * Direction resolution tag packed into bits 6..5 of ObjectData's speed byte at load time.
+ * Bit 7 ($80) is RESERVED for rescalemonsters.ts's monster-rescale flag read by spawn.s!
  * Bit 4 ($10) carries speed bit 4 (0 = bank $3a [0.25..4.00], 1 = bank $3b [4.25..8.00]).
- * $00 = 8-dir (matches zero-initialized WRAM default for player/NPCs/swords),
- * $40 = 16-dir, $80 = 32-dir (bit 7 set -> fast `bmi` path in ComputeDisplacementVector).
+ * LoadObjectSpeedAndDirMode shifts bits 6..5 left into bits 7..6 of ObjectDirMode ($61a0,x):
+ *   $00 = 8-dir, $20 -> $40 = 16-dir, $40 -> $80 = 32-dir.
  */
 export const DIR_MODE_8  = 0x00;
-export const DIR_MODE_16 = 0x40;
-export const DIR_MODE_32 = 0x80;
+export const DIR_MODE_16 = 0x20;
+export const DIR_MODE_32 = 0x40;
 
 /**
  * ObjectData IDs upgraded to native 32-direction aiming/motion:
@@ -149,6 +150,7 @@ export function remapObjectSpeedsForExpanded(rom: Rom, nerfMado2 = false): void 
       }
       continue;
     }
+    const rescaleBit = rawSpd & 0x80;
     const oldSpd = rawSpd & 0x0f;
     let newSpd = VANILLA_TO_EXPANDED_SPEED[oldSpd] ?? oldSpd;
     if (nerfMado2 && obj.id === 0x93) {
@@ -159,7 +161,7 @@ export function remapObjectSpeedsForExpanded(rom: Rom, nerfMado2 = false): void 
       : oldSpd >= 0x0b
         ? DIR_MODE_16
         : DIR_MODE_8;
-    obj.data[2] = dirMode | newSpd;
+    obj.data[2] = rescaleBit | dirMode | newSpd;
   }
 }
 

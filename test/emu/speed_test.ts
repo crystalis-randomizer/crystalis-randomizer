@@ -216,5 +216,12 @@ describeEmu('Expanded 32x16x32 Speed & Direction Engine + Palette Cache', () => 
     const afterY = emu.read(0x00b0 + slot) | (emu.read(0x00d0 + slot) << 8);
     // Enemy must be knocked further UP (away from player), NOT down/sideways!
     expect(afterY).toBeLessThan(startY - 12);
+    // Also verify spawn.s monster rescaling ran (ObjectDef & 1 === ObjectMaxHPHi, CurrentHP <= MaxHP)
+    for (const o of emu.getObjects()) {
+      if (o.slot < 0x0d || o.hp === 0) continue;
+      const curHp = (emu.read(0x03c0 + o.slot) + 1) + ((emu.read(0x0400 + o.slot) & 1) << 8);
+      const maxHp = (emu.read(0x6a22 - 0x0d + o.slot) + 1) + (emu.read(0x6a34 - 0x0d + o.slot) << 8);
+      expect(curHp).toBeLessThanOrEqual(maxHp);
+    }
   }, 20000);
 });

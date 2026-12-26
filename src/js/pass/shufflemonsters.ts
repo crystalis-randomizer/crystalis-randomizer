@@ -20,12 +20,17 @@ export function shuffleMonsters(rom: Rom, flags: FlagSet, random: Random, fromAr
   pool.shuffle(random, graphics, fromArchipelago);
   // Locations with 4+ walls/bridges (e.g., Oasis Cave Main, Goa Fortress - Sabera)
   // stream their walls lazily into slots $1a..$1d, freeing normal slots $0d..$19
-  // for additional enemies cloned from the location's already-shuffled pool.
-  populateLazyWallDungeons(rom, random);
+  // for additional non-flyer enemies (never cloning flyers/moths/bats).
+  populateLazyWallDungeons(rom, random, graphics, pool.used);
   // console.log(`report: ${JSON.stringify(report, null, 2)}`);
 }
 
-function populateLazyWallDungeons(rom: Rom, random: Random): void {
+function populateLazyWallDungeons(
+  rom: Rom,
+  random: Random,
+  graphics: Graphics,
+  usedNonFlyers: readonly MonsterConstraint[],
+): void {
   for (const loc of rom.locations) {
     if (!loc?.used) continue;
     const walls = loc.spawns.filter(s => s.isWall());
@@ -33,16 +38,50 @@ function populateLazyWallDungeons(rom: Rom, random: Random): void {
     const normal = loc.spawns.filter(s => !s.isWall());
     const targetNormal = 11; // leave 2 slots of headroom below $1a
     if (normal.length >= targetNormal) continue;
-    const templates = normal.filter(s => {
+    const monsterSpawns = normal.filter(s => {
       if (!s.used || !s.isMonster()) return false;
       const meta = SCALED_MONSTERS.get(s.monsterId);
       return meta?.type === 'm' && loc.rom.objects[s.monsterId] instanceof Monster;
     });
-    if (!templates.length) continue;
+    if (!monsterSpawns.length) continue;
+
+    // Never clone flyers or moths/bats into extra lazy-wall slots (keeps flyers <= maxFlyers).
+    const groundTemplates = monsterSpawns.filter(
+      s => !FLYERS.has(s.monsterId) && !MOTHS_AND_BATS.has(s.monsterId),
+    );
+    const extraSpawns: typeof monsterSpawns = [...groundTemplates];
+
+    // If all existing monster slots in this dungeon rolled flyers, pick a graphics-compatible
+    // non-flyer monster from the shuffled pool so we still populate ground enemies.
+    if (!extraSpawns.length && loc.spritePatterns && loc.spritePalettes) {
+      const baseConstraint = Constraint.forLocation(loc.id);
+      const locPats = new Set(loc.spritePatterns);
+      const locPals = new Set(loc.spritePalettes);
+      const candidates = usedNonFlyers.filter(mc => {
+        if (FLYERS.has(mc.id) || MOTHS_AND_BATS.has(mc.id)) return false;
+        const meta = SCALED_MONSTERS.get(mc.id);
+        if (meta?.type !== 'm' || !(rom.objects[mc.id] instanceof Monster)) return false;
+        const c = graphics.getMonsterConstraint(loc.id, mc.id);
+        if (!baseConstraint.tryMeet(c)) return false;
+        // Must fit the location's already-committed pattern & palette banks.
+        const patOk = c.pat0.has(loc.spritePatterns[0]) || c.pat1.has(loc.spritePatterns[1]);
+        const palOk = (c.pal2.size === Infinity || [...c.pal2].some(p => locPals.has(p))) &&
+                      (c.pal3.size === Infinity || [...c.pal3].some(p => locPals.has(p)));
+        return patOk && palOk && locPats.size > 0;
+      });
+      if (candidates.length) {
+        const picked = candidates[random.nextInt(candidates.length)];
+        const synthetic = monsterSpawns[0].clone();
+        synthetic.monsterId = picked.id;
+        extraSpawns.push(synthetic);
+      }
+    }
+    if (!extraSpawns.length) continue;
+
     const placer = loc.monsterPlacer(random);
     const toAdd = targetNormal - normal.length;
     for (let i = 0; i < toAdd; i++) {
-      const tpl = templates[i % templates.length];
+      const tpl = extraSpawns[i % extraSpawns.length];
       const monster = loc.rom.objects[tpl.monsterId] as Monster;
       const pos = placer(monster);
       if (pos == null) break;

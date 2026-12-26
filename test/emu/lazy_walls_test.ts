@@ -106,4 +106,28 @@ describeEmu('Lazy off-screen wall/bridge eviction & streaming', () => {
     emu.step(20, [BTN.UP]);
     expect(emu.fault).toBeNull();
   });
+
+  it('caps flyers at <= 2 in Oasis Cave Main ($91) when populating extra lazy-wall enemies', async () => {
+    const flags = FlagSet.fromConfig(ConfigGenerator.fromJson({
+      enemies: {randomizeEnemies: 1},
+    }));
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const emu = await CrystalisHarness.create({flags, seed});
+      emu.bootToGameplay();
+      emu.warp(0x91, 0);
+      emu.step(15);
+      expect(emu.fault).toBeNull();
+      // Action $45 = flyers (mosquitos/birds/devils/medusa heads), $40 = bats/moths
+      let flyers = 0;
+      let totalMobs = 0;
+      for (let slot = 0x0d; slot <= 0x19; slot++) {
+        const act = emu.read(0x04a0 + slot) & 0x7f;
+        if (act === 0) continue;
+        totalMobs++;
+        if (act === 0x45 || act === 0x40) flyers++;
+      }
+      expect(totalMobs).toBeGreaterThanOrEqual(5);
+      expect(flyers).toBeLessThanOrEqual(2);
+    }
+  }, 30000);
 });

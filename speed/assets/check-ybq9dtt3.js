@@ -686,6 +686,7 @@ PaletteCacheData = $61c0        ; added in rando (32 bytes $61c0..$61df: cached 
 PaletteCacheKey = $61e0         ; added in rando (10 bytes $61e0..$61e9: $07e0..$07e8 + $11)
 PaletteCacheValid = $61ea       ; added in rando ($5a when cache valid)
 VectorDir32 = $61eb             ; added in rando (32-dir angle output from VectorBetweenObjectsXY)
+PrevOamEnd = $61ec              ; added in rando (previous frame OAM end offset for delta clear)
 LazyWallOffset = $61ef          ; added in rando (0=none, else NpcData byte offset)
 LastWallCamX = $61f0            ; added in rando (cached camera ScreenXHi, $ff=dirty)
 LastWallCamY = $61f1            ; added in rando (cached camera ScreenYHi)
@@ -2686,8 +2687,10 @@ CheckAllObjectCollisions:
         ;; in the fixed bank, but now the pages aren't contiguous, so
         ;; we can't do it with a single call).
         lda #$1b                ; smudge off
-        jsr BankSwitch8k_a000
-        <@34f6e@>                ; smudge from $34f6e to $34fbb
+        cmp $6f
+        beq +
+          jsr BankSwitch8k_a000
++       <@34f6e@>                ; smudge from $34f6e to $34fbb
         <@34f70@>
         <@34f73@>
         ;; Even frames: $2f = 7, $2e = 8
@@ -2707,25 +2710,35 @@ CheckAllObjectCollisions:
           <@34f8b@>
           <@34f8c CollisionTable@>
           <@34f8f@>
-          <@34f90 CollisionTable+1@>
-          <@34f93@>
-          <@34f95 CollisionTable+2@>
-          <@34f98@>
-          <@34f9a CollisionTable+3@>
-          <@34f9d@>
-          <@34f9e OP_JMP_ABS@>
-          <@34fa0@>
-          <@34fa2 CollisionJump@>
-          <@34fa5@>
-          <@34fa7 CollisionJump+1@>
-          <@34faa@>
-          <@34fac CheckHitbox@> ; set carry if hit
-          <@34faf +@>
-            <@34fb1@>
-+         <@34fb4@>
-          <@34fb6@>
-        <@34fb8 -@>
-        <@34fba@>
+.ifdef _EXPAND_SPEEDS
+          ;; Early-skip empty/offscreen/no-hitbox source slots before setting up jump & calling CheckHitbox
+          <@34fc4 ObjectTerrain@>
+          <@35131 @skipCol@>
+          <@3527e ObjectKnockback@>
+          <@352ca @skipCol@>
+          <@3537d ObjectHitbox@>
+          <@35607@>
+          <@35609 @skipCol@>
+.endif
+          <@35643 CollisionTable+1@>
+          <@3565f@>
+          <@35661 CollisionTable+2@>
+          <@3574b@>
+          <@3574d CollisionTable+3@>
+          <@35786@>
+          <@35799 OP_JMP_ABS@>
+          <@35a22@>
+          <@35a55 CollisionJump@>
+          <@36d05@>
+          <@36d27 CollisionJump+1@>
+          <@3ce26@>
+          <@3ce2e CheckHitbox@> ; set carry if hit
+          <@3ce5f @skipCol@>
+            <@1b215@>
+@skipCol: <@1e5d0@>
+          <@20886@>
+        <@20888 -@>
+        <@20890@>
 
 .reloc   ; smudge from $356f1
 ;;; These are hitbox check conditions.  Quads represent a range of
@@ -3123,6 +3136,28 @@ LoadFromExtendedTable:
 .org $82b9
 DrawMetaspriteLookupFrame:
   ; A = sprite count, y = 0
+.ifdef _EXPAND_SPEEDS
+  asl
+  asl
+  sta $17 ; tileCount * 4 for faster \`cpy $17\` in inner loop
+  iny
+  lda ($15),y ; frameMask
+  beq @frame0 ; fast path for 1-frame metasprites (fireballs, etc.)
+    sta $18
+    lda ObjectAnimationCounter,x
+    lsr
+    lsr
+    lsr
+    and $18
+    asl
+    tay
+    iny
+    iny
+    bne @loadPtr ; always taken (y >= 2)
+@frame0:
+  ldy #$02
+@loadPtr:
+.else
   sta $17
   iny
   lda ObjectAnimationCounter,x ; step counter picks the animation frame
@@ -3134,6 +3169,7 @@ DrawMetaspriteLookupFrame:
   tay
   iny
   iny
+.endif
   lda ($15),y
   sta $18 ; temp, overwritten below with $380,x << 1
   iny
@@ -3174,8 +3210,12 @@ LoadFromMetaspriteTable:
   beq @UseExtendedTable
     tay
     lda #$1d
-    jsr BankSwitch8k_a000
-    ; check for sprites in the extended table
+.ifdef _EXPAND_SPEEDS
+    cmp $6f
+    beq +
+.endif
+      jsr BankSwitch8k_a000
++   ; check for sprites in the extended table
     lda NewMetaspriteTable,y
     sta $15
     lda NewMetaspriteTable+$0100,y
@@ -12062,6 +12102,243 @@ CheckMoveProbe8px:
 ;;; BasicFlyer speeds ($0e,$0f,$0d,$0c -> $0b,$07,$09,$06)
 .org $b54c
         .byte $0b,$07,$09,$06
+
+;;; ================================================================
+;;; Bank $1c ($8000..$9fff): Fast OAM delta-clear & DrawMetasprite
+;;; ================================================================
+.segment "1c"
+
+;;; Fast OAM clear (_380a5 at $80a5..$80b3):
+;;; Only clears from current OAM end ($10) up to previous frame's OAM end (PrevOamEnd),
+;;; plus always clears the 8 sword-charge sparkle slots ($02e0..$02fc) when $10 <= $e0.
+.org $80a5
+        jsr FastClearUnusedOam
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+.assert * = $80b4
+
+.reloc
+FastClearUnusedOam:
+        ldx $10
+        beq @fullOam            ; $10 == 0 means all 64 sprites written this frame
+        lda #$f0
+        ;; Always clear the 8 sword-charge sparkle slots $e0..$fc if $10 <= $e0
+        cpx #$e1
+        bcs @checkDelta
+          sta $02e0
+          sta $02e4
+          sta $02e8
+          sta $02ec
+          sta $02f0
+          sta $02f4
+          sta $02f8
+          sta $02fc
+@checkDelta:
+        ldy PrevOamEnd
+        beq @clearToEnd         ; PrevOamEnd == 0 means clear all the way to $100
+        sty $1d                 ; target end offset
+        cpx $1d
+        bcs @saveEnd            ; current >= prev: nothing to clear!
+-         sta $0200,x
+          inx
+          inx
+          inx
+          inx
+          cpx $1d
+        bcc -
+        bcs @saveEnd            ; always taken
+@clearToEnd:
+-         sta $0200,x
+          inx
+          inx
+          inx
+          inx
+        bne -
+@saveEnd:
+        lda $10
+        sta PrevOamEnd
+        rts
+@fullOam:
+        lda #$00
+        sta PrevOamEnd
+        rts
+
+;;; Fast DrawMetasprite inner loops ($832d..$83d7):
+;;; - Uses \`cpy $17\` ($17 = tileCount * 4) instead of \`dec $17\` (-2 cyc/tile).
+;;; - Dedicated fast path when not mirrored, not in slow terrain ($18 >= 0),
+;;;   not behind BG ($19 == 0), and no pattern offset ($1a == 0): saves 14 cyc/tile!
+.org $832d
+DrawMetaspriteInner:
+        bit $1c
+        bpl +
+          jmp FastDrawMirrored
++       lda $18
+        bmi @slowEntry          ; in slow terrain/water -> need water-clip check
+        lda $19
+        ora $1a
+        bne @slowEntry          ; behind BG or pattern offset -> general loop
+        ;; ---- FAST INNER LOOP (most combat sprites: player, bosses, fireballs!) ----
+@fastLoop:
+        lda ($15),y             ; dx
+        cmp #$80
+        beq @fastExit
+        clc
+        adc $12
+        sta $0203,x
+        ror
+        eor ($15),y
+        bmi @fastSkip
+        iny
+        lda ($15),y             ; dy
+        clc
+        adc $13
+        sta $0200,x
+        iny
+        lda ($15),y             ; attr ($19 == 0, no water clip)
+        sta $0202,x
+        iny
+        lda ($15),y             ; pattern ($1a == 0)
+        sta $0201,x
+        iny
+        inx
+        inx
+        inx
+        inx
+        beq @fastExit
+        cpy $17
+        bne @fastLoop
+@fastExit:
+        stx $10
+        rts
+@fastSkip:
+        iny
+        iny
+        iny
+        iny
+        cpy $17
+        bne @fastLoop
+        stx $10
+        rts
+@slowEntry:
+        jmp FastDrawGeneral
+FREE_UNTIL $83d8
+
+.reloc
+FastDrawGeneral:
+@loop:  lda ($15),y
+        cmp #$80
+        beq @exit
+        clc
+        adc $12
+        sta $0203,x
+        ror
+        eor ($15),y
+        bmi @skip
+        iny
+        lda ($15),y
+        clc
+        adc $13
+        sta $0200,x
+        iny
+        lda ($15),y
+        iny
+        ora $19
+        sta $0202,x
+        and #$04
+        bne @waterClip
+@pat:   lda ($15),y
+        clc
+        adc $1a
+        sta $0201,x
+        iny
+        inx
+        inx
+        inx
+        inx
+        beq @exit
+        cpy $17
+        bne @loop
+@exit:  stx $10
+        rts
+@skip:  iny
+        iny
+        iny
+        iny
+        cpy $17
+        bne @loop
+        stx $10
+        rts
+@waterClip:
+        bit $18
+        bpl @pat
+        stx $10
+        rts
+
+.reloc
+FastDrawMirrored:
+@loop:  lda ($15),y
+        cmp #$80
+        beq @exit
+        eor #$ff
+        sec
+        sbc #$08
+        sta $1c
+        clc
+        adc $12
+        sta $0203,x
+        ror
+        eor $1c
+        bmi @skip
+        iny
+        lda ($15),y
+        clc
+        adc $13
+        sta $0200,x
+        iny
+        lda ($15),y
+        iny
+        ora $19
+        eor #$40
+        sta $0202,x
+        and #$04
+        bne @waterClip
+@pat:   lda ($15),y
+        clc
+        adc $1a
+        sta $0201,x
+        iny
+        inx
+        inx
+        inx
+        inx
+        beq @exit
+        cpy $17
+        bne @loop
+@exit:  stx $10
+        rts
+@skip:  iny
+        iny
+        iny
+        iny
+        cpy $17
+        bne @loop
+        stx $10
+        rts
+@waterClip:
+        bit $18
+        bpl @pat
+        stx $10
+        rts
 
 .endif ; _EXPAND_SPEEDS
 `,"stattracker.s":`;;; smudge sha1 fd0dcde4f1708b30d5c3de1e463f1dde89c5cb64

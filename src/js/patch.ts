@@ -780,9 +780,9 @@ async function shuffleInternal(rom: Uint8Array,
 
       // Dynamically discover completely blank 8KB map-plane tail banks in prgCopy
       // so custom music never collides with compressMapData() or future map growth.
-      // Note: bank $39 is reserved for the 32x16x16 expanded speed tables (_EXPAND_SPEEDS).
-      customMusicFreeSegs = ['3a:a', '3b'];
-      customMusicFreeDecls = ['FREE "3a:a" [$a000, $c000)'];
+      // Note: banks $3a:$a000 and $3b:$a000 are reserved for the 32x16x32 speed tables (_EXPAND_SPEEDS).
+      customMusicFreeSegs = ['39'];
+      customMusicFreeDecls = [];
       const candidateBanks = [
         0x33, 0x34, 0x35, 0x36, 0x37,
         0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
@@ -816,8 +816,8 @@ async function shuffleInternal(rom: Uint8Array,
     shufflePalettes(parsed, flags, optRandom);
   }
 
-  // Remap ObjectData speeds to the 16-speed expanded table and attach bank $39 lookup tables.
-  remapObjectSpeedsForExpanded(parsed);
+  // Remap ObjectData speeds to the 32-speed expanded table and attach bank $3a/$3b + Atan2_32 tables.
+  remapObjectSpeedsForExpanded(parsed, Boolean(config.enemies.nerfMado2));
   parsed.modules.set(SPEED_TABLES, buildExpandedSpeedTables(parsed));
 
   // Do this very late, since it's low-level on the locations.  Need to wait

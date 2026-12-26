@@ -173,12 +173,16 @@ SpawnDraygon:
 
 .reloc
 SetObjectSpeedPreserveIframes:
+.ifdef _EXPAND_SPEEDS
+  jmp SetObjectSpeed5Bit
+.else
   sta $10
   lda $0340,x
   and #$f0
   ora $10
   sta $0340,x
   rts
+.endif
 .endif
 
 ;;; We moved the LV(menu) display from 06 to 0e so display that instead

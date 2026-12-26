@@ -1,27 +1,61 @@
 ;;; smudge sha1 fd0dcde4f1708b30d5c3de1e463f1dde89c5cb64
 ;;; smudge off
 
-;;; Expanded 32-direction x 16-frame x 16-speed movement engine.
+;;; Expanded 32-direction x 16-frame x 32-speed movement engine + Palette Cache.
 ;;;
-;;; - Bank $39 ($a000..$bfff, 8,192 bytes exact, emitted by src/js/rom/speeds.ts):
-;;;     $a000..$afff: dy for speeds 0..15, half-circle dirs 0..15, frames 0..15
-;;;     $b000..$bfff: dx for speeds 0..15, half-circle dirs 0..15, frames 0..15
+;;; - Even/odd PRG banks $3a (speeds $00..$0f: 0.25..4.00) and $3b (speeds $10..$1f: 4.25..8.00),
+;;;   16,384 bytes exact emitted by src/js/rom/speeds.ts:
+;;;     $a000..$afff: dy for 16 speeds x 16 half-circle dirs x 16 frames
+;;;     $b000..$bfff: dx for 16 speeds x 16 half-circle dirs x 16 frames
 ;;; - Directions 16..31 use exact half-circle negation (-dy, -dx) in the same bank.
-;;; - $0340,x = RRRRSSSS (4-bit recoil/iframes, 4-bit smooth speed 0..15).
+;;; - 1 KB Atan2_32 table at 1a:$8700..$8aff extends VectorBetweenObjectsXY to output
+;;;   the exact 32-direction angle (0..31) in VectorDir32 ($61eb).
+;;; - $0340,x = RRRRSSSS (4-bit recoil/iframes, low 4 bits of 5-bit speed 0..31).
 ;;; - $0360,x = KKKDDDDD (3-bit 8-dir knockback, 5-bit 32-dir movement direction).
-;;; - ObjectDirMode ($61a0,x): $00 = 8-dir (default), $40 = 16-dir, $80 = 32-dir.
+;;; - ObjectDirMode ($61a0,x): bits 7..6 = dirMode ($00=8-dir, $40=16-dir, $80=32-dir),
+;;;   bit 0 = speed_hi bank select (0=$3a, 1=$3b).
 ;;; - _3cccc skips empty slots and redundant BankSwitch16k calls, and routes action $10
-;;;   projectiles directly into bank $1a with bank $39 kept mapped in $a000.
+;;;   projectiles directly into bank $1a with the speed bank kept mapped in $a000.
+;;; - LoadPalettesForCustomLocation caches the 32-byte staged palette ($61c0..$61df)
+;;;   keyed by ($07e0..$07e8, $11), saving ~2,400 cycles/frame when unchanged.
 
 .ifdef _EXPAND_SPEEDS
 
 ;;; ================================================================
-;;; Bank $1a ($8000..$9fff): ComputeDisplacementVector, stubs,
-;;; KnockbackObject, and fast-path ObjectActionJump_10_1a
+;;; Bank $1a ($8000..$9fff): VectorBetweenObjectsXY 32-dir hook,
+;;; ComputeDisplacementVector, 32 stubs, KnockbackObject,
+;;; ObjectActionJump_10_1a, Palette Cache, and Player Speed hooks
 ;;; ================================================================
 .segment "1a", "fe", "ff"
 
-FREE "1a" [$8480, $8b7f)
+;;; Reserve $8700..$8aff for page-aligned 1 KB Atan2_32_Table (emitted by speeds.ts).
+FREE "1a" [$8480, $8700)
+FREE "1a" [$8b00, $8b7f)
+
+;;; Hook end of VectorBetweenObjectsXY ($8477..$847d) to also store exact 32-dir angle
+;;; in VectorDir32 ($61eb) using Atan2_32_Table at $8700..$8aff.
+.org $8477
+        jmp VectorSave32Dir
+        nop
+        nop
+        nop
+        nop
+.assert * = $847e
+
+.reloc
+VectorSave32Dir:
+        lsr
+        lsr
+        lsr
+        lsr
+        sta $21
+        lda $11
+        clc
+        adc #$07                ; $8000..$83ff -> $8700..$8aff (Atan2_32_Table)
+        sta $11
+        lda ($10),y
+        sta VectorDir32
+        rts
 
 .org $8480
 OVERRIDE
@@ -29,14 +63,16 @@ ComputeDisplacementVector:
 ;;; Inputs:
 ;;;   A         - direction (KKKDDDDD, 0000DDDD, or 00000DDD depending on ObjectDirMode,x)
 ;;;   X         - object slot (preserved)
-;;;   $0340,x   - lower nibble = speed index 0..15
+;;;   $0340,x   - lower nibble = speed[3:0] (0..15)
+;;;   $61a0,x   - ObjectDirMode (bits 7..6 = dirMode, bit 0 = speed[4])
 ;;;   $0380,x   - bit 6 = slow terrain
 ;;;   $0480,x   - ObjectTimer (lower 4 bits = 16-frame step counter)
 ;;; Outputs:
 ;;;   $30 = dx (signed byte), $31 = dy (signed byte)
-        ldy ObjectDirMode,x     ; 4 cyc ($80=32-dir, $40=16-dir, $00=8-dir)
-        bmi @dir32              ; 3 cyc (taken for 32-dir!)
-        bne @dir16              ; 3 cyc (taken for 16-dir!)
+        ldy ObjectDirMode,x     ; 4 cyc ($80=32-dir, $40=16-dir, $00=8-dir; bit 0=speed_hi)
+        bmi @dir32              ; 3 cyc (bit 7 = 32-dir!)
+        cpy #$40                ; 2 cyc (bit 6 = 16-dir? safe when bit 0 is set)
+        bcs @dir16              ; 3 cyc (taken for 16-dir)
           asl                   ; 2 cyc (8-dir -> 16-dir)
 @dir16:
           asl                   ; 2 cyc (16-dir -> 32-dir)
@@ -53,18 +89,33 @@ ComputeDisplacementVector:
         bcc +                   ; 3 (pos) / 4 (neg)
           lda #$10
 +       sta $13                 ; 3
-        ;; Read speed 0..15 and adjust for slow terrain (-2, clamped at 0).
+        ;; Target bank: $3a (speeds 0..15) or $3b (speeds 16..31)
+        tya                     ; 2
+        and #$01                ; 2
+        ora #$3a                ; 2
+        sta $14                 ; 3   $14 = target speed bank ($3a or $3b)
+        ;; Read speed[3:0] and adjust for slow terrain (-2, borrowing across $3b->$3a).
         lda $0340,x             ; 4
         and #$0f                ; 2
         tay                     ; 2
         lda $0380,x             ; 4
         asl                     ; 2
-        bpl +                   ; 3 (normal)
+        bpl @spdDone            ; 3 (normal)
           dey
           dey
-          bpl +
+          bpl @spdDone
+            lda $14
+            cmp #$3b
+            bne @clampZero
+              dec $14           ; borrow: $3b -> $3a
+              tya
+              and #$0f          ; -1 -> $0f, -2 -> $0e
+              tay
+              bpl @spdDone      ; always taken
+@clampZero:
             ldy #$00
-+       tya                     ; 2
+@spdDone:
+        tya                     ; 2
         ora $13                 ; 3   0..15 (pos) or 16..31 (neg)
         tay                     ; 2
         lda SpeedStubLo,y       ; 4
@@ -76,18 +127,18 @@ ComputeDisplacementVector:
         and #$0f                ; 2
         ora $12                 ; 3
         tay                     ; 2
-        ;; Fast path if bank $39 is already mapped in $a000 (e.g. projectiles)
+        ;; Fast path if target speed bank ($14) is already mapped in $a000
         lda $6f                 ; 3
-        cmp #$39                ; 2
+        cmp $14                 ; 3
         bne @swapBank           ; 2 (not taken on fast path)
         jmp ($0010)             ; 5 -> stub (20 pos / 28 neg) -> rts
 @swapBank:
-        ;; Inline IRQ-safe $a000 bank switch to $39 and restore caller's $6f.
+        ;; Inline IRQ-safe $a000 bank switch to $14 and restore caller's $6f.
         sta $13                 ; 3   save caller's $a000 bank
         lda #$07                ; 2
         sta $50                 ; 3
         sta $8000               ; 4
-        lda #$39                ; 2
+        lda $14                 ; 3
         sta $6f                 ; 3
         sta $8001               ; 4
         jsr @callStub           ; 6 + 5 + 20/28
@@ -99,65 +150,268 @@ ComputeDisplacementVector:
         sta $8001               ; 4
         rts                     ; 6
 @callStub:
-        jmp ($0010)             ; 5
+        jmp ($0010)
 
-;;; 16 positive stubs (dirs 0..15, 20 cyc) + 16 negative stubs (dirs 16..31, 28 cyc)
-.macro SPEED_STUB_POS n
-        lda $a000 + (n * $100),y
+;;; 16 positive half-circle stubs (dirs 0..15): 11 bytes, 20 cycles each
+SpeedStubPos_00:
+        lda $a000,y
         sta $31
-        lda $b000 + (n * $100),y
+        lda $b000,y
         sta $30
         rts
-.endmacro
+SpeedStubPos_01:
+        lda $a100,y
+        sta $31
+        lda $b100,y
+        sta $30
+        rts
+SpeedStubPos_02:
+        lda $a200,y
+        sta $31
+        lda $b200,y
+        sta $30
+        rts
+SpeedStubPos_03:
+        lda $a300,y
+        sta $31
+        lda $b300,y
+        sta $30
+        rts
+SpeedStubPos_04:
+        lda $a400,y
+        sta $31
+        lda $b400,y
+        sta $30
+        rts
+SpeedStubPos_05:
+        lda $a500,y
+        sta $31
+        lda $b500,y
+        sta $30
+        rts
+SpeedStubPos_06:
+        lda $a600,y
+        sta $31
+        lda $b600,y
+        sta $30
+        rts
+SpeedStubPos_07:
+        lda $a700,y
+        sta $31
+        lda $b700,y
+        sta $30
+        rts
+SpeedStubPos_08:
+        lda $a800,y
+        sta $31
+        lda $b800,y
+        sta $30
+        rts
+SpeedStubPos_09:
+        lda $a900,y
+        sta $31
+        lda $b900,y
+        sta $30
+        rts
+SpeedStubPos_0a:
+        lda $aa00,y
+        sta $31
+        lda $ba00,y
+        sta $30
+        rts
+SpeedStubPos_0b:
+        lda $ab00,y
+        sta $31
+        lda $bb00,y
+        sta $30
+        rts
+SpeedStubPos_0c:
+        lda $ac00,y
+        sta $31
+        lda $bc00,y
+        sta $30
+        rts
+SpeedStubPos_0d:
+        lda $ad00,y
+        sta $31
+        lda $bd00,y
+        sta $30
+        rts
+SpeedStubPos_0e:
+        lda $ae00,y
+        sta $31
+        lda $be00,y
+        sta $30
+        rts
+SpeedStubPos_0f:
+        lda $af00,y
+        sta $31
+        lda $bf00,y
+        sta $30
+        rts
 
-.macro SPEED_STUB_NEG n
+;;; 16 negative half-circle stubs (dirs 16..31): 17 bytes, 28 cycles each
+SpeedStubNeg_00:
         lda #$00
         sec
-        sbc $a000 + (n * $100),y
+        sbc $a000,y
         sta $31
         lda #$00
         sec
-        sbc $b000 + (n * $100),y
+        sbc $b000,y
         sta $30
         rts
-.endmacro
+SpeedStubNeg_01:
+        lda #$00
+        sec
+        sbc $a100,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b100,y
+        sta $30
+        rts
+SpeedStubNeg_02:
+        lda #$00
+        sec
+        sbc $a200,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b200,y
+        sta $30
+        rts
+SpeedStubNeg_03:
+        lda #$00
+        sec
+        sbc $a300,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b300,y
+        sta $30
+        rts
+SpeedStubNeg_04:
+        lda #$00
+        sec
+        sbc $a400,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b400,y
+        sta $30
+        rts
+SpeedStubNeg_05:
+        lda #$00
+        sec
+        sbc $a500,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b500,y
+        sta $30
+        rts
+SpeedStubNeg_06:
+        lda #$00
+        sec
+        sbc $a600,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b600,y
+        sta $30
+        rts
+SpeedStubNeg_07:
+        lda #$00
+        sec
+        sbc $a700,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b700,y
+        sta $30
+        rts
+SpeedStubNeg_08:
+        lda #$00
+        sec
+        sbc $a800,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b800,y
+        sta $30
+        rts
+SpeedStubNeg_09:
+        lda #$00
+        sec
+        sbc $a900,y
+        sta $31
+        lda #$00
+        sec
+        sbc $b900,y
+        sta $30
+        rts
+SpeedStubNeg_0a:
+        lda #$00
+        sec
+        sbc $aa00,y
+        sta $31
+        lda #$00
+        sec
+        sbc $ba00,y
+        sta $30
+        rts
+SpeedStubNeg_0b:
+        lda #$00
+        sec
+        sbc $ab00,y
+        sta $31
+        lda #$00
+        sec
+        sbc $bb00,y
+        sta $30
+        rts
+SpeedStubNeg_0c:
+        lda #$00
+        sec
+        sbc $ac00,y
+        sta $31
+        lda #$00
+        sec
+        sbc $bc00,y
+        sta $30
+        rts
+SpeedStubNeg_0d:
+        lda #$00
+        sec
+        sbc $ad00,y
+        sta $31
+        lda #$00
+        sec
+        sbc $bd00,y
+        sta $30
+        rts
+SpeedStubNeg_0e:
+        lda #$00
+        sec
+        sbc $ae00,y
+        sta $31
+        lda #$00
+        sec
+        sbc $be00,y
+        sta $30
+        rts
+SpeedStubNeg_0f:
+        lda #$00
+        sec
+        sbc $af00,y
+        sta $31
+        lda #$00
+        sec
+        sbc $bf00,y
+        sta $30
+        rts
 
-.reloc
-SpeedStubPos_00: SPEED_STUB_POS 0
-SpeedStubPos_01: SPEED_STUB_POS 1
-SpeedStubPos_02: SPEED_STUB_POS 2
-SpeedStubPos_03: SPEED_STUB_POS 3
-SpeedStubPos_04: SPEED_STUB_POS 4
-SpeedStubPos_05: SPEED_STUB_POS 5
-SpeedStubPos_06: SPEED_STUB_POS 6
-SpeedStubPos_07: SPEED_STUB_POS 7
-SpeedStubPos_08: SPEED_STUB_POS 8
-SpeedStubPos_09: SPEED_STUB_POS 9
-SpeedStubPos_0a: SPEED_STUB_POS 10
-SpeedStubPos_0b: SPEED_STUB_POS 11
-SpeedStubPos_0c: SPEED_STUB_POS 12
-SpeedStubPos_0d: SPEED_STUB_POS 13
-SpeedStubPos_0e: SPEED_STUB_POS 14
-SpeedStubPos_0f: SPEED_STUB_POS 15
-
-SpeedStubNeg_00: SPEED_STUB_NEG 0
-SpeedStubNeg_01: SPEED_STUB_NEG 1
-SpeedStubNeg_02: SPEED_STUB_NEG 2
-SpeedStubNeg_03: SPEED_STUB_NEG 3
-SpeedStubNeg_04: SPEED_STUB_NEG 4
-SpeedStubNeg_05: SPEED_STUB_NEG 5
-SpeedStubNeg_06: SPEED_STUB_NEG 6
-SpeedStubNeg_07: SPEED_STUB_NEG 7
-SpeedStubNeg_08: SPEED_STUB_NEG 8
-SpeedStubNeg_09: SPEED_STUB_NEG 9
-SpeedStubNeg_0a: SPEED_STUB_NEG 10
-SpeedStubNeg_0b: SPEED_STUB_NEG 11
-SpeedStubNeg_0c: SPEED_STUB_NEG 12
-SpeedStubNeg_0d: SPEED_STUB_NEG 13
-SpeedStubNeg_0e: SPEED_STUB_NEG 14
-SpeedStubNeg_0f: SPEED_STUB_NEG 15
-
-.reloc
 SpeedStubLo:
         .byte <SpeedStubPos_00,<SpeedStubPos_01,<SpeedStubPos_02,<SpeedStubPos_03
         .byte <SpeedStubPos_04,<SpeedStubPos_05,<SpeedStubPos_06,<SpeedStubPos_07
@@ -168,7 +422,6 @@ SpeedStubLo:
         .byte <SpeedStubNeg_08,<SpeedStubNeg_09,<SpeedStubNeg_0a,<SpeedStubNeg_0b
         .byte <SpeedStubNeg_0c,<SpeedStubNeg_0d,<SpeedStubNeg_0e,<SpeedStubNeg_0f
 
-.reloc
 SpeedStubHi:
         .byte >SpeedStubPos_00,>SpeedStubPos_01,>SpeedStubPos_02,>SpeedStubPos_03
         .byte >SpeedStubPos_04,>SpeedStubPos_05,>SpeedStubPos_06,>SpeedStubPos_07
@@ -180,7 +433,7 @@ SpeedStubHi:
         .byte >SpeedStubNeg_0c,>SpeedStubNeg_0d,>SpeedStubNeg_0e,>SpeedStubNeg_0f
 
 ;;; Fast-path copy of ObjectActionJump_10 / ObjectActionJump_57 in bank $1a
-;;; so projectiles execute with bank $39 kept mapped in $a000 (0 bank switches!).
+;;; so projectiles execute with their speed bank ($3a/$3b) kept mapped in $a000.
 .reloc
 ObjectActionJump_10_1a:
         lda $04e0,x
@@ -209,6 +462,86 @@ ObjectActionJump_57_1a:
         beq +
           jmp SpawnDeathReplacement
 +       jmp WriteObjectCoordinatesFrom_34_37
+
+;;; Palette Staging Cache: hook LoadPalettesForCustomLocation ($8c12..$8c16).
+;;; Caches the 32-byte staged palette ($6140..$615f) in PaletteCacheData ($61c0..$61df)
+;;; keyed by ($07e0..$07e8, $11). On hit, copies 32 bytes in ~330 cycles with 0 bank switches!
+.org $8c12
+        jmp CachedLoadPalettes
+        nop
+        nop
+.assert * = $8c17
+
+.reloc
+CachedLoadPalettes:
+        lda PaletteCacheValid
+        cmp #$5a
+        bne @miss
+        lda $11
+        cmp PaletteCacheKey+9
+        bne @miss
+        ldy #$08
+-         lda $07e0,y
+          cmp PaletteCacheKey,y
+          bne @miss
+          dey
+        bpl -
+        ;; Cache HIT: 4x unrolled copy PaletteCacheData -> $6140..$615f (preserves X!)
+        ldy #$07
+-         lda PaletteCacheData,y
+          sta $6140,y
+          lda PaletteCacheData+8,y
+          sta $6148,y
+          lda PaletteCacheData+16,y
+          sta $6150,y
+          lda PaletteCacheData+24,y
+          sta $6158,y
+          dey
+        bpl -
+        rts
+@miss:
+        ;; Update cache key ($07e0..$07e8 + $11) and mark valid
+        ldy #$08
+-         lda $07e0,y
+          sta PaletteCacheKey,y
+          dey
+        bpl -
+        lda $11
+        sta PaletteCacheKey+9
+        lda #$5a
+        sta PaletteCacheValid
+        ;; Run vanilla LoadPalettesForCustomLocation
+        lda $6f
+        pha
+         txa
+         pha
+          lda $07e8
+          sta $1d
+          ldx #$00
+-          txa
+           lsr
+           lsr
+           tay
+           lda $07e0,y
+           jsr PreparePaletteData
+           cpx #$20
+          bne -
+          ;; Snapshot freshly staged $6140..$615f -> PaletteCacheData
+          ldy #$07
+-           lda $6140,y
+            sta PaletteCacheData,y
+            lda $6148,y
+            sta PaletteCacheData+8,y
+            lda $6150,y
+            sta PaletteCacheData+16,y
+            lda $6158,y
+            sta PaletteCacheData+24,y
+            dey
+          bpl -
+         pla
+         tax
+        pla
+        jmp BankSwitch8k_a000
 
 ;;; Update KnockbackObject ($95d4..$95ee) for KKKDDDDD (3-bit knockback in bits 7..5,
 ;;; 5-bit direction in bits 4..0) using ObjectDirMode,x.
@@ -247,7 +580,8 @@ KnockbackEncodeDir:
         sta $10
         lda ObjectDirMode,x
         bmi @k32                ; $80 = 32-dir -> asl x3
-        bne @k16                ; $40 = 16-dir -> asl x4
+        cmp #$40                ; $40 = 16-dir -> asl x4 (safe when bit 0 is set)
+        bcs @k16
           asl $10               ; $00 = 8-dir  -> asl x5
 @k16:     asl $10
 @k32:   lda $10
@@ -262,13 +596,58 @@ KnockbackEncodeDir:
         sta ObjectDirection,y
         rts
 
+;;; Remap player special speeds passed to SetPlayer340Lower ($9bf6):
+;;;   Mutated slime ($9b72): vanilla $02 (1.00) -> $03
+;;;   Dolphin riding ($9b83): vanilla $09 (6.50) -> $19 (bank $3b!)
+;;;   Changed ($9bee): vanilla $05 (1.75) -> $06
+.org $9b72
+        .byte $03
+.org $9b83
+        .byte $19
+.org $9bee
+        .byte $06
+
+;;; Upgrade SetPlayer340Lower ($9bf6) to accept a 5-bit speed ($00..$1f) in A,
+;;; unpacking bit 4 into ObjectDirMode ($61a0) bit 0 and bits 3..0 into $0340.
+.org $9bf6
+        jmp SetPlayer340Lower32
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+.assert * = $9c04
+
+.reloc
+SetPlayer340Lower32:
+        sta $10
+        and #$10
+        beq +
+          lda #$01
++       sta ObjectDirMode       ; player (slot 0) is always 8-dir ($00 or $01)
+        lda $10
+        and #$0f
+        sta $10
+        lda $0340
+        and #$f0
+        ora $10
+        sta $0340
+        rts
+
 ;;; ================================================================
-;;; Bank $fe (fixed $c000..$dfff): LoadOneObjectData hooks & fast _3cccc
+;;; Bank $fe (fixed $c000..$dfff): LoadOneObjectData hooks,
+;;; SetObjectSpeed5Bit helper, fast _3cccc, and child follower speed
 ;;; ================================================================
 .segment "fe", "ff"
 
-;;; Hook LoadOneObjectData: default ObjectDirMode,x = $00 (8-dir) before zeroing loop,
-;;; and unpack ObjectDirMode (bits 7..6) + ObjectSpeed (bits 3..0) when speed is present.
+;;; Hook LoadOneObjectData: default ObjectDirMode,x = $00 (8-dir, bank $3a) before zeroing loop,
+;;; and unpack ObjectDirMode (bits 7..6 + bit 4 -> bit 0) + ObjectSpeed (bits 3..0).
 .org $c290
         jsr InitObjectDirMode
         nop
@@ -294,17 +673,47 @@ InitObjectDirMode:
 LoadObjectSpeedAndDirMode:
         lda ($12),y
         pha
-        and #$c0
-        sta ObjectDirMode,x
+          and #$c0              ; dirMode in bits 7..6
+          sta ObjectDirMode,x
         pla
+        pha
+          and #$10              ; speed_hi in bit 4 -> bit 0
+          beq +
+            inc ObjectDirMode,x
++       pla
+        and #$0f                ; speed_lo in bits 3..0
+        sta $0340,x
+        rts
+
+;;; Shared helper for any bank to write a 5-bit speed ($00..$1f) in A to slot X
+;;; (updating ObjectDirMode,x bit 0 and $0340,x low nibble, preserving $0340,x iframes).
+.reloc
+SetObjectSpeed5Bit:
+        sta $10
+        lda ObjectDirMode,x
+        and #$fe
+        pha
+          lda $10
+          and #$10
+          beq +
+            pla
+            ora #$01
+            pha
++       pla
+        sta ObjectDirMode,x
+        lda $10
         and #$0f
+        sta $10
+        lda $0340,x
+        and #$f0
+        ora $10
         sta $0340,x
         rts
 
 ;;; Optimized per-frame object update loop (_3cccc):
 ;;; - Maps $1a/$1b ONCE before the loop instead of 31x BankSwitch16k/frame.
 ;;; - Skips empty slots immediately.
-;;; - Routes action $10 projectiles directly into bank $1a with bank $39 in $a000.
+;;; - Routes action $10 projectiles directly into bank $1a with speed bank ($3a/$3b) in $a000.
 ;;; - Uses KKKDDDDD 3-bit knockback extraction in recoil handler.
 FREE "fe" [$cccc, $cd7f)
 
@@ -347,17 +756,18 @@ _3cccc:
         cmp #$1a
         bne +
           jmp _3cd7f
-+       cmp #$10                ; Fast path for action $10 projectiles (Sabera fireballs, swords, etc.)
++       cmp #$10                ; Fast path for action $10 projectiles (Sabera fireballs, etc.)
         bne @tableDispatch
           lda $6e
           cmp #$1a
           beq +
             lda #$1a
             jsr BankSwitch8k_8000
-+         lda $6f
-          cmp #$39
++         lda ObjectDirMode,x
+          and #$01
+          ora #$3a              ; $3a (speeds 0..15) or $3b (speeds 16..31)
+          cmp $6f
           beq +
-            lda #$39
             jsr BankSwitch8k_a000
 +         jsr ObjectActionJump_10_1a
           jmp @next
@@ -424,9 +834,9 @@ _3cccc:
             lsr
             lsr
             sta $0360,x
-            lda #$00
+            lda #$01            ; 8-dir + bank $3b (speed $13 = 5.00 px/fr)
             sta ObjectDirMode,x
-            lda #$0c            ; knockback speed = 5.0 (vanilla $08 -> expanded $0c)
+            lda #$03
             sta $0340,x
             lda $6e
             cmp #$1a
@@ -448,14 +858,18 @@ _3cccc:
         sta $0360,x
         jmp @active
 
+;;; Child follower init speed ($e80e: vanilla $03 = 1.25 -> $04)
+.org $e80e
+        .byte $04
+
 ;;; ================================================================
-;;; Bank $0f ($a000..$bfff): Boss speed remaps + Sabera 32-dir fireballs
+;;; Bank $0f ($a000..$bfff): Boss speed remaps + Sabera & Mado 32-dir
 ;;; ================================================================
 .segment "0f", "fe", "ff"
 
 ;;; Sabera HP speed table (vanilla $0e,$0d,$0f,$0c -> 3.0, 2.5, 2.0, 1.75)
 .org $ad82
-        .byte $09,$08,$07,$06
+        .byte $0b,$09,$07,$06
 
 ;;; Upgrade Sabera 1 & 2 fireball fan (_1ed96 at $adbd) to 9 distinct 32-dir angles
 ;;; (11.25 deg spacing instead of pairs of identical 16-dir angles!).
@@ -480,35 +894,108 @@ SaberaFire32Dir:
         lda $0440,x
         jmp AdHocSpawnObject
 
-;;; Karmine speed ($0d -> $08 = 2.5)
-.org $af99
-        .byte $08
+;;; Mado 1 & 2 shuriken aim (BossPatternJump_1f at $aee0): store exact 32-dir angle in $0640,x
+.org $aee0
+        lda VectorDir32
+        sta $0640,x
+.assert * = $aee6
 
-;;; Draygon 1 & 2 hardcoded speeds ($04->05, $08->0c, $02->03, $01->02)
+;;; Mado 1 & 2 shuriken mask (BossPatternJump_20 at $af0c): mask to 32-dir ($1f)
+.org $af0c
+        .byte $1f
+
+;;; Mado 1 & 2 32-dir cannonball wall-bounce table (DataTable_1ef28 at $af28)
+.org $af28
+        ;; Top wall (downward, centered around dir 16 = $10)
+        .byte $0a,$0c,$0e,$0f,$11,$12,$14,$16
+        ;; Right wall (leftward, centered around dir 24 = $18)
+        .byte $12,$14,$16,$17,$19,$1a,$1c,$1e
+        ;; Bottom wall (upward, centered around dir 0 = $00)
+        .byte $1a,$1c,$1e,$1f,$01,$02,$04,$06
+        ;; Left wall (rightward, centered around dir 8 = $08)
+        .byte $02,$04,$06,$07,$09,$0a,$0c,$0e
+
+;;; Karmine speed ($0d -> $09 = 2.50)
+.org $af99
+        .byte $09
+
+;;; Draygon 1 & 2 hardcoded speeds ($04->05 [1.50], $08->13 [5.00], $02->03 [1.00], $01->02 [0.75])
+;;; Note: $b1b9/$b221/$b26d are hooked by SetObjectSpeedPreserveIframes in bosses.s (when enabled)
+;;; or handled here via SetObjectSpeed5Bit when _FIX_DRAYGON_IFRAMES is off.
 .org $b1b8
         .byte $05
 .org $b220
-        .byte $0c
+        .byte $13
 .org $b26c
         .byte $03
 .org $b3bd
         .byte $02
+.ifndef _FIX_DRAYGON_IFRAMES
+.org $b1b9
+        jsr SetObjectSpeed5Bit
+.org $b221
+        jsr SetObjectSpeed5Bit
+.org $b26d
+        jsr SetObjectSpeed5Bit
+.endif
 
-;;; Draygon 2 @Speeds table ($0d,$0e,$0f,$0c -> $08,$09,$07,$06)
+;;; Draygon 2 @Speeds table ($0d,$0e,$0f,$0c -> $09,$0b,$07,$06)
 .org $b4c4
-        .byte $08,$09,$07,$06
+        .byte $09,$0b,$07,$06
 
 ;;; ================================================================
-;;; Bank $1b ($a000..$bfff): Mob/flyer speed tables
+;;; Bank $1b ($a000..$bfff): Mob/flyer/helper speed patches
 ;;; ================================================================
 .segment "1b", "fe", "ff"
+
+;;; Scripted NPC walk-off ($a6b7: vanilla $07 = 2.50 -> $09)
+.org $a6b7
+        .byte $09
+
+;;; ObjectActionJump_54 follower ($a824/$a82c/$a833: 1.75/2.50/5.00 -> $06/$09/$13)
+.org $a824
+        .byte $06
+.org $a82c
+        .byte $09
+.org $a833
+        .byte $13
+        jsr SetObjectSpeed5Bit
+
+;;; CheckMovementInDirection ($ab0e..$ab15): probe 8.00 px ($1f) with bank $3b, preserving ObjectDirMode,x
+.org $ab0e
+        jsr CheckMoveProbe8px
+        nop
+        nop
+        nop
+        nop
+        nop
+.assert * = $ab16
+
+.reloc
+CheckMoveProbe8px:
+        lda ObjectDirMode,x
+        pha
+          lda #$01              ; 8-dir + bank $3b (speed $1f = 8.00 px/fr)
+          sta ObjectDirMode,x
+          lda #$0f
+          sta $0340,x
+          jsr MoveObjectWithSpeedAndDirection
+        pla
+        sta ObjectDirMode,x
+        rts
+
+;;; ObjectActionJump_40 (Blue Bat / Moth): $0c (1.75) -> $06, $0e (3.00) -> $0b
+.org $b3f5
+        .byte $06
+.org $b42f
+        .byte $0b
 
 ;;; Tomato speeds ($01->02, $06->07)
 .org $b4b2
         .byte $02,$02,$02,$07,$02,$07,$02,$02
 
-;;; BasicFlyer speeds ($0e,$0f,$0d,$0c -> $09,$07,$08,$06)
+;;; BasicFlyer speeds ($0e,$0f,$0d,$0c -> $0b,$07,$09,$06)
 .org $b54c
-        .byte $09,$07,$08,$06
+        .byte $0b,$07,$09,$06
 
 .endif ; _EXPAND_SPEEDS

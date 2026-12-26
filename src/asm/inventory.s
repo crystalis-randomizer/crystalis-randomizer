@@ -257,16 +257,23 @@ PostUpdateEquipment:
 .reloc
 ApplySpeedBoots:
 .ifdef _EXPAND_SPEEDS
-  lda #$07   ; normal speed (2.0 px/fr in expanded table)
+  lda #$07   ; normal speed (2.00 px/fr in 32-speed table)
+  sta $0341  ; player speed
+  lda $0716  ; equipped passive item
+  cmp #$13   ; leather boots
+  bne +
+   lda #$09  ; Speed Boots (2.50 px/fr in 32-speed table)
+   sta $0341
++ rts
 .else
   lda #$06   ; normal speed
-.endif
   sta $0341  ; player speed
   lda $0716  ; equipped passive item
   cmp #$13   ; leather boots
   bne +
    inc $0341 ; speed up by 1
 + rts
+.endif
 
 
 ;;; Patch MainGameModeJump_12_Inventory

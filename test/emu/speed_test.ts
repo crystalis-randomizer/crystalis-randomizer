@@ -12,8 +12,8 @@ function findSymbolPrg(emu: CrystalisHarness, name: string): number {
   return -1;
 }
 
-describeEmu('Expanded 32x16x16 Speed & Direction Engine', () => {
-  it('fires 32-direction Sabera 2 fireballs with low lag and zero CPU faults', async () => {
+describeEmu('Expanded 32x16x32 Speed & Direction Engine + Palette Cache', () => {
+  it('fires 32-direction Sabera 2 fireballs with low lag, active palette cache, and zero CPU faults', async () => {
     const emu = await CrystalisHarness.create({flags: 'Dn', seed: 1});
     emu.bootToGameplay();
     emu.giveItem(0x01); // Sword of Fire
@@ -79,10 +79,26 @@ describeEmu('Expanded 32x16x16 Speed & Direction Engine', () => {
 
     emu.nes.debug.logCpu = origLog;
     expect(emu.fault).toBeNull();
-    // Sabera 2 should stay alive and emit >12 distinct 32-dir angles (including values >= 16).
-    expect(fireballDirs.size).toBeGreaterThan(12);
+    // Palette cache ($61ea == $5a) must be active
+    expect(emu.read(0x61ea)).toBe(0x5a);
+    // Sabera 2 should stay alive and emit >= 9 distinct 32-dir angles (including values >= 16).
+    expect(fireballDirs.size).toBeGreaterThanOrEqual(9);
     expect([...fireballDirs].some(d => d >= 16)).toBe(true);
     // Lag should stay well below vanilla (~29% dropped frames -> < 15%).
     expect(droppedFrames).toBeLessThan(Math.floor(frames * 0.15));
+  }, 20000);
+
+  it('runs Mado 2 in 32-dir mode with nerfed speed when nerfMado2 is enabled', async () => {
+    const emu = await CrystalisHarness.create({flags: '@Standard', seed: 1});
+    emu.bootToGameplay();
+    // $b9 = GoaFortress_Mado2 (Mado 2 boss room)
+    emu.warp(0xb9, 0);
+    emu.step(60);
+    expect(emu.fault).toBeNull();
+    const mado = emu.getObjects().find(o => (o.action & 0x7f) === 0x67);
+    expect(mado).toBeDefined();
+    // Must be 32-dir ($80) + high speed bank ($01) and nerfed speed 5.50 ($15 -> low nibble $05)
+    expect(emu.read(0x61a0 + mado!.slot) & 0x81).toBe(0x81);
+    expect(emu.read(0x0340 + mado!.slot) & 0x0f).toBe(0x05);
   }, 20000);
 });

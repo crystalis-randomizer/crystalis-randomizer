@@ -361,19 +361,38 @@ ApplySlopeToPlayer:
         <@35fd9@>
         <@35fda ObjectTimer@>
         <@35fdd@>
+.ifdef _EXPAND_SPEEDS
+        <@35fe3 ObjectDirMode@>
+        <@361c2@>
         ;; Move global timer onto player timer
-        <@35fde GlobalCounter@>
-        <@35fe0 ObjectTimer@>
+        <@361c9 GlobalCounter@>
+        <@361fe ObjectTimer@>
+        ;; Translate vanilla slope stage $0660,x (0..9) to exact 32-speed table entry
+        ldy $0660,x
+        <@36231 SlopeExpandedSpeeds@>
+        <@36323@>
+        <@36d0a@>
+        <@36d43 +@>
+          <@36e8b@>
++       <@36ea3 ObjectDirMode@>
+        <@36ed1@>
+        <@370ff@>
+        <@37115 ObjectSpeed@>
+.else
+        ;; Move global timer onto player timer
+        <@37155 GlobalCounter@>
+        <@37166 ObjectTimer@>
         ;; Move 660 into player speed
-        <@35fe3@>
-        <@35fe6 ObjectSpeed@>
+        <@1e50b@>
+        <@1e513 ObjectSpeed@>
+.endif
         ;; Move 680 into player direction
-        <@35fe9@>
-        <@35fec@>
-        <@35fee ObjectDirection@>
+        <@1e60d@>
+        <@1e896@>
+        <@1e89b ObjectDirection@>
         ;; Move player, checking adjacent cardinal directions
         ;; if 680 was a diagonal (it's not).
-        <@35ff1 MoveObjectWithSpeedAndDirection@>
+        <@1e89e MoveObjectWithSpeedAndDirection@>
         ;; bcc +
         ;;   ;; Player collided with something: update the 680 direction
         ;;   lda ObjectDirection,x
@@ -382,24 +401,36 @@ ApplySlopeToPlayer:
         ;;   lda SlopeFallbackDirectionTable,y
         ;;   sta $0680,x
         ;; Restore direction, speed, and timer, from stack
-+       <@36002@>
-        <@36003 ObjectTimer@>
-        <@36006@>
-        <@36007 ObjectSpeed@>
-        <@3600a@>
-        <@3600b ObjectDirection@>
-        <@3600c@>
++
+.ifdef _EXPAND_SPEEDS
+        <@1eb6f@>
+        <@1eba1 ObjectDirMode@>
+.endif
+        <@1ed2b@>
+        <@1ed46 ObjectTimer@>
+        <@1f638@>
+        <@1f6bd ObjectSpeed@>
+        <@1f7fe@>
+        <@1f812 ObjectDirection@>
+        <@1f861@>
+
+.ifdef _EXPAND_SPEEDS
+.reloc
+SlopeExpandedSpeeds:
+        ;; Vanilla slope speeds $00..$09 -> 0.50, 0.75, 1.00, 1.25, 1.50, 1.75, 2.00, 2.50, 5.00, 6.50
+        .byte [@1f933@],[@1f9af@],[@1fadd@],[@1fb33@],[@1fb43@],[@1fb91@],[@1fbad@],[@1fbaf@],[@201df@],[@20315@]
+.endif
 
 ;;; --------------------------------
 .reloc
 OVERRIDE
 ChargeLevelThresholds:
-        .byte [@36048@],[@36057@],[@360bb@]
+        .byte [@2031d@],[@205aa@],[@205ab@]
 
 .reloc
 OVERRIDE
 HorizontalDirectionProjectionTable:
-        .byte [@361c5@],[@3629c@],[@362a2@],[@362ad@],[@36312@],[@3641c@],[@3648e@],[@364c8@]
+        .byte [@205af@],[@205bb@],[@205d3@],[@205df@],[@205e1@],[@20755@],[@20768@],[@2082b@]
 
 ;;; ----------------------------------------------------------------
 

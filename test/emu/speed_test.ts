@@ -101,4 +101,37 @@ describeEmu('Expanded 32x16x32 Speed & Direction Engine + Palette Cache', () => 
     expect(emu.read(0x61a0 + mado!.slot) & 0x81).toBe(0x81);
     expect(emu.read(0x0340 + mado!.slot) & 0x0f).toBe(0x05);
   }, 20000);
+
+  it('clears all stale OAM sprites after death/continue and inventory menu', async () => {
+    const emu = await CrystalisHarness.create({flags: 'Dn', seed: 1});
+    emu.bootToGameplay();
+    // 1. Trigger death (HP=0, GameMode=$03) and wait for Game Over / Continue screen ($40 === 3)
+    emu.write(0x03c1, 0);
+    emu.write(0x41, 0x03);
+    for (let i = 0; i < 400 && emu.read(0x40) !== 3; i++) emu.step(1);
+    expect(emu.read(0x40)).toBe(3);
+    // Plant stale sprites high in OAM ($02a0..$02dc) simulating Game Over menu sprites
+    for (let o = 0xa0; o < 0xe0; o += 4) emu.write(0x0200 + o, 0x60);
+    // Continue / re-enter gameplay
+    emu.bootToGameplay();
+    emu.step(10);
+    expect(emu.fault).toBeNull();
+    let oamEnd = emu.read(0x61ec);
+    expect(oamEnd).toBeGreaterThan(0);
+    for (let o = oamEnd; o < 0x100; o += 4) {
+      expect(emu.read(0x0200 + o)).toBe(0xf0);
+    }
+
+    // 2. Open inventory menu (Start), plant stale OAM sprites, close menu, verify clean OAM
+    emu.step(2, [BTN.START]);
+    emu.step(30);
+    for (let o = 0xa0; o < 0xe0; o += 4) emu.write(0x0200 + o, 0x55);
+    emu.step(2, [BTN.START]);
+    emu.step(30);
+    expect(emu.fault).toBeNull();
+    oamEnd = emu.read(0x61ec);
+    for (let o = oamEnd; o < 0x100; o += 4) {
+      expect(emu.read(0x0200 + o)).toBe(0xf0);
+    }
+  }, 20000);
 });

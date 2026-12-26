@@ -134,4 +134,34 @@ describeEmu('Expanded 32x16x32 Speed & Direction Engine + Palette Cache', () => 
       expect(emu.read(0x0200 + o)).toBe(0xf0);
     }
   }, 20000);
+
+  it('survives Oasis Cave wandering with Thunder Sword + Warrior Ring (all speeds & Thunder-3)', async () => {
+    const emu = await CrystalisHarness.create({flags: 'Dn', seed: 1});
+    emu.bootToGameplay();
+    emu.giveItem(0x03); // Sword of Thunder
+    emu.giveItem(0x08); // Storm Bracelet
+    emu.giveItem(0x16); // Warrior Ring
+    emu.equipSword(4, 4);
+    emu.write(0x0716, 0x16);
+    emu.warp(0x91, 0);
+    emu.step(20);
+    for (let f = 0; f < 600; f++) {
+      emu.write(0x03c0, 0xf0);
+      emu.write(0x03c1, 0xf0);
+      emu.write(0x0708, 0xf0);
+      const btns: number[] = [];
+      const dir = Math.floor(f / 60) % 4;
+      if (dir === 0) btns.push(BTN.UP);
+      else if (dir === 1) btns.push(BTN.RIGHT);
+      else if (dir === 2) btns.push(BTN.DOWN);
+      else btns.push(BTN.LEFT);
+      if (f % 100 < 50) {
+        if (f % 6 < 2) btns.push(BTN.B);
+      } else if (f % 50 < 40) {
+        btns.push(BTN.B);
+      }
+      emu.step(1, btns);
+    }
+    expect(emu.fault).toBeNull();
+  }, 20000);
 });

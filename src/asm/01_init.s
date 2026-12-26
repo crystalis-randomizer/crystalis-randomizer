@@ -193,6 +193,7 @@ PaletteCacheData = $61c0        ; added in rando (32 bytes $61c0..$61df: cached 
 PaletteCacheKey = $61e0         ; added in rando (10 bytes $61e0..$61e9: $07e0..$07e8 + $11)
 PaletteCacheValid = $61ea       ; added in rando ($5a when cache valid)
 VectorDir32 = $61eb             ; added in rando (32-dir angle output from VectorBetweenObjectsXY)
+PrevOamEnd = $61ec              ; added in rando (previous frame OAM end offset for delta clear)
 LazyWallOffset = $61ef          ; added in rando (0=none, else NpcData byte offset)
 LastWallCamX = $61f0            ; added in rando (cached camera ScreenXHi, $ff=dirty)
 LastWallCamY = $61f1            ; added in rando (cached camera ScreenYHi)

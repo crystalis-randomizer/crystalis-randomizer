@@ -89,6 +89,28 @@ LoadFromExtendedTable:
 .org $82b9
 DrawMetaspriteLookupFrame:
   ; A = sprite count, y = 0
+.ifdef _EXPAND_SPEEDS
+  asl
+  asl
+  sta $17 ; tileCount * 4 for faster `cpy $17` in inner loop
+  iny
+  lda ($15),y ; frameMask
+  beq @frame0 ; fast path for 1-frame metasprites (fireballs, etc.)
+    sta $18
+    lda ObjectAnimationCounter,x
+    lsr
+    lsr
+    lsr
+    and $18
+    asl
+    tay
+    iny
+    iny
+    bne @loadPtr ; always taken (y >= 2)
+@frame0:
+  ldy #$02
+@loadPtr:
+.else
   sta $17
   iny
   lda ObjectAnimationCounter,x ; step counter picks the animation frame
@@ -100,6 +122,7 @@ DrawMetaspriteLookupFrame:
   tay
   iny
   iny
+.endif
   lda ($15),y
   sta $18 ; temp, overwritten below with $380,x << 1
   iny
@@ -140,8 +163,12 @@ LoadFromMetaspriteTable:
   beq @UseExtendedTable
     tay
     lda #$1d
-    jsr BankSwitch8k_a000
-    ; check for sprites in the extended table
+.ifdef _EXPAND_SPEEDS
+    cmp $6f
+    beq +
+.endif
+      jsr BankSwitch8k_a000
++   ; check for sprites in the extended table
     lda NewMetaspriteTable,y
     sta $15
     lda NewMetaspriteTable+$0100,y

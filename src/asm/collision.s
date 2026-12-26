@@ -25,8 +25,10 @@ CheckAllObjectCollisions:
         ;; in the fixed bank, but now the pages aren't contiguous, so
         ;; we can't do it with a single call).
         lda #$1b                ; smudge off
-        jsr BankSwitch8k_a000
-        <@34f6e@>                ; smudge from $34f6e to $34fbb
+        cmp $6f
+        beq +
+          jsr BankSwitch8k_a000
++       <@34f6e@>                ; smudge from $34f6e to $34fbb
         <@34f70@>
         <@34f73@>
         ;; Even frames: $2f = 7, $2e = 8
@@ -46,25 +48,35 @@ CheckAllObjectCollisions:
           <@34f8b@>
           <@34f8c CollisionTable@>
           <@34f8f@>
-          <@34f90 CollisionTable+1@>
-          <@34f93@>
-          <@34f95 CollisionTable+2@>
-          <@34f98@>
-          <@34f9a CollisionTable+3@>
-          <@34f9d@>
-          <@34f9e OP_JMP_ABS@>
-          <@34fa0@>
-          <@34fa2 CollisionJump@>
-          <@34fa5@>
-          <@34fa7 CollisionJump+1@>
-          <@34faa@>
-          <@34fac CheckHitbox@> ; set carry if hit
-          <@34faf +@>
-            <@34fb1@>
-+         <@34fb4@>
-          <@34fb6@>
-        <@34fb8 -@>
-        <@34fba@>
+.ifdef _EXPAND_SPEEDS
+          ;; Early-skip empty/offscreen/no-hitbox source slots before setting up jump & calling CheckHitbox
+          <@34fc4 ObjectTerrain@>
+          <@35131 @skipCol@>
+          <@3527e ObjectKnockback@>
+          <@352ca @skipCol@>
+          <@3537d ObjectHitbox@>
+          <@35607@>
+          <@35609 @skipCol@>
+.endif
+          <@35643 CollisionTable+1@>
+          <@3565f@>
+          <@35661 CollisionTable+2@>
+          <@3574b@>
+          <@3574d CollisionTable+3@>
+          <@35786@>
+          <@35799 OP_JMP_ABS@>
+          <@35a22@>
+          <@35a55 CollisionJump@>
+          <@36d05@>
+          <@36d27 CollisionJump+1@>
+          <@3ce26@>
+          <@3ce2e CheckHitbox@> ; set carry if hit
+          <@3ce5f @skipCol@>
+            <@1b215@>
+@skipCol: <@1e5d0@>
+          <@20886@>
+        <@20888 -@>
+        <@20890@>
 
 .reloc   ; smudge from $356f1
 ;;; These are hitbox check conditions.  Quads represent a range of

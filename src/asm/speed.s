@@ -998,4 +998,241 @@ CheckMoveProbe8px:
 .org $b54c
         .byte $0b,$07,$09,$06
 
+;;; ================================================================
+;;; Bank $1c ($8000..$9fff): Fast OAM delta-clear & DrawMetasprite
+;;; ================================================================
+.segment "1c"
+
+;;; Fast OAM clear (_380a5 at $80a5..$80b3):
+;;; Only clears from current OAM end ($10) up to previous frame's OAM end (PrevOamEnd),
+;;; plus always clears the 8 sword-charge sparkle slots ($02e0..$02fc) when $10 <= $e0.
+.org $80a5
+        jsr FastClearUnusedOam
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+.assert * = $80b4
+
+.reloc
+FastClearUnusedOam:
+        ldx $10
+        beq @fullOam            ; $10 == 0 means all 64 sprites written this frame
+        lda #$f0
+        ;; Always clear the 8 sword-charge sparkle slots $e0..$fc if $10 <= $e0
+        cpx #$e1
+        bcs @checkDelta
+          sta $02e0
+          sta $02e4
+          sta $02e8
+          sta $02ec
+          sta $02f0
+          sta $02f4
+          sta $02f8
+          sta $02fc
+@checkDelta:
+        ldy PrevOamEnd
+        beq @clearToEnd         ; PrevOamEnd == 0 means clear all the way to $100
+        sty $1d                 ; target end offset
+        cpx $1d
+        bcs @saveEnd            ; current >= prev: nothing to clear!
+-         sta $0200,x
+          inx
+          inx
+          inx
+          inx
+          cpx $1d
+        bcc -
+        bcs @saveEnd            ; always taken
+@clearToEnd:
+-         sta $0200,x
+          inx
+          inx
+          inx
+          inx
+        bne -
+@saveEnd:
+        lda $10
+        sta PrevOamEnd
+        rts
+@fullOam:
+        lda #$00
+        sta PrevOamEnd
+        rts
+
+;;; Fast DrawMetasprite inner loops ($832d..$83d7):
+;;; - Uses `cpy $17` ($17 = tileCount * 4) instead of `dec $17` (-2 cyc/tile).
+;;; - Dedicated fast path when not mirrored, not in slow terrain ($18 >= 0),
+;;;   not behind BG ($19 == 0), and no pattern offset ($1a == 0): saves 14 cyc/tile!
+.org $832d
+DrawMetaspriteInner:
+        bit $1c
+        bpl +
+          jmp FastDrawMirrored
++       lda $18
+        bmi @slowEntry          ; in slow terrain/water -> need water-clip check
+        lda $19
+        ora $1a
+        bne @slowEntry          ; behind BG or pattern offset -> general loop
+        ;; ---- FAST INNER LOOP (most combat sprites: player, bosses, fireballs!) ----
+@fastLoop:
+        lda ($15),y             ; dx
+        cmp #$80
+        beq @fastExit
+        clc
+        adc $12
+        sta $0203,x
+        ror
+        eor ($15),y
+        bmi @fastSkip
+        iny
+        lda ($15),y             ; dy
+        clc
+        adc $13
+        sta $0200,x
+        iny
+        lda ($15),y             ; attr ($19 == 0, no water clip)
+        sta $0202,x
+        iny
+        lda ($15),y             ; pattern ($1a == 0)
+        sta $0201,x
+        iny
+        inx
+        inx
+        inx
+        inx
+        beq @fastExit
+        cpy $17
+        bne @fastLoop
+@fastExit:
+        stx $10
+        rts
+@fastSkip:
+        iny
+        iny
+        iny
+        iny
+        cpy $17
+        bne @fastLoop
+        stx $10
+        rts
+@slowEntry:
+        jmp FastDrawGeneral
+FREE_UNTIL $83d8
+
+.reloc
+FastDrawGeneral:
+@loop:  lda ($15),y
+        cmp #$80
+        beq @exit
+        clc
+        adc $12
+        sta $0203,x
+        ror
+        eor ($15),y
+        bmi @skip
+        iny
+        lda ($15),y
+        clc
+        adc $13
+        sta $0200,x
+        iny
+        lda ($15),y
+        iny
+        ora $19
+        sta $0202,x
+        and #$04
+        bne @waterClip
+@pat:   lda ($15),y
+        clc
+        adc $1a
+        sta $0201,x
+        iny
+        inx
+        inx
+        inx
+        inx
+        beq @exit
+        cpy $17
+        bne @loop
+@exit:  stx $10
+        rts
+@skip:  iny
+        iny
+        iny
+        iny
+        cpy $17
+        bne @loop
+        stx $10
+        rts
+@waterClip:
+        bit $18
+        bpl @pat
+        stx $10
+        rts
+
+.reloc
+FastDrawMirrored:
+@loop:  lda ($15),y
+        cmp #$80
+        beq @exit
+        eor #$ff
+        sec
+        sbc #$08
+        sta $1c
+        clc
+        adc $12
+        sta $0203,x
+        ror
+        eor $1c
+        bmi @skip
+        iny
+        lda ($15),y
+        clc
+        adc $13
+        sta $0200,x
+        iny
+        lda ($15),y
+        iny
+        ora $19
+        eor #$40
+        sta $0202,x
+        and #$04
+        bne @waterClip
+@pat:   lda ($15),y
+        clc
+        adc $1a
+        sta $0201,x
+        iny
+        inx
+        inx
+        inx
+        inx
+        beq @exit
+        cpy $17
+        bne @loop
+@exit:  stx $10
+        rts
+@skip:  iny
+        iny
+        iny
+        iny
+        cpy $17
+        bne @loop
+        stx $10
+        rts
+@waterClip:
+        bit $18
+        bpl @pat
+        stx $10
+        rts
+
 .endif ; _EXPAND_SPEEDS

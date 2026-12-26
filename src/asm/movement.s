@@ -322,10 +322,33 @@ KnockbackObject:
          <@355cd@>
          <@355cf@>
          <@355d1 ObjectKnockback@>
-+       <@355d4 ObjectKnockback@>
-        <@355d7@>
-        <@355d9 ObjectDirection@>
-        <@355dc +@>
++
+.ifdef _EXPAND_SPEEDS
+        ;; Encode attacker's (X) direction as 3-bit 8-dir in bits 7..5 (KKK00000)
+        ;; and preserve target's (Y) 5-bit direction in bits 4..0 (---DDDDD).
+        <@355d4 ObjectDirection@>
+        <@355e3@>
+        <@355fa ObjectDirMode@>
+        <@355fd @k32@>                ; $80 = 32-dir -> asl x3
+        <@364cc@>                ; $40 = 16-dir -> asl x4 (safe when bit 0 = speed_hi is set)
+        <@36511 @k16@>
+          <@3c8dd@>               ; $00 = 8-dir  -> asl x5
+@k16:     <@68fa@>
+@k32:   <@1eb54@>
+        <@1eb56@>
+        <@1eb8c@>
+        <@1ed30@>
+        <@2860c@>
+        <@2fc41@>
+        <@2fc4a ObjectDirection@>
+        <@30377@>
+        <@3445d@>
+        <@34b98 ObjectDirection@>
+.else
+        <@34d14 ObjectKnockback@>
+        <@35367@>
+        <@3537d ObjectDirection@>
+        <@35489 +@>
          <@355de@>
 +       <@355df@>
         <@355e0@>
@@ -336,6 +359,7 @@ KnockbackObject:
         <@355e8@>
         <@355ea@>
         <@355ec ObjectDirection@>
+.endif
         <@355ef@>
         <@355f1@>
         <@355f3@>

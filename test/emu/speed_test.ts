@@ -164,4 +164,57 @@ describeEmu('Expanded 32x16x32 Speed & Direction Engine + Palette Cache', () => 
     }
     expect(emu.fault).toBeNull();
   }, 20000);
+
+  it('knocks enemies away in the exact attack direction (both damage and tink recoil)', async () => {
+    const emu = await CrystalisHarness.create({flags: 'Dn', seed: 1});
+    emu.bootToGameplay();
+    // Equip Fire Sword + Flame Bracelet + MP and warp to Valley of Wind ($03)
+    emu.giveItem(0x01);
+    emu.giveItem(0x06);
+    emu.equipSword(2, 2);
+    emu.write(0x0708, 0xf0);
+    emu.write(0x0709, 0xf0);
+    emu.warp(0x03, 0);
+    // Stay in Valley of Wind ($03): walk 20 frames right into open grass
+    emu.step(20, [BTN.RIGHT]);
+    emu.step(10);
+    const enemy = emu.getObjects().find(
+      o => o.slot >= 0x0d && o.hp > 0 && (o.action & 0x80) === 0 && (emu.read(0x03a0 + o.slot) & 0xf0) !== 0,
+    );
+    expect(enemy).toBeDefined();
+    const slot = enemy!.slot;
+    // Charge level-1 Fire shot while facing UP (wide-open corridor!), then release!
+    emu.step(2, [BTN.UP]);
+    emu.step(25, [BTN.B]);
+    const p = emu.getPlayerPos();
+    const startX = p.x;
+    const startY = p.y - 24;
+    // Place enemy directly above player, mark on-screen, make immune -> tink recoil
+    emu.write(0x0070 + slot, startX & 0xff);
+    emu.write(0x0090 + slot, startX >> 8);
+    emu.write(0x00b0 + slot, startY & 0xff);
+    emu.write(0x00d0 + slot, startY >> 8);
+    emu.write(0x0380 + slot, emu.read(0x0380 + slot) & 0x7f);
+    emu.write(0x0500 + slot, 0x0f);
+    emu.step(2, [BTN.B]);
+    // Release B so the level-1 Fire shot flies UP into the enemy!
+    let sawKbDir = -1;
+    for (let i = 0; i < 20; i++) {
+      if (sawKbDir < 0) {
+        emu.write(0x0070 + slot, startX & 0xff);
+        emu.write(0x0090 + slot, startX >> 8);
+        emu.write(0x00b0 + slot, startY & 0xff);
+        emu.write(0x00d0 + slot, startY >> 8);
+      }
+      emu.step(1);
+      if ((emu.read(0x0340 + slot) & 0xf0) !== 0 && sawKbDir < 0) {
+        sawKbDir = emu.read(0x0360 + slot) >> 5;
+      }
+    }
+    expect(emu.fault).toBeNull();
+    expect(sawKbDir).toBe(0); // Up = 0!
+    const afterY = emu.read(0x00b0 + slot) | (emu.read(0x00d0 + slot) << 8);
+    // Enemy must be knocked further UP (away from player), NOT down/sideways!
+    expect(afterY).toBeLessThan(startY - 12);
+  }, 20000);
 });

@@ -11757,9 +11757,15 @@ InitObjectDirMode:
 
 .reloc
 LoadObjectSpeedAndDirMode:
+        ;; ROM speed byte format: R D D H S S S S
+        ;;   R    (bit 7):   monster-rescale flag for spawn.s (MUST stay in $0340,x!)
+        ;;   DD   (bits 6..5): dirMode ($00=8-dir, $20=16-dir, $40=32-dir) -> shifted to bits 7..6
+        ;;   H    (bit 4):   speed_hi bank select (0=$3a, 1=$3b) -> bit 0 of ObjectDirMode,x
+        ;;   SSSS (bits 3..0): speed_lo (0..15) -> bits 3..0 of $0340,x
         lda ($12),y
         pha
-          and #$c0              ; dirMode in bits 7..6
+          asl                   ; DD -> bits 7..6 ($00, $40, $80)
+          and #$c0
           sta ObjectDirMode,x
         pla
         pha
@@ -11767,7 +11773,7 @@ LoadObjectSpeedAndDirMode:
           beq +
             inc ObjectDirMode,x
 +       pla
-        and #$0f                ; speed_lo in bits 3..0
+        and #$8f                ; preserve bit 7 (rescale flag) + speed_lo in bits 3..0
         sta $0340,x
         rts
 

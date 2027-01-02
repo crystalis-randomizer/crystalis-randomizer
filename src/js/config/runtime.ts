@@ -808,7 +808,7 @@ class MapFieldInfo<K, V> extends FieldInfo<readonly [K, V], Map<K, V>> {
   protected makeType(): Type<readonly [K, V]> {
     if (!this.keyTypeName) throw new Error(`missing key type`);
     return new MapEntryType(
-      resolveType(this.parent, this.keyTypeName, {}),
+      resolveType(this.parent, this.options.key ?? this.keyTypeName, {}),
       resolveType(this.parent, this.typeName, this.options),
     );
   }

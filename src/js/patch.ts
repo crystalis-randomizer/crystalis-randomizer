@@ -1152,6 +1152,12 @@ function updateTablesPreCommit(rom: Rom, flags: FlagSet) {
     rom.items.PsychoArmor.defense = rom.items.PsychoShield.defense = 20;
     rom.items.CeramicSuit.defense = rom.items.BattleShield.defense = 32;
   }
+  for (const [itemId, def] of config.items.armorDefense) {
+    const item = rom.items[itemId];
+    if (item && itemId >= 0x0d && itemId <= 0x1c) {
+      item.defense = def;
+    }
+  }
 }
 
 const rescaleShops = (rom: Rom, random?: Random) => {

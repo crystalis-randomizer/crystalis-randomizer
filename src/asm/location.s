@@ -276,8 +276,41 @@ OatsWarpLookup:
   <@3f082@> ; CurrentEntrance
   <@3f0a3@>
 .else
+;;; smudge off
+.ifdef _MULTI_THUNDER_WARP
+.import ThunderWarpItemIds, ThunderWarpLocations, ThunderWarpEntrances
+
+.org $d5c9
+  jsr MultiThunderWarpLookup
+  jmp *+5
+FREE_UNTIL $d5d1
+
+.reloc
+MultiThunderWarpLookup:
+  ldx #$00
+- lda ThunderWarpItemIds,x
+  bmi @fallback
+  cmp $07dc
+  beq @found
+  inx
+  bne -
+@found:
+  lda ThunderWarpLocations,x
+  sta $6c ; CurrentLocation
+  lda ThunderWarpEntrances,x
+  sta $6d ; CurrentEntrance
+  rts
+@fallback:
+  lda #thunderSwordWarpLocation
+  sta $6c ; CurrentLocation
+  lda #thunderSwordWarpEntrance
+  sta $6d ; CurrentEntrance
+  rts
+.else
+;;; smudge on
 .org $d5c9
   <@3f0a4 thunderSwordWarpLocation@>
 .org $d5cd
   <@3f0ae thunderSwordWarpEntrance@>
+.endif ; _MULTI_THUNDER_WARP
 .endif ; _ARCHIPELAGO

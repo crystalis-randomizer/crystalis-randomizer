@@ -860,7 +860,8 @@ message Config {
       NONE = 0;
       FIXED = 1;
       RANDOM_TOWN = 2;
-      // RANDOM_ANY = 3;
+      // Each warp item warps to its own independent random town.
+      RANDOM_PER_ITEM = 3;
     }
     // The fixed location to warp to when the player gets the Sword of Thunder.
     // This has no effect unless `thunder_sword_warp` is set to `FIXED`.
@@ -870,21 +871,28 @@ message Config {
        // isn't granted correctly. We could potentially add some other way
        // to warp back to this location in that case?
        (preset.vanilla) = SHYRON__TEMPLE];
-    // How to randomize the item that triggers the thunder sword warp.
+    // Which item(s) trigger the thunder-sword warp (OATS = ALL_SWORDS).
     optional ThunderSwordWarpItem thunder_sword_warp_item = 16
-      [(default) = FIXED,
-       (unimplemented) = true];
+      [(default) = FIXED];
     enum ThunderSwordWarpItem {
       FIXED = 0;
       SWORD = 1;
       UNIQUE = 2;
       RANDOM = 3;
+      // Oops, All Thunder Swords: all 4 elemental swords trigger the warp.
+      ALL_SWORDS = 4;
+      // Every unique item triggers the warp.
+      ALL_UNIQUE = 5;
+      // Custom list of warp items configured in `thunder_sword_warp_items`.
+      CUSTOM = 6;
     }
-    // Item that triggers the warp.  This has no effect unless
-    // `thunder_sword_item_item` is set to `FIXED`.
+    // Item that triggers the warp. This has no effect unless
+    // `thunder_sword_warp_item` is set to `FIXED`.
     optional ItemName thunder_sword_warp_item_fixed = 17
-      [(default) = SWORD_OF_THUNDER,
-       (unimplemented) = true];
+      [(default) = SWORD_OF_THUNDER];
+    // Custom list of items that trigger the warp when
+    // `thunder_sword_warp_item` is set to `CUSTOM`.
+    repeated ItemName thunder_sword_warp_items = 20;
 
     // If true, blocking triggers and statues push the player south (vanilla
     // behavior), making them one-way south-only barriers in logic.  If false,

@@ -243,6 +243,13 @@ const FIELD_DEPS: Partial<Record<SectionKey, Record<string, FieldDep>>> = {
         getVal('thunderSwordWarp') !== Config.Triggers.ThunderSwordWarp.NONE,
       hint: 'if Warp Item = Fixed',
     },
+    thunderSwordWarpItems: {
+      parent: 'thunderSwordWarpItem',
+      when: (v, getVal) =>
+        v === Config.Triggers.ThunderSwordWarpItem.CUSTOM &&
+        getVal('thunderSwordWarp') !== Config.Triggers.ThunderSwordWarp.NONE,
+      hint: 'if Warp Item = Custom',
+    },
   },
   enemies: {
     changeWeaknessCount: {
@@ -390,7 +397,10 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
     },
     {
       title: 'Thunder Sword Warp',
-      fields: ['thunderSwordWarp', 'thunderSwordWarpLocation'],
+      fields: [
+        'thunderSwordWarp', 'thunderSwordWarpLocation',
+        'thunderSwordWarpItem', 'thunderSwordWarpItemFixed', 'thunderSwordWarpItems',
+      ],
     },
   ],
   enemies: [

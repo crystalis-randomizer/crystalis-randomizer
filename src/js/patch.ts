@@ -159,6 +159,8 @@ function defines(config: Config,
     _HAZMAT_SUIT: config.items.hazmatSuit,
     _LEATHER_BOOTS_GIVE_SPEED: config.items.addSpeedBoots,
     _MAX_SCALING_IN_TOWER: config.enemies.maxScalingInTower,
+    _MULTI_THUNDER_WARP:
+      config.triggers.thunderSwordWarp === Config.Triggers.ThunderSwordWarp.RANDOM_PER_ITEM,
     _NO_EXP_IN_TOWER: config.enemies.noExpInTower,
     _NERF_FLIGHT: config.items.nerfFlightStab,
     _NERF_MADO: config.enemies.nerfMado2,
@@ -1153,9 +1155,10 @@ function updateTablesPreCommit(rom: Rom, flags: FlagSet) {
     rom.items.CeramicSuit.defense = rom.items.BattleShield.defense = 32;
   }
   for (const [itemId, def] of config.items.armorDefense) {
-    const item = rom.items[itemId];
-    if (item && itemId >= 0x0d && itemId <= 0x1c) {
-      item.defense = def;
+    if (itemId >= 0x0d && itemId <= 0x14) {
+      rom.items.shieldDefense[itemId - 0x0c] = def;
+    } else if (itemId >= 0x15 && itemId <= 0x1c) {
+      rom.items.armorDefense[itemId - 0x14] = def;
     }
   }
 }

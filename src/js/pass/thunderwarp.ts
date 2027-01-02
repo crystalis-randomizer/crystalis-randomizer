@@ -7,52 +7,82 @@ export function updateThunderWarp(s: Shuffle) {
     thunderSwordWarp,
     thunderSwordWarpItem,
     thunderSwordWarpItemFixed,
+    thunderSwordWarpItems,
   }}, random, rom} = s;
   if (thunderSwordWarp === ThunderSwordWarp.NONE) {
     noTeleportOnThunderSword(s);
     return;
   }
 
-  const [location, warpFlag] =
-    s.predetermined?.thunderWarp
-      ? [s.predetermined.thunderWarp, undefined]
-      : thunderSwordWarp === ThunderSwordWarp.FIXED
-        ? fixedThunderWarp(s)
-        : pickRandomTown(s);
-  rom.townWarp.thunderSwordWarp = makeWarp(s, location);
-
-  let itemGetId: number;
+  let itemGetIds: number[];
   if (thunderSwordWarpItem === ThunderSwordWarpItem.FIXED) {
-    itemGetId = thunderSwordWarpItemFixed!;
+    itemGetIds = [thunderSwordWarpItemFixed!];
   } else if (thunderSwordWarpItem === ThunderSwordWarpItem.RANDOM) {
-    // pick any itemget in the entire game...!
-    itemGetId = random.pick([...rom.itemGets]).id;
+    itemGetIds = [random.pick([...rom.itemGets]).id];
   } else if (thunderSwordWarpItem === ThunderSwordWarpItem.SWORD) {
-    itemGetId = random.nextInt(4);
+    itemGetIds = [random.nextInt(4)];
   } else if (thunderSwordWarpItem === ThunderSwordWarpItem.UNIQUE) {
-    itemGetId = random.pick([...rom.items].filter(x => x.unique)).id;
+    itemGetIds = [random.pick([...rom.items].filter(x => x.unique)).id];
+  } else if (thunderSwordWarpItem === ThunderSwordWarpItem.ALL_SWORDS) {
+    itemGetIds = [0x00, 0x01, 0x02, 0x03];
+  } else if (thunderSwordWarpItem === ThunderSwordWarpItem.ALL_UNIQUE) {
+    itemGetIds = [...rom.items].filter(x => x.unique && rom.itemGets[x.id]).map(x => x.id);
+  } else if (thunderSwordWarpItem === ThunderSwordWarpItem.CUSTOM) {
+    const uniq = [...new Set(thunderSwordWarpItems.filter(id => rom.itemGets[id] != null))];
+    itemGetIds = uniq.length ? uniq : [rom.items.SwordOfThunder.id];
   } else {
     throw new Error(`Unknown thunderSwordWarpItem ${thunderSwordWarpItem}`);
   }
 
-  if (itemGetId !== rom.items.SwordOfThunder.id) {
-    // TODO - may not know name yet.... probably move to fixdialog.ts
-    //      - consider a set of closures to do later?
-    const m = rom.messages.parts[0x1c][0x11];
-    // TODO - use [3a:name]
-    m.text.replace(
-      'Sword of Thunder',
-      rom.items[rom.itemGets[itemGetId].itemId].messageName);
-
-    // TODO - update spoiler log...????
-
+  // If Sword of Thunder is not in the warp list, restore its normal sword-get action.
+  if (!itemGetIds.includes(rom.items.SwordOfThunder.id)) {
+    noTeleportOnThunderSword(s);
   }
 
-  // TODO - logic/world.ts - use the itemgets flag for warps?
-  //      - addExtraRoutes can look for itemgets? but how to get entrance???
-  const itemGet = rom.itemGets[itemGetId];
-  if (warpFlag != null) itemGet.flags.push(warpFlag);
-  itemGet.acquisitionAction.action = 1;
+  if (thunderSwordWarp === ThunderSwordWarp.RANDOM_PER_ITEM) {
+    const towns = [...rom.townWarp.locations]
+      .map((loc, index) => ({loc, index}))
+      .filter(t => t.loc !== 0xff);
+    const shuffledTowns = random.shuffle([...towns]);
+    rom.townWarp.multiThunderWarps = [];
+    for (let i = 0; i < itemGetIds.length; i++) {
+      const itemGetId = itemGetIds[i];
+      const itemGet = rom.itemGets[itemGetId];
+      if (!itemGet) continue;
+      const chosen = shuffledTowns[i % shuffledTowns.length];
+      const warpFlag = 0x300 - towns.length + chosen.index;
+      const [loc, ent] = makeWarp(s, chosen.loc);
+      rom.townWarp.multiThunderWarps.push([itemGet.itemId, loc, ent]);
+      if (i === 0) rom.townWarp.thunderSwordWarp = [loc, ent];
+      if (!itemGet.flags.includes(warpFlag)) itemGet.flags.push(warpFlag);
+      itemGet.acquisitionAction.action = 1;
+    }
+  } else {
+    const [location, warpFlag] =
+      s.predetermined?.thunderWarp
+        ? [s.predetermined.thunderWarp, undefined]
+        : thunderSwordWarp === ThunderSwordWarp.FIXED
+          ? fixedThunderWarp(s)
+          : pickRandomTown(s);
+    rom.townWarp.thunderSwordWarp = makeWarp(s, location);
+    rom.townWarp.multiThunderWarps = [];
+    for (const itemGetId of itemGetIds) {
+      const itemGet = rom.itemGets[itemGetId];
+      if (!itemGet) continue;
+      if (warpFlag != null && !itemGet.flags.includes(warpFlag)) {
+        itemGet.flags.push(warpFlag);
+      }
+      itemGet.acquisitionAction.action = 1;
+    }
+  }
+
+  if (itemGetIds.length > 1 || itemGetIds[0] !== rom.items.SwordOfThunder.id) {
+    const m = rom.messages.parts[0x1c][0x11];
+    const replacement = itemGetIds.length === 1
+      ? rom.items[rom.itemGets[itemGetIds[0]].itemId].messageName
+      : 'the item';
+    m.text = m.text.replace('Sword of Thunder', replacement);
+  }
 }
 
 function makeWarp(s: Shuffle, location: number): [number, number] {

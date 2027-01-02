@@ -883,6 +883,19 @@ export function getBuiltinModules(): BuiltinModuleInfo[] {
       makeGenerator: makeVanillaBonusItemsConfig,
     },
     {
+      id: 'mod-oats',
+      name: 'OATS (Oops, All Thunder Swords)',
+      description: 'All four elemental swords trigger a thunder-sword warp, each sending you to its own random town.',
+      section: 'triggers',
+      makeGenerator: () => {
+        const g = new ConfigGenerator();
+        g.triggers = new Config.TriggersGenerator();
+        g.triggers.thunderSwordWarp = Config.Triggers.ThunderSwordWarp.RANDOM_PER_ITEM;
+        g.triggers.thunderSwordWarpItem = Config.Triggers.ThunderSwordWarpItem.ALL_SWORDS;
+        return g;
+      },
+    },
+    {
       id: 'mod-no-bow',
       name: 'No Bow Mode',
       description: 'Opens a direct portal from Mezame Shrine to Draygon 2 and spawns Draygon 2 immediately without requiring the Bow of Truth.',

@@ -545,6 +545,7 @@ function DiscreteBoxPicker(props: {
 const REPEATED_MAX: Record<string, number> = {
   wildWarpLocations: 15,
   startingItems: 16,
+  thunderSwordWarpItems: 16,
 };
 
 function RepeatedEnumControl(props: {

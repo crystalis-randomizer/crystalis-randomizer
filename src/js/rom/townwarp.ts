@@ -13,6 +13,9 @@ export class TownWarp {
   // Archipelago OATS (Oops! All Thunder Sword) destination town table.
   oatsWarpTable: number[] = [];
 
+  // Per-item thunder warp entries: [itemId, locationId, entranceByte].
+  multiThunderWarps: Array<readonly [number, number, number]> = [];
+
   constructor(readonly rom: Rom) {
     this.locations = tuple(rom.prg, ADDRESS.offset, COUNT);
     this.thunderSwordWarp = [
@@ -34,6 +37,18 @@ export class TownWarp {
       a.reloc();
       exportLabel(a, 'OopsSlotTownTable');
       a.byte(...this.oatsWarpTable);
+    }
+    if (this.multiThunderWarps.length > 0) {
+      a.segment('12', '13', 'fe', 'ff');
+      a.reloc();
+      exportLabel(a, 'ThunderWarpItemIds');
+      a.byte(...this.multiThunderWarps.map(e => e[0]), 0xff);
+      a.reloc();
+      exportLabel(a, 'ThunderWarpLocations');
+      a.byte(...this.multiThunderWarps.map(e => e[1]));
+      a.reloc();
+      exportLabel(a, 'ThunderWarpEntrances');
+      a.byte(...this.multiThunderWarps.map(e => 0x40 | e[2]));
     }
     return [a.module()];
   }

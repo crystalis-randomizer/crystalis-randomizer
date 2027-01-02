@@ -364,14 +364,13 @@ message Config {
 
     // Map of items to attempt to bury, in terms of minimum sphere to look
     // for the item in.
-    // map<uint32, int32> bury = 48 // TODO
-    //   [(key) = ItemName];
+    map<uint32, uint32> bury = 48
+      [(key) = ItemName];
 
     // Map of items to attempt to place early, in terms of maximum sphere
-    // to place them in.  TODO - not quite sure exactly what this means in
-    // practice?
-    // map<uint32, int32> early = 49 // TODO
-    //   [(key) = ItemName];
+    // to place them in.
+    map<uint32, uint32> early = 49
+      [(key) = ItemName];
 
     // Set of items to just give immediately at the start of the game.
     // These items will be in the inventory at the start, and will be

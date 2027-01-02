@@ -262,9 +262,15 @@ export class Graph {
                 spoiler?: Spoiler): Promise<Map<SlotId, ItemId>|null> {
     (globalThis as any).graph = this;
     if (progress) progress.addTasks(Math.floor(attempts / 10));
-    const weights = this.computeWeights(random, 1); // 1000);
-    // const itemWeights = new Map(weights.items.map((w, i) => [i, w] as [ItemIndex, number]));
-    // const slotWeights = new Map(weights.slots.map((w, i) => [i, w] as [SlotIndex, number]));
+    const buryMap = new Map<ItemId, number>();
+    for (const [itemName, minSphere] of flagset.config.placement.bury) {
+      buryMap.set((0x200 | itemName) as ItemId, minSphere);
+    }
+    const earlyMap = new Map<ItemId, number>();
+    for (const [itemName, maxSphere] of flagset.config.placement.early) {
+      earlyMap.set((0x200 | itemName) as ItemId, maxSphere);
+    }
+    const weights = this.computeWeights(random, (buryMap.size || earlyMap.size) ? 8 : 1);
     // Normalized so itemBeta = 1 gives ~75% ordered swap probability on typical
     // nonzero pairwise item-weight deltas (median ~= 3, mean ~= 5.5).
     const itemBeta = flagset.config.placement.itemBeta * 0.2;
@@ -278,19 +284,30 @@ ATTEMPT:
       const fill = new MutableArrayBiMap<SlotId, ItemId>();
       this.prefill(fill, random);
       const indexFill = this.compressFill(fill);
-      const items = [...random.ishuffleMetropolis(this.itemPool(indexFill.values(), weights), itemBeta)].reverse();
+      const effectiveItemBeta = (buryMap.size || earlyMap.size) ? Math.max(itemBeta, 0.2) : itemBeta;
+      const items = [...random.ishuffleMetropolis(
+        this.itemPool(indexFill.values(), weights, buryMap, earlyMap),
+        effectiveItemBeta,
+      )].reverse();
       let has = Bits.from(new Set(items));
       const backtracks = Math.floor(attempt / 5);
-      if (!this.fillInternal(indexFill, items, has, random, weights, flagset, backtracks)) {
+      if (!this.fillInternal(indexFill, items, has, random, weights, flagset, backtracks, buryMap, earlyMap)) {
         continue;
       }
       const path: number[][]|undefined = spoiler ? [] : undefined;
       const final = this.traverse(i => indexFill.get(i), Bits.of(), path);
-      // Make an effort to bury flight.
-      const sphereAnalysis = this.analyzeSpheres(i => indexFill.get(i));
-      const targetFlightSphere = flagset.buryFlightStartSphere() - attempt / 4
-      for (const [id,, sphere] of sphereAnalysis) {
-        if (id === 0x248 && sphere < targetFlightSphere) continue ATTEMPT;
+      // Make an effort to bury flight and satisfy configured bury/early sphere bounds.
+      const {itemSpheres, slotSpheres} = this.analyzeSpheresDetailed(i => indexFill.get(i));
+      const targetFlightSphere = flagset.buryFlightStartSphere() - attempt / 4;
+      const flightSphere = itemSpheres.get(0x248 as ItemId);
+      if (flightSphere != null && flightSphere < targetFlightSphere) continue ATTEMPT;
+      for (const [itemId, minSphere] of buryMap) {
+        const s = itemSpheres.get(itemId);
+        if (s != null && s < minSphere - attempt / 20) continue ATTEMPT;
+      }
+      for (const [itemId, maxSphere] of earlyMap) {
+        const s = itemSpheres.get(itemId);
+        if (s != null && s > maxSphere + attempt / 20) continue ATTEMPT;
       }
       // for (const [, item, sphere, check] of sphereAnalysis) {
       //   if ('document' in globalThis) {
@@ -344,8 +361,28 @@ ATTEMPT:
         continue;
       }
       this.expandFill(indexFill, fill);
-      const out = this.fillNonProgression(fill, flagset, random);
+      const out = this.fillNonProgression(fill, flagset, random, slotSpheres, buryMap, earlyMap);
       if (out == null) continue;
+      if (buryMap.size || earlyMap.size) {
+        let nonProgOk = true;
+        for (const [slotId, itemId] of out) {
+          if (indexFill.has(this.slots.index(slotId)!)) continue;
+          const base = (itemId & 0xffffff) as ItemId;
+          const sp = slotSpheres.get(slotId);
+          if (sp == null) continue;
+          const minSp = buryMap.get(base);
+          if (minSp != null && sp < minSp - attempt / 6) {
+            nonProgOk = false;
+            break;
+          }
+          const maxSp = earlyMap.get(base);
+          if (maxSp != null && sp > maxSp + attempt / 6) {
+            nonProgOk = false;
+            break;
+          }
+        }
+        if (!nonProgOk) continue ATTEMPT;
+      }
       if (progress) {
         progress.addCompleted(Math.floor((attempts - attempt) / 100));
       }
@@ -377,7 +414,9 @@ ATTEMPT:
                        random: Random,
                        weights: Weights,
                        flagset: FlagSet,
-                       backsteps: number): boolean {
+                       backsteps: number,
+                       buryMap?: ReadonlyMap<ItemId, number>,
+                       earlyMap?: ReadonlyMap<ItemId, number>): boolean {
     const fixed = new Set(fill.keys());
     const areaCounts = new Multiset<unknown>();
     // Scaled by typical nonzero slot-weight delta (12) so 1.0 shifts a repeated-area
@@ -386,6 +425,11 @@ ATTEMPT:
     for (let bit: ItemIndex | undefined = items.pop(); bit != null; bit = items.pop()) {
       if (!Bits.has(has, bit)) continue; // item already placed: skip
       const itemInfo = this.itemInfoFromIndex(bit);
+      const itemId = this.items.get(bit)!;
+      const buryMin = buryMap?.get(itemId);
+      const earlyMax = earlyMap?.get(itemId);
+      const isBuried = buryMin != null;
+      const isEarly = earlyMax != null;
       has = Bits.without(has, bit);
       // const reachable =
       //     this.expandReachable(this.traverse(i => fill.get(i), has),
@@ -403,6 +447,7 @@ ATTEMPT:
               : reachableSet;
       const reachable = [...candidateIndices].map(i => {
         let weight = weights.slots.get(i) || 0;
+        if (isEarly && !isBuried) weight = -weight;
         if (areaDistribution) {
           const slotInfo = this.slotInfoFromIndex(i);
           if (slotInfo) weight -= areaCounts.count(slotInfo.area) * areaDistribution;
@@ -414,7 +459,8 @@ ATTEMPT:
       const checked = new Set(fill.keys());
       // Normalized so checkBeta = 1 gives ~75% ordered swap probability on typical
       // nonzero pairwise slot-weight deltas (median ~= 12, mean ~= 13.7).
-      const slotBeta = flagset.config.placement.checkBeta * 0.0625;
+      let slotBeta = flagset.config.placement.checkBeta * 0.0625;
+      if (isBuried || isEarly) slotBeta = Math.max(slotBeta, 0.125);
       // Increase the temperature with more backsteps
       for (const slot of random.ishuffleMetropolis(reachable, slotBeta / (1 + backsteps))) {
         if (checked.has(slot)) continue;
@@ -460,16 +506,26 @@ ATTEMPT:
     return true;
   }
 
-  private itemPool(exclude: Iterable<ItemIndex>, weights: Weights): [number, ItemIndex][] {
+  private itemPool(exclude: Iterable<ItemIndex>,
+                   weights: Weights,
+                   buryMap?: ReadonlyMap<ItemId, number>,
+                   earlyMap?: ReadonlyMap<ItemId, number>): [number, ItemIndex][] {
     const excludeSet = new Set(exclude);
     const arr: [number, ItemIndex][] = [];
     for (const [id] of this.itemInfos) {
       const index = this.items.index(id);
-      // skip non-progression and already-placed items
+      // skip non-progression (unless explicitly constrained by bury/early) and already-placed items
       if (index == null) continue;
-      if (!this.progression.has(id)) continue;
+      if (!this.progression.has(id) && !buryMap?.has(id) && !earlyMap?.has(id)) continue;
       if (excludeSet.has(index)) continue;
-      arr.push([weights.items.get(index) || 0, index]);
+      let weight = weights.items.get(index) || 0;
+      const minSphere = buryMap?.get(id);
+      if (minSphere != null) weight += 10 * Math.max(1, minSphere);
+      const maxSphere = earlyMap?.get(id);
+      // Place early-constrained items near the front of assumed-fill so they can
+      // claim shallow slots before deep/normal items fill them.
+      if (maxSphere != null) weight += 5 * Math.max(1, 10 - Math.min(maxSphere, 9));
+      arr.push([weight, index]);
     }
     return arr;
   }
@@ -493,7 +549,10 @@ ATTEMPT:
   // Fills in all the remaining items (i.e. consumables and non-logic items).
   fillNonProgression(fill: MutableArrayBiMap<SlotId, ItemId>,
                      flagset: FlagSet,
-                     random: Random): Map<SlotId, ItemId>|null {
+                     random: Random,
+                     slotSpheres?: ReadonlyMap<SlotId, number>,
+                     buryMap?: ReadonlyMap<ItemId, number>,
+                     earlyMap?: ReadonlyMap<ItemId, number>): Map<SlotId, ItemId>|null {
     // Figure out what still needs to be filled.  Will be mostly filler
     // items.  Items are split into three groups: (1) first items is any
     // uniques that need to go into unique slots (i.e. only if `Eu` is
@@ -568,20 +627,79 @@ ATTEMPT:
       throw new Error(`Too many items`);
     }
     const out = new Map<SlotId, ItemId>(fill);
-    for (const [item, info] of iters.concat(...itemPasses)) {
+    // Prioritize non-progression items with explicit bury/early sphere targets so
+    // they can pick a fitting slot in their requested sphere range first.
+    const allItems: Array<[ItemId, ItemInfo]> = [...iters.concat(...itemPasses)];
+    const constrained: Array<[ItemId, ItemInfo]> = [];
+    const unconstrained: Array<[ItemId, ItemInfo]> = [];
+    const hasSphereConstraints = slotSpheres != null && ((buryMap?.size ?? 0) > 0 || (earlyMap?.size ?? 0) > 0);
+    if (hasSphereConstraints) {
+      for (const entry of allItems) {
+        const key = (entry[1].baseItemId ?? (entry[0] & 0xffffff)) as ItemId;
+        if (buryMap?.has(key) || earlyMap?.has(key)) {
+          constrained.push(entry);
+        } else {
+          unconstrained.push(entry);
+        }
+      }
+    } else {
+      unconstrained.push(...allItems);
+    }
+
+    for (const [item, info] of [...constrained, ...unconstrained]) {
       // Try to place the item, starting with earlies first.
       // Mimics come before consumables because there's fewer places they can go.
       // Since key slots are allowed to contain consumables (even in full shuffle),
       // we need to make sure that the uniques go into those slots first.
+      const key = (info.baseItemId ?? (item & 0xffffff)) as ItemId;
+      const minSphere = hasSphereConstraints ? buryMap?.get(key) : undefined;
+      const maxSphere = hasSphereConstraints ? earlyMap?.get(key) : undefined;
       let found = false;
-      for (const slots of [...slotPasses]) {
-        if (found) break;
-        for (let i = 0; i < slots.length; i++) {
-          if (this.fits(this.slotInfos.get(slots[i])!, info, flagset)) {
-            out.set(slots[i], item);
-            found = true;
-            slots.splice(i, 1);
-            break;
+      if (minSphere != null || maxSphere != null) {
+        // First try to find a fitting slot strictly satisfying the sphere bound.
+        let bestPass: SlotId[] | undefined;
+        let bestIdx = -1;
+        let bestFallbackDist = Infinity;
+        for (const slots of slotPasses) {
+          for (let i = 0; i < slots.length; i++) {
+            const slotId = slots[i];
+            if (!this.fits(this.slotInfos.get(slotId)!, info, flagset)) continue;
+            const sp = slotSpheres!.get(slotId);
+            if (sp == null) continue;
+            const ok = (minSphere == null || sp >= minSphere) &&
+                       (maxSphere == null || sp <= maxSphere);
+            if (ok) {
+              out.set(slotId, item);
+              slots.splice(i, 1);
+              found = true;
+              break;
+            }
+            const dist = (minSphere != null && sp < minSphere ? minSphere - sp : 0) +
+                         (maxSphere != null && sp > maxSphere ? sp - maxSphere : 0);
+            if (dist < bestFallbackDist) {
+              bestFallbackDist = dist;
+              bestPass = slots;
+              bestIdx = i;
+            }
+          }
+          if (found) break;
+        }
+        if (!found && bestPass && bestIdx >= 0) {
+          out.set(bestPass[bestIdx], item);
+          bestPass.splice(bestIdx, 1);
+          found = true;
+        }
+      }
+      if (!found) {
+        for (const slots of [...slotPasses]) {
+          if (found) break;
+          for (let i = 0; i < slots.length; i++) {
+            if (this.fits(this.slotInfos.get(slots[i])!, info, flagset)) {
+              out.set(slots[i], item);
+              found = true;
+              slots.splice(i, 1);
+              break;
+            }
           }
         }
       }
@@ -705,26 +823,41 @@ ATTEMPT:
   }
 
   analyzeSpheres(fill: (slot: SlotIndex) => ItemIndex|undefined): Array<[ItemId, string, number, string]> {
+    return this.analyzeSpheresDetailed(fill).list;
+  }
+
+  analyzeSpheresDetailed(fill: (slot: SlotIndex) => ItemIndex|undefined): {
+    list: Array<[ItemId, string, number, string]>;
+    itemSpheres: Map<ItemId, number>;
+    slotSpheres: Map<SlotId, number>;
+  } {
     let has = Bits.of();
     let sphere = 0;
-    const result: Array<[ItemId, string, number, string]> = [];
+    const list: Array<[ItemId, string, number, string]> = [];
+    const itemSpheres = new Map<ItemId, number>();
+    const slotSpheres = new Map<SlotId, number>();
     while (true) {
       const reachable = this.traverse(() => undefined, has);
       let progress = false;
       for (const slot of reachable) {
+        const slotId = this.slots.get(slot);
+        if (slotId != null && !slotSpheres.has(slotId)) {
+          slotSpheres.set(slotId, sphere);
+        }
         const item = fill(slot);
         if (item == null || Bits.has(has, item)) continue;
         has = Bits.with(has, item);
         progress = true;
         const id = this.items.get(item);
         if (id != null && id >= 0x200 && id < 0x280) {
-          result.push([id, this.itemNameFromIndex(item), sphere, this.checkName(this.slots.get(slot)!)]);
+          list.push([id, this.itemNameFromIndex(item), sphere, this.checkName(slotId!)]);
+          if (!itemSpheres.has(id)) itemSpheres.set(id, sphere);
         }
       }
       if (!progress) break;
       sphere++;
     }
-    return result;
+    return {list, itemSpheres, slotSpheres};
   }
 
   // Expands the fill from essential progression items to also include space

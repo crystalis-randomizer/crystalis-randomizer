@@ -670,9 +670,25 @@ function MapFieldControl(props: {
   const keyType = (field.type as any).keyType as EnumType | undefined;
   const entries = value instanceof Map ? [...value.entries()] : [];
 
+  const isArmorDefense = field.name === 'armorDefense';
+  const isBury = field.name === 'bury';
+  const isEarly = field.name === 'early';
+  const minVal = 0;
+  const maxVal = (isBury || isEarly) ? 20 : 255;
+  const defaultVal = isBury ? 3 : isEarly ? 1 : 10;
+  const addLabel = isArmorDefense ? '+ Add Override' : '+ Add Item';
+  const emptyLabel = isArmorDefense
+    ? 'Using default defense values'
+    : isBury
+      ? 'No buried items'
+      : isEarly
+        ? 'No early items'
+        : 'No entries';
+  const unitLabel = isArmorDefense ? 'def' : isBury ? 'min sphere' : isEarly ? 'max sphere' : '';
+
   // For armorDefense, filter ItemName to shields (0x0d..0x14) and armors (0x15..0x1c).
   const keyOptions = keyType instanceof EnumType
-    ? (field.name === 'armorDefense'
+    ? (isArmorDefense
       ? keyType.values.filter(v => v.value >= 0x0d && v.value <= 0x1c)
       : keyType.values)
     : [];
@@ -684,7 +700,7 @@ function MapFieldControl(props: {
   const addEntry = () => {
     const used = new Set(entries.map(([k]) => k));
     const nextKey = keyOptions.find(v => !used.has(v.value))?.value ?? keyOptions[0]?.value ?? 0;
-    setMap([...entries, [nextKey, 10]]);
+    setMap([...entries, [nextKey, defaultVal]]);
   };
 
   return (
@@ -696,9 +712,9 @@ function MapFieldControl(props: {
           disabled={disabled || (keyOptions.length > 0 && entries.length >= keyOptions.length)}
           onClick={addEntry}
         >
-          + Add Override
+          {addLabel}
         </button>
-        {entries.length === 0 && <span class="muted">Using default defense values</span>}
+        {entries.length === 0 && <span class="muted">{emptyLabel}</span>}
       </div>
       {entries.map(([k, v], i) => (
         <div key={i} class="repeated-item">
@@ -719,8 +735,8 @@ function MapFieldControl(props: {
           <span class="muted">→</span>
           <input
             type="number"
-            min={0}
-            max={255}
+            min={minVal}
+            max={maxVal}
             step={1}
             disabled={disabled}
             value={v}
@@ -728,16 +744,17 @@ function MapFieldControl(props: {
               const n = Number(e.currentTarget.value);
               if (Number.isNaN(n)) return;
               const copy: Array<[number, number]> = [...entries];
-              copy[i] = [k, Math.max(0, Math.min(255, Math.round(n)))];
+              copy[i] = [k, Math.max(minVal, Math.min(maxVal, Math.round(n)))];
               setMap(copy);
             }}
           />
+          {unitLabel && <span class="muted">{unitLabel}</span>}
           <button
             type="button"
             class="danger mini"
             disabled={disabled}
             onClick={() => setMap(entries.filter((_, idx) => idx !== i))}
-            title="Remove override"
+            title="Remove entry"
           >
             ✕
           </button>

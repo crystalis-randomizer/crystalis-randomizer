@@ -306,6 +306,10 @@ const SECTION_GROUPS: Partial<Record<SectionKey, ReadonlyArray<{title: string; f
       fields: ['algorithm', 'checkBeta', 'itemBeta', 'checkDistributionWeight', 'allReachable'],
     },
     {
+      title: 'Sphere Depth',
+      fields: ['bury', 'early'],
+    },
+    {
       title: 'Mimics & Consumables',
       fields: [
         'mimics', 'mimicCount', 'shuffleMimicsWithKeyItems',
